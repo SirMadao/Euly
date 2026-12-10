@@ -26,9 +26,9 @@ jobs:
           VITE_BUILD: ${{ github.sha }}
       - name: Assemble site
         run: |
+          cp -r app/dist _site
           mkdir -p _site/spikes
           cp -r spikes/storage/dist _site/spikes/storage
-          cp site/index.html _site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

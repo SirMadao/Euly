@@ -2,7 +2,7 @@
 
 Euly is a personal operating system for learning, skill development and exploration. It is local-first: data lives on the device, encrypted where sensitive, and nothing here is a hosted service.
 
-**Status:** technical validation (week 0). No application code yet.
+**Status:** Phase 1 (week 1): foundation, Sanctuary and Cockpit. App: https://sirmadao.github.io/Euly/
 
 ## Documents
 
@@ -15,8 +15,8 @@ Euly is a personal operating system for learning, skill development and explorat
 | Folder | Owner | Contents |
 |---|---|---|
 | `spikes/` | Claude | Throwaway validation pages |
-| `app/` | Claude | The Euly PWA (from week 1) |
-| `shared/` | Claude | Schema, migrations and engines (from week 1) |
+| `app/` | Claude | The Euly PWA |
+| `shared/` | Claude | Schema, migrations and engines (pure TypeScript, tested) |
 | `design/` | ChatGPT | `tokens.json` and `screens/*.md` |
 | `docs/adr/` | Claude | Architecture decision records |
 | `docs/reviews/` | ChatGPT | Design, security and algorithm reviews |
@@ -32,6 +32,8 @@ One issue is one branch and one pull request. Dan merges.
 
 ```
 pnpm install
+pnpm dev           # app at http://localhost:5173/Euly/
+pnpm test          # engine tests
 pnpm dev:storage   # storage test page at http://localhost:5173/Euly/spikes/storage/
 pnpm typecheck
 pnpm build
