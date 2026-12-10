@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { db } from '../db/client';
+import type { BackupSummary } from '../db/protocol';
 import { useLive } from '../ui/hooks';
 import { Alert, Button, Panel } from '../ui/kit';
 import { applyTheme, getTheme, type Theme } from '../ui/theme';
@@ -43,10 +44,25 @@ export function Settings() {
     }
   }
 
-  async function restore(file: File) {
-    if (!confirm(`Replace everything in Euly with the backup "${file.name}"? Make a backup first if you're not sure.`)) return;
-    const r = await db.import(new Uint8Array(await file.arrayBuffer()));
-    setStatus(r.accepted ? { tone: 'success', msg: `Restored ${file.name}.` } : { tone: 'danger', msg: `Restore refused: ${r.reason}` });
+  const [candidate, setCandidate] = useState<{ name: string; bytes: Uint8Array; summary: BackupSummary } | null>(null);
+
+  async function chooseRestore(file: File) {
+    setStatus(null);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    try {
+      const r = await db.inspect(bytes);
+      if (!r.ok) return setStatus({ tone: 'danger', msg: `This file can't be restored: ${r.reason}` });
+      setCandidate({ name: file.name, bytes, summary: r.summary });
+    } catch (e) {
+      setStatus({ tone: 'danger', msg: (e as Error).message });
+    }
+  }
+
+  async function confirmRestore() {
+    if (!candidate) return;
+    const r = await db.import(candidate.bytes);
+    setCandidate(null);
+    setStatus(r.accepted ? { tone: 'success', msg: `Restored ${candidate.name}.` } : { tone: 'danger', msg: `Restore refused: ${r.reason}` });
   }
 
   return (
@@ -68,11 +84,26 @@ export function Settings() {
           <Button variant="primary" onClick={backup}>Back up now</Button>
           <label className="min-h-[var(--layout-target)] px-[var(--space-lg)] rounded-control border border-border inline-flex items-center cursor-pointer">
             Restore from file
-            <input type="file" accept=".sqlite,.db" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void restore(f); }} />
+            <input type="file" accept=".sqlite,.db" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void chooseRestore(f); }} />
           </label>
         </>
       }>
         <p className="m-0 text-text-muted">Last backup: {last ? new Date(last).toLocaleString('en-GB') : 'never'}</p>
+        <p className="m-0 text-warning">Backups are not encrypted yet. Keep them somewhere private until the vault arrives.</p>
+        {candidate && (
+          <div role="alertdialog" aria-label="Confirm restore" className="rounded-control border border-warning p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
+            <p className="m-0">Restore <b>{candidate.name}</b>? This replaces everything in Euly on this PC.</p>
+            <ul className="m-0 pl-[var(--space-lg)] text-text-muted">
+              <li>{candidate.summary.activities} subjects, {candidate.summary.sessions} sessions, {candidate.summary.captures} notes</li>
+              <li>Covers {candidate.summary.firstAt ? new Date(candidate.summary.firstAt).toLocaleDateString('en-GB') : '—'} to {candidate.summary.lastAt ? new Date(candidate.summary.lastAt).toLocaleString('en-GB') : '—'}</li>
+              {candidate.summary.openSession && <li>A session was running in this backup. It will be closed at its last recorded time.</li>}
+            </ul>
+            <div className="flex gap-[var(--space-sm)]">
+              <Button variant="primary" onClick={confirmRestore}>Replace my data</Button>
+              <Button onClick={() => setCandidate(null)}>Cancel</Button>
+            </div>
+          </div>
+        )}
       </Panel>
       <Panel title="Storage">
         <ul className="m-0 pl-[var(--space-lg)] text-text-muted">

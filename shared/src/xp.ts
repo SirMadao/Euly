@@ -1,10 +1,9 @@
-// Odyssey XP. The ledger is derived data: each device recomputes it from synced
-// facts with deterministic ids, and caps apply to the merged ledger, so devices
-// always agree and nothing is awarded twice.
+// Odyssey XP. The ledger is derived data: each device recomputes it from
+// facts, using the same credited-time allocation as the totals (review H8),
+// with deterministic ids; caps apply over the merged ledger.
 import { derivedId } from './ids';
 import { learningDaysBetween } from './day';
-import { effectiveEnd, type Interval, type Session } from './session';
-import { totalMs } from './intervals';
+import { allocate, focusSpans, type Interval } from './session';
 
 export interface LedgerEntry {
   id: string;
@@ -13,29 +12,26 @@ export interface LedgerEntry {
   sourceId: string;
   /** Learning day key, 'YYYY-MM-DD'. */
   period: string;
-  /** Raw units for the rule (focus: whole minutes). */
+  /** Credited focus in milliseconds. Rounded to minutes only per day. */
   units: number;
 }
 
-export const FOCUS_RULE = { id: 'focus-minutes', version: 1 } as const;
+export const FOCUS_RULE = { id: 'focus-time', version: 2 } as const;
 
-/** One entry per session per learning day: whole minutes of focus. */
-export function focusLedger(sessions: Session[], intervals: Interval[], now: number): LedgerEntry[] {
+/** One entry per session per learning day, from the shared allocation. */
+export function focusLedger(intervals: Interval[], now: number): LedgerEntry[] {
+  const focus = intervals.filter((i) => i.phase === 'focus');
+  if (!focus.length) return [];
+  const from = Math.min(...focus.map((i) => i.startAt));
+  const to = Math.max(...focus.map((i) => i.endAt ?? now));
   const out: LedgerEntry[] = [];
-  for (const s of sessions) {
-    const focus = intervals
-      .filter((i) => i.sessionId === s.id && i.phase === 'focus')
-      .map((i) => ({ start: i.startAt, end: effectiveEnd(i, now) }))
-      .filter((x) => x.end > x.start);
-    if (!focus.length) continue;
-    const from = Math.min(...focus.map((f) => f.start));
-    const to = Math.max(...focus.map((f) => f.end));
-    for (const day of learningDaysBetween(from, to)) {
-      const ms = totalMs(focus.map((f) => ({ start: Math.max(f.start, day.start), end: Math.min(f.end, day.end) })));
-      const units = Math.floor(ms / 60000);
-      if (units > 0) {
-        out.push({ id: derivedId(FOCUS_RULE.id, FOCUS_RULE.version, s.id, day.key), ruleId: FOCUS_RULE.id, ruleVersion: FOCUS_RULE.version, sourceId: s.id, period: day.key, units });
-      }
+  for (const day of learningDaysBetween(from, Math.max(to, from + 1))) {
+    const perSession = new Map<string, number>();
+    for (const p of allocate(focusSpans(focus, day.start, day.end, now))) {
+      perSession.set(p.sessionId, (perSession.get(p.sessionId) ?? 0) + (p.end - p.start));
+    }
+    for (const [sessionId, ms] of perSession) {
+      if (ms > 0) out.push({ id: derivedId(FOCUS_RULE.id, FOCUS_RULE.version, sessionId, day.key), ruleId: FOCUS_RULE.id, ruleVersion: FOCUS_RULE.version, sourceId: sessionId, period: day.key, units: ms });
     }
   }
   return out;
@@ -51,13 +47,15 @@ export function dailyFocusXp(minutes: number): number {
   return Math.round(full + half * 0.5);
 }
 
-/** Total XP from the merged ledger. Duplicate ids count once. */
+/** Total XP from the merged ledger. Duplicate ids count once; only the current rule version counts. */
 export function totalXp(ledger: LedgerEntry[]): number {
   const unique = new Map(ledger.map((e) => [e.id, e]));
   const perDay = new Map<string, number>();
-  for (const e of unique.values()) if (e.ruleId === FOCUS_RULE.id) perDay.set(e.period, (perDay.get(e.period) ?? 0) + e.units);
+  for (const e of unique.values()) {
+    if (e.ruleId === FOCUS_RULE.id && e.ruleVersion === FOCUS_RULE.version) perDay.set(e.period, (perDay.get(e.period) ?? 0) + e.units);
+  }
   let xp = 0;
-  for (const m of perDay.values()) xp += dailyFocusXp(m);
+  for (const ms of perDay.values()) xp += dailyFocusXp(Math.floor(ms / 60000));
   return xp;
 }
 

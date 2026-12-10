@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  finish, focusInBlock, focusSpans, focusTotals, learningDayStart, nextLearningDayStart, pause, reconcile, resume,
+  allocate, finish, focusInBlock, focusSpans, focusTotals, learningDayStart, nextLearningDayStart, pause, reconcile, resume,
   sessionFocusMs, start, startNextBlock, stateOf, type Interval, type Mode, type Session
 } from '@euly/shared';
 import { addActivity, applySessionOps, listActivities, openSession, sessionsBetween, type Activity, type Kind } from '../db/repo';
@@ -73,7 +73,7 @@ export function Sanctuary() {
   const current = list.find((a) => a.id === activityId) ?? null;
 
   const spans = useMemo(
-    () => (today.data ? focusSpans(today.data.sessions, today.data.intervals, dayStart, dayEnd, now) : []),
+    () => (today.data ? focusSpans(today.data.intervals, dayStart, dayEnd, now) : []),
     [today.data, dayStart, dayEnd, now]
   );
   const totals = focusTotals(spans);
@@ -154,7 +154,7 @@ export function Sanctuary() {
 
           <div className="flex flex-wrap justify-center gap-[var(--space-sm)]">
             {!running && (
-              <Button variant="primary" disabled={!canStart} onClick={() => act(() => start(selected!, mode, Date.now(), Number(focusMin), Number(breakMin)))}>
+              <Button variant="primary" disabled={!canStart} onClick={() => act(() => start(selected!, list.find((a) => a.id === selected)!.kind, mode, Date.now(), Number(focusMin), Number(breakMin)))}>
                 Start
               </Button>
             )}
@@ -171,7 +171,7 @@ export function Sanctuary() {
       <Panel title="Today's focus" className="order-3" actions={<Button variant="link" aria-expanded={showIntervals} onClick={() => setShowIntervals((v) => !v)}>{showIntervals ? 'Hide intervals' : 'Show intervals'}</Button>}>
         <p className="m-0 text-[length:var(--size-section)] clock">{duration(totals.total)}</p>
         <div className="relative w-full rounded-control bg-canvas" style={{ height: 'var(--layout-strip)' }} aria-hidden>
-          {spans.map((s, i) => (
+          {allocate(spans).map((s, i) => (
             <span key={`f${i}`} className="absolute top-0 bottom-0" style={{ left: `${((s.start - dayStart) / (dayEnd - dayStart)) * 100}%`, width: `max(2px, calc(${((s.end - s.start) / (dayEnd - dayStart)) * 100}% - 1px))`, background: `var(--subject-${colourOf(s.activityId)})` }} />
           ))}
           {breaks.map((b, i) => (
@@ -190,7 +190,7 @@ export function Sanctuary() {
               const end = i.endAt ?? (i.deadlineAt ? Math.min(now, i.deadlineAt) : now);
               return (
                 <li key={i.id}>
-                  {time(Math.max(i.startAt, dayStart))}–{i.endAt === null ? 'now' : time(Math.min(end, dayEnd))} · {i.phase === 'focus' ? 'Focus' : 'Break'} · {list.find((a) => a.id === s.activityId)?.name ?? 'Unknown'} · {duration(Math.min(end, dayEnd) - Math.max(i.startAt, dayStart))}
+                  {time(Math.max(i.startAt, dayStart))}–{i.endAt === null ? 'now' : time(Math.min(end, dayEnd))} · {i.phase === 'focus' ? 'Focus' : 'Break'} · {list.find((a) => a.id === (i.activityId ?? s.activityId))?.name ?? 'Unknown'} · {duration(Math.min(end, dayEnd) - Math.max(i.startAt, dayStart))}
                   {i.startAt < dayStart && ' (continues from yesterday)'}
                 </li>
               );
