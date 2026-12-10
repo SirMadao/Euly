@@ -3,12 +3,13 @@ import { db } from '../db/client';
 import type { BackupSummary } from '../db/protocol';
 import { useLive } from '../ui/hooks';
 import { Alert, Button, Panel } from '../ui/kit';
-import { applyTheme, getTheme, type Theme } from '../ui/theme';
+import { applyTheme, getStyle, getTheme, type Style, type Theme } from '../ui/theme';
 
 const LAST_BACKUP = 'euly-last-backup';
 
 export function Settings() {
   const [theme, setTheme] = useState<Theme>(getTheme());
+  const [style, setStyle] = useState<Style>(getStyle());
   const [status, setStatus] = useState<{ tone: 'success' | 'danger' | 'warning'; msg: string } | null>(null);
   const [storage, setStorage] = useState<{ persisted: boolean; usageMB: number; quotaMB: number } | null>(null);
   const info = useLive(() => db.info());
@@ -69,11 +70,29 @@ export function Settings() {
     <div className="flex flex-col gap-[var(--space-xl)]">
       {status && <Alert tone={status.tone}>{status.msg}</Alert>}
       <Panel title="Appearance">
+        <fieldset className="border-0 p-0 m-0 flex flex-col gap-[var(--space-sm)]">
+          <legend className="text-text-muted mb-[var(--space-xs)]">Style</legend>
+          <div className="grid gap-[var(--space-md)] sm:grid-cols-2">
+            {([['cockpit', 'Futuristic cockpit', 'Cool surfaces, ice-blue accent, coloured active session.'], ['minimal', 'Minimal', 'The original calm palette with light tints.']] as [Style, string, string][]).map(([s, label, hint]) => (
+              <label key={s} data-style={s} data-theme={document.documentElement.dataset.theme} className={`flex gap-[var(--space-sm)] items-start cursor-pointer rounded-panel border p-[var(--space-md)] bg-surface text-text ${style === s ? 'border-accent' : 'border-border'}`}>
+                <input type="radio" name="style" className="mt-1" checked={style === s} onChange={() => { setStyle(s); applyTheme(theme, s); }} />
+                <span className="flex flex-col gap-[var(--space-xs)]">
+                  <span>{label}</span>
+                  <span className="text-text-muted text-[length:var(--size-caption)]">{hint}</span>
+                  <span aria-hidden className="flex gap-1 mt-1">
+                    {['blue', 'violet', 'forest', 'amber', 'rose'].map((c) => <span key={c} className="h-2 w-6 rounded-full" style={{ background: `var(--tint-selected-${c})`, outline: `1px solid var(--subject-${c})` }} />)}
+                    <span className="h-2 w-6 rounded-full" style={{ background: 'var(--accent)' }} />
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <fieldset className="border-0 p-0 m-0 flex gap-[var(--space-lg)]">
-          <legend className="sr-only">Theme</legend>
+          <legend className="text-text-muted mb-[var(--space-xs)]">Colour mode</legend>
           {(['dark', 'light', 'system'] as Theme[]).map((t) => (
             <label key={t} className="flex items-center gap-[var(--space-xs)] cursor-pointer">
-              <input type="radio" name="theme" checked={theme === t} onChange={() => { setTheme(t); applyTheme(t); }} />
+              <input type="radio" name="theme" checked={theme === t} onChange={() => { setTheme(t); applyTheme(t, style); }} />
               {t[0]!.toUpperCase() + t.slice(1)}
             </label>
           ))}

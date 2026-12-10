@@ -34,6 +34,18 @@ Letters represent subject-coloured focus intervals, dashes a break and spaces un
 | Day strip | Use layout.strip height. Focus uses the subject swatch, breaks use a dashed border mark, gaps reveal the neutral track. Show local 04:00 endpoints. |
 | Feedback | Loading, local-save failure and phase completion messages. |
 
+**V2 appearance.** Resolve the style and mode through the shared theme contract in [visual-language.md](../visual-language.md). The following are presentations of the existing shell components.
+
+| Component and location | Idle or selected | Focusing | Break, complete or waiting |
+| --- | --- | --- | --- |
+| Activity list, each RadioGroup row | Swatch uses subject.{key}, label uses text and today's amount uses text-muted. The checked row alone uses tint.selected.{key}. | Keep the selected radio and name visible when mode and subject are locked. | Preserve selection and its checked indicator. |
+| Session readout, outer Card | surface and ordinary border. No elevation. | tint.panel.{key} and active-elevation on this Card alone. Clock stays text. | Return to surface and remove elevation. Keep the activity swatch with its label. |
+| Session readout, instrument beside the clock | Unselected: omit ring. Selected and idle: static subject arc and no implied elapsed fraction. | Stopwatch: static open arc. Countdown/Pomodoro focus: subject.{key} stroke shows the remaining fraction. Size by layout.instrument.diameter and arc. | Manual break: dashed static border arc and break elapsed. Scheduled break: same static arc and break remaining. On completion/waiting omit the arc and show the written phase. |
+| Action row | Play beside Start. Primary uses accent with on-accent. | Pause icon with Pause; Square with Finish. Keyboard focus uses focus plus the neutral gap. | Resume / Start next block continues to use the primary Action. No gradient on controls. |
+| Day strip and total | Neutral Panel and Metric, including the empty state. | Focus marks use subject.{key} on surface, canvas gutters between marks and the labelled interval list below. | Breaks use dashed border marks. The total keeps its normal text colour. |
+
+At compact widths use size.clock-compact and place the phase above the digits. If the ring competes with the digits or controls at zoom, omit the ring first. Keep the numeric clock and its phase readable. In forced colours keep labels, checked states and interval list. Use motion.state only at phase changes, and motion.none for reduced motion. The timer never pulses.
+
 ## States (empty, loading, error, offline, running)
 
 | State | What the user sees and can do |
@@ -59,5 +71,7 @@ Letters represent subject-coloured focus intervals, dashes a break and spaces un
 Follow App frame focus, contrast and reduced-motion rules. Keep the same primary button focused when Pause becomes Resume. After a timed transition removes the focused control, focus the next available phase action within the readout. Give each clock a phase-specific accessible name. Announce starts, breaks and completions once. The interval list gives each range, phase, subject and duration in chronological order and remains keyboard accessible. Users never need to point at a narrow strip segment.
 
 ## Open questions
+
+V2 proposal: adopt the theme, instrument, icon and reward tokens in the change table in [visual-language.md](../visual-language.md). All placements reuse existing shell components.
 
 Should a stopwatch left running through sleep count towards study or practice? The proposed default treats it as an explicit running session, allowing work away from the PC. Timed focus always ends at its deadline.

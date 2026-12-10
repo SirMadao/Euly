@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { focusSpans, focusTotals, learningDayStart, nextLearningDayStart, newId } from '@euly/shared';
 import { listActivities, recomputeXp, saveCapture, sessionsBetween, xpStatus } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
-import { Button, Panel } from '../ui/kit';
+import { Button, LevelMeter, Panel, Swatch, activeCard } from '../ui/kit';
 import { clock, duration } from '../ui/format';
 import { readout, useSession } from './Sanctuary';
 
@@ -35,10 +35,10 @@ export function Cockpit() {
     <div className="flex flex-col gap-[var(--space-xl)]">
       <p className="m-0 text-text-muted">{dateLabel}</p>
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-        <Panel title={running ? current?.name ?? 'Session' : 'No active session'} actions={<a href="#/sanctuary" className="text-accent">{running ? 'Open Sanctuary' : 'Choose an activity'}</a>}>
+        <Panel title={running ? current?.name ?? 'Session' : 'No active session'} style={state.kind === 'focusing' && current ? activeCard(current.colour) : undefined} actions={<a href="#/sanctuary" className="text-accent">{running ? 'Open Sanctuary' : 'Choose an activity'}</a>}>
           {running && (
             <>
-              <p className="m-0 text-text-muted">{session!.mode[0]!.toUpperCase() + session!.mode.slice(1)} · {r.phase}</p>
+              <p className="m-0 text-text-muted flex items-center gap-[var(--space-sm)]">{current && <Swatch colour={current.colour} />}{session!.mode[0]!.toUpperCase() + session!.mode.slice(1)} · {r.phase}</p>
               <div className="clock text-[length:var(--size-clock-compact)] leading-none" role="timer" aria-label={`${r.phase} clock`}>{clock(r.clock)}</div>
               {r.sub && <p className="m-0 text-text-muted clock">{r.sub}</p>}
             </>
@@ -46,14 +46,11 @@ export function Cockpit() {
         </Panel>
         <Panel title="Today's totals">
           <div className="flex gap-[var(--space-xl)]">
-            <div><p className="m-0 text-text-muted">Study</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.study) : '…'}</p></div>
-            <div><p className="m-0 text-text-muted">Practice</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.practice) : '…'}</p></div>
+            <div><p className="m-0 text-text-muted">Study</p><p className="m-0 clock text-[length:var(--size-page)]">{totals ? duration(totals.study) : '…'}</p></div>
+            <div><p className="m-0 text-text-muted">Practice</p><p className="m-0 clock text-[length:var(--size-page)]">{totals ? duration(totals.practice) : '…'}</p></div>
           </div>
           {xp.data ? (
-            <div>
-              <p className="m-0">Level {xp.data.level} · {xp.data.intoLevel} / {xp.data.needed} XP</p>
-              <progress className="w-full" value={xp.data.intoLevel} max={xp.data.needed} aria-label={`Level ${xp.data.level}: ${xp.data.intoLevel} of ${xp.data.needed} XP`} />
-            </div>
+            <LevelMeter level={xp.data.level} into={xp.data.intoLevel} needed={xp.data.needed} />
           ) : (
             <p className="m-0 text-text-muted">Level unavailable</p>
           )}

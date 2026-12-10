@@ -40,6 +40,18 @@ Use App frame wide and compact layouts. Give the readout and totals equal shares
 | Capture | Persistent visible label “Quick capture”, plain-text input and Save. |
 | Feedback | Per-panel placeholders, stale or unavailable data labels and retry actions. |
 
+**V2 appearance.** Resolve roles through [visual-language.md](../visual-language.md). Preserve the shell's panel order and all existing loading and offline behaviour.
+
+| Existing region | Placement and resolved tokens |
+| --- | --- |
+| Compact Session readout | Put a subject.{key} swatch immediately before the named activity, with written phase alongside. Focusing alone uses tint.panel.{key} and active-elevation. Keep size.clock-compact in text. On a break use surface, text-muted phase and no glow. Idle, error and unavailable subjects use neutral surface. Reserve the large arc for Sanctuary. |
+| Today's totals | Neutral Metric surface. Use typography.size.page for tabular study and practice amounts and size.body for units. Explicit kind labels identify each total. |
+| XP and level | Inside the existing Metric place a Badge above Progress: “Level 6” in level.ink on level.surface. Below it place the current-level XP fraction in text-muted. Use xp.fill over xp.track with a border outline. During an earned level-up show the accent-gradient as a layout.ring-thick leading-to-trailing line on the neutral surface below the badge for motion.reward; preserve the slot's height so the card stays still. |
+| Agenda and priorities | Keep Cards on surface. A row linked to exactly one known Euly activity may use its subject.{key} swatch before the text. Leave all-day categories, calendar-provider colours and multi-subject suggestions neutral unless there is an explicit activity match. |
+| Quick capture | Ordinary surface, border field, text and focused outline. Save uses accent with on-accent. Keep “Saved to Inbox” as a brief written status. |
+
+On narrow displays the badge, numeric fraction and track travel with the totals. The strip, badge and XP bar are decorative or supplementary to the accessible values. Avoid duplicate XP and level announcements. A reduced-motion preference changes the badge and bar immediately and suppresses the level-up line. Rarity colours are reserved for achievement records; this screen introduces no achievement feed.
+
 ## States (empty, loading, error, offline, running)
 
 | State | Presentation and recovery |
@@ -63,5 +75,7 @@ Use App frame wide and compact layouts. Give the readout and totals equal shares
 Use a labelled section for each panel, lists for events and priorities, and distinct accessible link names including the item title. Keep timer seconds and derived totals out of live announcements. Expose XP as a readable fraction with its level. Preserve the document order shown for the compact layout at all widths. Users can reach Save and each destination by keyboard at browser zoom.
 
 ## Open questions
+
+V2 proposal: adopt the theme, instrument, icon and reward tokens in the change table in [visual-language.md](../visual-language.md). All placements reuse existing shell components.
 
 The proposed ranking limit is three entries per source. Confirm whether Academy and Forge already supply a shorter curated list. Confirm the existing quick-capture destination and XP field semantics before binding real data.
