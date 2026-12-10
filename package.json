@@ -6,6 +6,8 @@
   "scripts": {
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
+    "dev": "pnpm --filter @euly/app dev",
+    "test": "pnpm --filter @euly/shared test",
     "dev:storage": "pnpm --filter @euly/spike-storage dev"
   }
 }

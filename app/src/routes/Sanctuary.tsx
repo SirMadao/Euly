@@ -1,0 +1,256 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  finish, focusInBlock, focusSpans, focusTotals, learningDayStart, nextLearningDayStart, pause, reconcile, resume,
+  sessionFocusMs, start, startNextBlock, stateOf, type Interval, type Mode, type Session
+} from '@euly/shared';
+import { addActivity, applySessionOps, listActivities, openSession, sessionsBetween, type Activity, type Kind } from '../db/repo';
+import { useLive, useNow } from '../ui/hooks';
+import { Alert, Button, Field, Panel, Swatch, inputClass } from '../ui/kit';
+import { clock, duration, time } from '../ui/format';
+import { SUBJECT_COLOURS, type SubjectColour } from '../styles/subjects';
+
+/** Shared by Sanctuary and Cockpit: the open session, reconciled against deadlines. */
+export function useSession(now: number) {
+  const live = useLive(openSession);
+  const s = live.data?.session ?? null;
+  const ivs = live.data?.intervals ?? [];
+  const [completed, setCompleted] = useState<string | null>(null);
+  const busy = useRef(false);
+  useEffect(() => {
+    if (!s || busy.current) return;
+    const ops = reconcile(s, ivs, now);
+    if (!ops.length) return;
+    busy.current = true;
+    const endsTimer = ops.some((o) => o.type === 'endSession');
+    applySessionOps(ops)
+      .then(() => endsTimer && setCompleted(`Timer complete: ${duration(s.focusMs ?? 0)} credited.`))
+      .finally(() => (busy.current = false));
+  }, [s, ivs, now]);
+  return { session: s, intervals: ivs, state: stateOf(s, ivs), completed, clearCompleted: () => setCompleted(null), error: live.error };
+}
+
+export function readout(state: ReturnType<typeof stateOf>, session: Session | null, intervals: Interval[], now: number) {
+  switch (state.kind) {
+    case 'focusing':
+      return { phase: 'Focusing', clock: state.deadlineAt !== null ? state.deadlineAt - now : sessionFocusMs(intervals, now), sub: null };
+    case 'paused': {
+      const frozen = session?.focusMs != null ? session.focusMs - focusInBlock(intervals, state.block, now) : sessionFocusMs(intervals, now);
+      return { phase: 'On a break', clock: frozen, sub: `Break ${clock(now - state.breakStartAt)}` };
+    }
+    case 'scheduledBreak':
+      return { phase: 'Break', clock: state.deadlineAt - now, sub: 'Break remaining' };
+    case 'waiting':
+      return { phase: 'Ready for next block', clock: 0, sub: null };
+    default:
+      return { phase: 'Idle', clock: 0, sub: null };
+  }
+}
+
+const MODES: Array<{ id: Mode; label: string }> = [
+  { id: 'stopwatch', label: 'Stopwatch' },
+  { id: 'timer', label: 'Timer' },
+  { id: 'pomodoro', label: 'Pomodoro' }
+];
+
+export function Sanctuary() {
+  const now = useNow(1000);
+  const dayStart = learningDayStart(now);
+  const dayEnd = nextLearningDayStart(dayStart);
+  const activities = useLive(() => listActivities());
+  const today = useLive(() => sessionsBetween(dayStart, dayEnd), [dayStart]);
+  const { session, intervals, state, completed, clearCompleted, error } = useSession(now);
+
+  const [selected, setSelected] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>('stopwatch');
+  const [focusMin, setFocusMin] = useState('25');
+  const [breakMin, setBreakMin] = useState('5');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [showIntervals, setShowIntervals] = useState(false);
+
+  const running = state.kind !== 'idle' && state.kind !== 'complete';
+  const activityId = running ? session!.activityId : selected;
+  const list = activities.data ?? [];
+  const current = list.find((a) => a.id === activityId) ?? null;
+
+  const spans = useMemo(
+    () => (today.data ? focusSpans(today.data.sessions, today.data.intervals, dayStart, dayEnd, now) : []),
+    [today.data, dayStart, dayEnd, now]
+  );
+  const totals = focusTotals(spans);
+  const breaks = (today.data?.intervals ?? [])
+    .filter((i) => i.phase === 'break')
+    .map((i) => ({ start: Math.max(i.startAt, dayStart), end: Math.min(i.endAt ?? (i.deadlineAt ? Math.min(now, i.deadlineAt) : now), dayEnd) }))
+    .filter((b) => b.end > b.start);
+
+  const validMinutes = (v: string) => /^\d+$/.test(v) && Number(v) > 0;
+  const focusErr = mode !== 'stopwatch' && !validMinutes(focusMin) ? 'Enter a whole number of minutes.' : null;
+  const breakErr = mode === 'pomodoro' && !validMinutes(breakMin) ? 'Enter a whole number of minutes.' : null;
+  const canStart = !running && !!selected && !focusErr && !breakErr;
+
+  async function act(fn: () => ReturnType<typeof start>) {
+    setActionError(null);
+    try {
+      await applySessionOps(fn());
+    } catch (e) {
+      setActionError((e as Error).message);
+    }
+  }
+
+  const r = readout(state, session, intervals, now);
+  const colourOf = (id: string) => list.find((a) => a.id === id)?.colour ?? 'blue';
+
+  return (
+    <div className="flex flex-col gap-[var(--space-xl)]">
+      {(error || actionError) && <Alert>{error ?? actionError}</Alert>}
+      {completed && (
+        <Alert tone="success">
+          {completed} <Button variant="link" onClick={clearCompleted}>Dismiss</Button>
+        </Alert>
+      )}
+      <div className="grid gap-[var(--space-xl)] xl:grid-cols-3">
+        <Panel title="Subjects and activities" className="order-2 xl:order-1">
+          {list.length === 0 && <p className="text-text-muted m-0">No subjects or activities yet. Add one below.</p>}
+          <div role="radiogroup" aria-label="Subject or activity" className="flex flex-col gap-[var(--space-xs)]">
+            {list.map((a) => (
+              <label key={a.id} className={`flex items-center gap-[var(--space-sm)] rounded-control px-[var(--space-md)] min-h-[var(--layout-target)] cursor-pointer ${activityId === a.id ? 'bg-surface-raised' : ''}`}>
+                <input type="radio" name="activity" checked={activityId === a.id} disabled={running} onChange={() => setSelected(a.id)} />
+                <Swatch colour={a.colour} />
+                <span className="flex-1">{a.name}</span>
+                <span className="text-text-muted clock">{duration(totals.byActivity[a.id] ?? 0)}</span>
+              </label>
+            ))}
+          </div>
+          <AddActivity />
+        </Panel>
+
+        <Panel title={current ? current.name : 'Focus timer'} className="order-1 xl:order-2 xl:col-span-2">
+          <fieldset disabled={running} className="flex flex-wrap gap-[var(--space-lg)] border-0 p-0 m-0">
+            <legend className="sr-only">Mode</legend>
+            {MODES.map((m) => (
+              <label key={m.id} className="flex items-center gap-[var(--space-xs)] cursor-pointer">
+                <input type="radio" name="mode" checked={(running ? session!.mode : mode) === m.id} onChange={() => setMode(m.id)} />
+                {m.label}
+              </label>
+            ))}
+            {!running && mode !== 'stopwatch' && (
+              <Field label="Focus minutes" error={focusErr}>
+                <input className={`${inputClass} w-28`} inputMode="numeric" value={focusMin} onChange={(e) => setFocusMin(e.target.value)} />
+              </Field>
+            )}
+            {!running && mode === 'pomodoro' && (
+              <Field label="Break minutes" error={breakErr}>
+                <input className={`${inputClass} w-28`} inputMode="numeric" value={breakMin} onChange={(e) => setBreakMin(e.target.value)} />
+              </Field>
+            )}
+          </fieldset>
+
+          <div className="flex flex-col items-center gap-[var(--space-sm)] py-[var(--space-xl)]">
+            <p className="m-0 text-text-muted">{running ? r.phase : selected ? 'Ready' : 'Choose a subject'}</p>
+            <div className="clock text-[length:var(--size-clock)] leading-none" role="timer" aria-label={`${r.phase} clock`}>
+              {clock(running ? r.clock : 0)}
+            </div>
+            {r.sub && running && <p className="m-0 text-text-muted clock">{r.sub}</p>}
+          </div>
+
+          <div className="flex flex-wrap justify-center gap-[var(--space-sm)]">
+            {!running && (
+              <Button variant="primary" disabled={!canStart} onClick={() => act(() => start(selected!, mode, Date.now(), Number(focusMin), Number(breakMin)))}>
+                Start
+              </Button>
+            )}
+            {state.kind === 'focusing' && <Button variant="primary" onClick={() => act(() => pause(session!, intervals, Date.now()))}>Pause</Button>}
+            {state.kind === 'paused' && <Button variant="primary" onClick={() => act(() => resume(session!, intervals, Date.now()))}>Resume</Button>}
+            {(state.kind === 'scheduledBreak' || state.kind === 'waiting') && (
+              <Button variant="primary" onClick={() => act(() => startNextBlock(session!, intervals, Date.now()))}>Start next block</Button>
+            )}
+            {running && <Button onClick={() => act(() => finish(session!, intervals, Date.now()))}>Finish</Button>}
+          </div>
+        </Panel>
+      </div>
+
+      <Panel title="Today's focus" className="order-3" actions={<Button variant="link" aria-expanded={showIntervals} onClick={() => setShowIntervals((v) => !v)}>{showIntervals ? 'Hide intervals' : 'Show intervals'}</Button>}>
+        <p className="m-0 text-[length:var(--size-section)] clock">{duration(totals.total)}</p>
+        <div className="relative w-full rounded-control bg-canvas" style={{ height: 'var(--layout-strip)' }} aria-hidden>
+          {spans.map((s, i) => (
+            <span key={`f${i}`} className="absolute top-0 bottom-0" style={{ left: `${((s.start - dayStart) / (dayEnd - dayStart)) * 100}%`, width: `max(2px, calc(${((s.end - s.start) / (dayEnd - dayStart)) * 100}% - 1px))`, background: `var(--subject-${colourOf(s.activityId)})` }} />
+          ))}
+          {breaks.map((b, i) => (
+            <span key={`b${i}`} className="absolute top-[3px] bottom-[3px] border border-dashed border-text-muted" style={{ left: `${((b.start - dayStart) / (dayEnd - dayStart)) * 100}%`, width: `max(2px, ${((b.end - b.start) / (dayEnd - dayStart)) * 100}%)` }} />
+          ))}
+        </div>
+        <div className="flex justify-between text-text-muted text-[length:var(--size-caption)]">
+          <span>04:00</span>
+          <span>04:00 next day</span>
+        </div>
+        {spans.length === 0 && <p className="m-0 text-text-muted">No focus recorded today.</p>}
+        {showIntervals && (
+          <ol className="m-0 pl-[var(--space-lg)]">
+            {[...(today.data?.intervals ?? [])].sort((a, b) => a.startAt - b.startAt).map((i) => {
+              const s = today.data!.sessions.find((x) => x.id === i.sessionId)!;
+              const end = i.endAt ?? (i.deadlineAt ? Math.min(now, i.deadlineAt) : now);
+              return (
+                <li key={i.id}>
+                  {time(Math.max(i.startAt, dayStart))}–{i.endAt === null ? 'now' : time(Math.min(end, dayEnd))} · {i.phase === 'focus' ? 'Focus' : 'Break'} · {list.find((a) => a.id === s.activityId)?.name ?? 'Unknown'} · {duration(Math.min(end, dayEnd) - Math.max(i.startAt, dayStart))}
+                  {i.startAt < dayStart && ' (continues from yesterday)'}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function AddActivity() {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<Kind>('study');
+  const [colour, setColour] = useState<SubjectColour>('blue');
+  const [err, setErr] = useState<string | null>(null);
+  if (!open) return <Button variant="link" onClick={() => setOpen(true)}>Add subject or activity</Button>;
+  return (
+    <form
+      className="flex flex-col gap-[var(--space-sm)]"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!name.trim()) return setErr('Enter a name.');
+        try {
+          await addActivity(name, kind, colour);
+          setName('');
+          setOpen(false);
+        } catch (x) {
+          setErr((x as Error).message);
+        }
+      }}
+    >
+      <Field label="Name" error={err}>
+        <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+      </Field>
+      <Field label="Kind">
+        <select className={inputClass} value={kind} onChange={(e) => setKind(e.target.value as Kind)}>
+          <option value="study">Study</option>
+          <option value="practice">Practice</option>
+        </select>
+      </Field>
+      <fieldset className="border-0 p-0 m-0">
+        <legend className="text-text-muted text-[length:var(--size-caption)]">Colour</legend>
+        <div className="flex flex-wrap gap-[var(--space-xs)]">
+          {SUBJECT_COLOURS.map((c) => (
+            <label key={c} className="cursor-pointer p-[var(--space-xs)]" title={c}>
+              <input type="radio" name="colour" className="sr-only peer" checked={colour === c} onChange={() => setColour(c)} />
+              <span className="block rounded-full peer-checked:outline peer-checked:outline-2 peer-checked:outline-text peer-focus-visible:outline-focus" style={{ width: 24, height: 24, background: `var(--subject-${c})` }} />
+              <span className="sr-only">{c}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="flex gap-[var(--space-sm)]">
+        <Button variant="primary" type="submit">Add</Button>
+        <Button onClick={() => setOpen(false)}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
+export type { Activity };

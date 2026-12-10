@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Cockpit } from './routes/Cockpit';
+import { Sanctuary } from './routes/Sanctuary';
+import { Settings } from './routes/Settings';
+import { Inbox } from './routes/Inbox';
+import { Panel } from './ui/kit';
+
+type Route = { id: string; title: string; heading: string; render: () => ReactNode; nav: boolean };
+
+const soon = (what: string, when: string) => () => (
+  <Panel title={what}>
+    <p className="m-0 text-text-muted">{what} arrives in {when}.</p>
+  </Panel>
+);
+
+const ROUTES: Route[] = [
+  { id: 'cockpit', title: 'Cockpit', heading: 'Today', render: () => <Cockpit />, nav: true },
+  { id: 'sanctuary', title: 'Sanctuary', heading: 'Focus timer', render: () => <Sanctuary />, nav: true },
+  { id: 'academy', title: 'Academy', heading: 'Academy', render: soon('Academy', 'week 2, with your topic tracker'), nav: true },
+  { id: 'forge', title: 'Forge', heading: 'Forge', render: soon('Forge', 'week 3'), nav: true },
+  { id: 'athena', title: 'Athena', heading: 'Athena', render: soon('Athena', 'week 2'), nav: true },
+  { id: 'inbox', title: 'Inbox', heading: 'Inbox', render: () => <Inbox />, nav: false },
+  { id: 'settings', title: 'Settings', heading: 'Settings', render: () => <Settings />, nav: false }
+];
+
+function useRoute(): Route {
+  const get = () => ROUTES.find((r) => `#/${r.id}` === location.hash) ?? ROUTES[0]!;
+  const [route, setRoute] = useState(get);
+  useEffect(() => {
+    const on = () => setRoute(get());
+    addEventListener('hashchange', on);
+    return () => removeEventListener('hashchange', on);
+  }, []);
+  return route;
+}
+
+export function App({ offline, update }: { offline: boolean; update: (() => void) | null }) {
+  const route = useRoute();
+  const [menu, setMenu] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    setMenu(false);
+    heading.current?.focus();
+    document.title = `${route.title} · Euly`;
+  }, [route]);
+
+  const link = (r: Route) => (
+    <a
+      key={r.id}
+      href={`#/${r.id}`}
+      aria-current={route.id === r.id ? 'page' : undefined}
+      className={`flex items-center min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control no-underline ${route.id === r.id ? 'bg-surface-raised text-text border-l-2 border-accent' : 'text-text-muted hover:text-text'}`}
+    >
+      {r.title}
+    </a>
+  );
+  const nav = (
+    <nav aria-label="Main" className="flex flex-col gap-[var(--space-xs)] h-full">
+      {ROUTES.filter((r) => r.nav).map(link)}
+      <div className="mt-auto">{link(ROUTES.find((r) => r.id === 'settings')!)}</div>
+    </nav>
+  );
+
+  return (
+    <div className="min-h-full flex">
+      <a href="#main" className="skip-link">Skip to main content</a>
+      <aside className="hidden xl:flex flex-col gap-[var(--space-lg)] p-[var(--space-lg)] border-r border-surface-raised sticky top-0 h-screen overflow-y-auto" style={{ width: 'var(--layout-rail)' }}>
+        <p className="m-0 font-[number:var(--weight-semibold)] text-[length:var(--size-section)]">Euly</p>
+        {nav}
+      </aside>
+      {menu && (
+        <div className="xl:hidden fixed inset-0 z-40 bg-black/40" onClick={() => setMenu(false)} onKeyDown={(e) => e.key === 'Escape' && setMenu(false)}>
+          <aside className="h-full bg-surface p-[var(--space-lg)] flex flex-col gap-[var(--space-lg)]" style={{ width: 'var(--layout-rail)', boxShadow: 'var(--shadow-overlay)' }} onClick={(e) => e.stopPropagation()}>
+            <p className="m-0 font-[number:var(--weight-semibold)]">Euly</p>
+            {nav}
+          </aside>
+        </div>
+      )}
+      <main id="main" className="flex-1 min-w-0 p-[var(--space-lg)] xl:p-[var(--space-xxl)]">
+        <div className="mx-auto flex flex-col gap-[var(--space-lg)]" style={{ maxWidth: 'var(--layout-reading)' }}>
+          <div className="flex items-center gap-[var(--space-md)]">
+            <button type="button" className="xl:hidden min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control border border-border bg-transparent text-text" onClick={() => setMenu(true)}>Menu</button>
+            <div>
+              <p className="m-0 text-text-muted">{route.title}</p>
+              <h1 ref={heading} tabIndex={-1}>{route.heading}</h1>
+            </div>
+          </div>
+          {offline && <p role="status" className="m-0 rounded-control border border-warning text-warning p-[var(--space-sm)]">Offline. Everything is saved on this PC.</p>}
+          {update && <button type="button" onClick={update} className="self-start rounded-control border border-accent text-accent bg-transparent px-[var(--space-md)] min-h-[var(--layout-target)]">A new version of Euly is ready. Reload to update.</button>}
+          {route.render()}
+        </div>
+      </main>
+    </div>
+  );
+}

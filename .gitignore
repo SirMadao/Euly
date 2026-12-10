@@ -11,3 +11,7 @@ exports/
 backups/
 .DS_Store
 Thumbs.db
+
+# Generated from design/tokens.json
+app/src/styles/tokens.css
+app/src/styles/subjects.ts
