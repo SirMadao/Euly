@@ -5,7 +5,8 @@ import {
 } from '@euly/shared';
 import { addActivity, applySessionOps, listActivities, openSession, sessionsBetween, type Activity, type Kind } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
-import { Alert, Button, Field, Panel, Swatch, inputClass } from '../ui/kit';
+import { Pause, Play, Square } from 'lucide-react';
+import { Alert, Button, Field, Instrument, Panel, Swatch, activeCard, inputClass } from '../ui/kit';
 import { clock, duration, time } from '../ui/format';
 import { SUBJECT_COLOURS, type SubjectColour } from '../styles/subjects';
 
@@ -97,6 +98,14 @@ export function Sanctuary() {
   }
 
   const r = readout(state, session, intervals, now);
+  // Instrument: remaining share of a timed focus block, a static arc otherwise, dashed on breaks.
+  const ring: { fraction: number | null; dashed: boolean } | null = !current
+    ? null
+    : state.kind === 'focusing'
+      ? { fraction: state.deadlineAt !== null && session?.focusMs ? r.clock / session.focusMs : null, dashed: false }
+      : state.kind === 'paused' || state.kind === 'scheduledBreak'
+        ? { fraction: null, dashed: true }
+        : state.kind === 'waiting' ? null : { fraction: null, dashed: false };
   const colourOf = (id: string) => list.find((a) => a.id === id)?.colour ?? 'blue';
 
   return (
@@ -112,7 +121,7 @@ export function Sanctuary() {
           {list.length === 0 && <p className="text-text-muted m-0">No subjects or activities yet. Add one below.</p>}
           <div role="radiogroup" aria-label="Subject or activity" className="flex flex-col gap-[var(--space-xs)]">
             {list.map((a) => (
-              <label key={a.id} className={`flex items-center gap-[var(--space-sm)] rounded-control px-[var(--space-md)] min-h-[var(--layout-target)] cursor-pointer ${activityId === a.id ? 'bg-surface-raised' : ''}`}>
+              <label key={a.id} style={activityId === a.id ? { background: `var(--tint-selected-${a.colour})` } : undefined} className={`flex items-center gap-[var(--space-sm)] rounded-control px-[var(--space-md)] min-h-[var(--layout-target)] cursor-pointer ${activityId === a.id ? '' : 'hover:bg-surface-raised'}`}>
                 <input type="radio" name="activity" checked={activityId === a.id} disabled={running} onChange={() => setSelected(a.id)} />
                 <Swatch colour={a.colour} />
                 <span className="flex-1">{a.name}</span>
@@ -123,7 +132,7 @@ export function Sanctuary() {
           <AddActivity />
         </Panel>
 
-        <Panel title={current ? current.name : 'Focus timer'} className="order-1 xl:order-2 xl:col-span-2">
+        <Panel title={current ? current.name : 'Focus timer'} className="order-1 xl:order-2 xl:col-span-2" style={state.kind === 'focusing' && current ? activeCard(current.colour) : undefined}>
           <fieldset disabled={running} className="flex flex-wrap gap-[var(--space-lg)] border-0 p-0 m-0">
             <legend className="sr-only">Mode</legend>
             {MODES.map((m) => (
@@ -144,26 +153,29 @@ export function Sanctuary() {
             )}
           </fieldset>
 
-          <div className="flex flex-col items-center gap-[var(--space-sm)] py-[var(--space-xl)]">
-            <p className="m-0 text-text-muted">{running ? r.phase : selected ? 'Ready' : 'Choose a subject'}</p>
-            <div className="clock text-[length:var(--size-clock)] leading-none" role="timer" aria-label={`${r.phase} clock`}>
-              {clock(running ? r.clock : 0)}
+          <div className="flex flex-wrap items-center justify-center gap-[var(--space-xl)] py-[var(--space-lg)]">
+            {current && ring && <Instrument colour={current.colour} fraction={ring.fraction} dashed={ring.dashed} />}
+            <div className="flex flex-col items-center gap-[var(--space-sm)]">
+              <p className="m-0 text-text-muted">{running ? r.phase : selected ? 'Ready' : 'Choose a subject'}</p>
+              <div className="clock text-[length:var(--size-clock-compact)] sm:text-[length:var(--size-clock)] leading-none" role="timer" aria-label={`${r.phase} clock`}>
+                {clock(running ? r.clock : 0)}
+              </div>
+              {r.sub && running && <p className="m-0 text-text-muted clock">{r.sub}</p>}
             </div>
-            {r.sub && running && <p className="m-0 text-text-muted clock">{r.sub}</p>}
           </div>
 
           <div className="flex flex-wrap justify-center gap-[var(--space-sm)]">
             {!running && (
-              <Button variant="primary" disabled={!canStart} onClick={() => act(() => start(selected!, list.find((a) => a.id === selected)!.kind, mode, Date.now(), Number(focusMin), Number(breakMin)))}>
+              <Button variant="primary" icon={<Play aria-hidden className="icon icon-sm" />} disabled={!canStart} onClick={() => act(() => start(selected!, list.find((a) => a.id === selected)!.kind, mode, Date.now(), Number(focusMin), Number(breakMin)))}>
                 Start
               </Button>
             )}
-            {state.kind === 'focusing' && <Button variant="primary" onClick={() => act(() => pause(session!, intervals, Date.now()))}>Pause</Button>}
-            {state.kind === 'paused' && <Button variant="primary" onClick={() => act(() => resume(session!, intervals, Date.now()))}>Resume</Button>}
+            {state.kind === 'focusing' && <Button variant="primary" icon={<Pause aria-hidden className="icon icon-sm" />} onClick={() => act(() => pause(session!, intervals, Date.now()))}>Pause</Button>}
+            {state.kind === 'paused' && <Button variant="primary" icon={<Play aria-hidden className="icon icon-sm" />} onClick={() => act(() => resume(session!, intervals, Date.now()))}>Resume</Button>}
             {(state.kind === 'scheduledBreak' || state.kind === 'waiting') && (
               <Button variant="primary" onClick={() => act(() => startNextBlock(session!, intervals, Date.now()))}>Start next block</Button>
             )}
-            {running && <Button onClick={() => act(() => finish(session!, intervals, Date.now()))}>Finish</Button>}
+            {running && <Button icon={<Square aria-hidden className="icon icon-sm" />} onClick={() => act(() => finish(session!, intervals, Date.now()))}>Finish</Button>}
           </div>
         </Panel>
       </div>

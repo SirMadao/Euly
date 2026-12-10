@@ -4,8 +4,9 @@ import { Sanctuary } from './routes/Sanctuary';
 import { Settings } from './routes/Settings';
 import { Inbox } from './routes/Inbox';
 import { Panel } from './ui/kit';
+import { Gauge, GraduationCap, Hammer, Inbox as InboxIcon, Library, Settings as SettingsIcon, Timer, type LucideIcon } from 'lucide-react';
 
-type Route = { id: string; title: string; heading: string; render: () => ReactNode; nav: boolean };
+type Route = { id: string; title: string; heading: string; render: () => ReactNode; nav: boolean; icon: LucideIcon };
 
 const soon = (what: string, when: string) => () => (
   <Panel title={what}>
@@ -14,13 +15,13 @@ const soon = (what: string, when: string) => () => (
 );
 
 const ROUTES: Route[] = [
-  { id: 'cockpit', title: 'Cockpit', heading: 'Today', render: () => <Cockpit />, nav: true },
-  { id: 'sanctuary', title: 'Sanctuary', heading: 'Focus timer', render: () => <Sanctuary />, nav: true },
-  { id: 'academy', title: 'Academy', heading: 'Academy', render: soon('Academy', 'week 2, with your topic tracker'), nav: true },
-  { id: 'forge', title: 'Forge', heading: 'Forge', render: soon('Forge', 'week 3'), nav: true },
-  { id: 'athena', title: 'Athena', heading: 'Athena', render: soon('Athena', 'week 2'), nav: true },
-  { id: 'inbox', title: 'Inbox', heading: 'Inbox', render: () => <Inbox />, nav: false },
-  { id: 'settings', title: 'Settings', heading: 'Settings', render: () => <Settings />, nav: false }
+  { id: 'cockpit', title: 'Cockpit', heading: 'Today', render: () => <Cockpit />, nav: true, icon: Gauge },
+  { id: 'sanctuary', title: 'Sanctuary', heading: 'Focus timer', render: () => <Sanctuary />, nav: true, icon: Timer },
+  { id: 'academy', title: 'Academy', heading: 'Academy', render: soon('Academy', 'week 2, with your topic tracker'), nav: true, icon: GraduationCap },
+  { id: 'forge', title: 'Forge', heading: 'Forge', render: soon('Forge', 'week 3'), nav: true, icon: Hammer },
+  { id: 'athena', title: 'Athena', heading: 'Athena', render: soon('Athena', 'week 2'), nav: true, icon: Library },
+  { id: 'inbox', title: 'Inbox', heading: 'Inbox', render: () => <Inbox />, nav: false, icon: InboxIcon },
+  { id: 'settings', title: 'Settings', heading: 'Settings', render: () => <Settings />, nav: false, icon: SettingsIcon }
 ];
 
 function useRoute(): Route {
@@ -49,8 +50,9 @@ export function App({ offline, update }: { offline: boolean; update: (() => void
       key={r.id}
       href={`#/${r.id}`}
       aria-current={route.id === r.id ? 'page' : undefined}
-      className={`flex items-center min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control no-underline ${route.id === r.id ? 'bg-surface-raised text-text border-l-2 border-accent' : 'text-text-muted hover:text-text'}`}
+      className={`flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control no-underline ${route.id === r.id ? 'bg-surface-raised text-text border-l-2 border-accent' : 'text-text-muted hover:text-text hover:bg-surface-raised'}`}
     >
+      <r.icon aria-hidden className="icon" style={route.id === r.id ? { color: 'var(--accent)' } : undefined} />
       {r.title}
     </a>
   );
@@ -64,8 +66,8 @@ export function App({ offline, update }: { offline: boolean; update: (() => void
   return (
     <div className="min-h-full flex">
       <a href="#main" className="skip-link">Skip to main content</a>
-      <aside className="hidden xl:flex flex-col gap-[var(--space-lg)] p-[var(--space-lg)] border-r border-surface-raised sticky top-0 h-screen overflow-y-auto" style={{ width: 'var(--layout-rail)' }}>
-        <p className="m-0 font-[number:var(--weight-semibold)] text-[length:var(--size-section)]">Euly</p>
+      <aside className="hidden xl:flex flex-col gap-[var(--space-lg)] p-[var(--space-lg)] border-r border-surface-raised bg-surface sticky top-0 h-screen overflow-y-auto" style={{ width: 'var(--layout-rail)' }}>
+        <p className="m-0 font-[number:var(--weight-semibold)] text-[length:var(--size-section)] flex items-center gap-[var(--space-sm)]"><span aria-hidden className="inline-block h-3 w-3 rounded-full" style={{ background: 'var(--accent-gradient)' }} />Euly</p>
         {nav}
       </aside>
       {menu && (

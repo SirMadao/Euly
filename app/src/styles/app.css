@@ -41,6 +41,11 @@ a { color: var(--accent); }
 .clock { font-family: var(--font-clock); font-variant-numeric: tabular-nums; }
 .skip-link { position: absolute; left: -9999px; }
 .skip-link:focus { left: var(--space-lg); top: var(--space-lg); z-index: 50; background: var(--surface); padding: var(--space-sm) var(--space-md); }
+.panel { transition: background-color var(--motion-state), box-shadow var(--motion-state); }
+.icon { width: var(--icon-standard); height: var(--icon-standard); stroke-width: var(--icon-stroke); flex-shrink: 0; }
+.icon-sm { width: var(--icon-small); height: var(--icon-small); }
 @media (forced-colors: active) {
   .swatch { forced-color-adjust: none; }
+  .panel { background: Canvas !important; box-shadow: none !important; }
+  .instrument { display: none; }
 }
