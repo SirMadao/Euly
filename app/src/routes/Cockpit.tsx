@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { focusSpans, learningDayStart, nextLearningDayStart, newId } from '@euly/shared';
+import { focusSpans, focusTotals, learningDayStart, nextLearningDayStart, newId } from '@euly/shared';
 import { listActivities, recomputeXp, saveCapture, sessionsBetween, xpStatus } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Button, Panel } from '../ui/kit';
 import { clock, duration } from '../ui/format';
 import { readout, useSession } from './Sanctuary';
-import { totalMs } from '@euly/shared';
 
 export function Cockpit() {
   const now = useNow(1000);
@@ -21,14 +20,11 @@ export function Cockpit() {
   const xp = useLive(xpStatus);
 
   const totals = useMemo(() => {
-    if (!today.data || !activities.data) return null;
-    const kind = new Map(activities.data.map((a) => [a.id, a.kind]));
-    const spans = focusSpans(today.data.sessions, today.data.intervals, dayStart, dayEnd, now);
-    return {
-      study: totalMs(spans.filter((s) => kind.get(s.activityId) === 'study')),
-      practice: totalMs(spans.filter((s) => kind.get(s.activityId) === 'practice'))
-    };
-  }, [today.data, activities.data, dayStart, dayEnd, now]);
+    if (!today.data) return null;
+    // Same allocation as Sanctuary and XP, using the kind recorded on each interval.
+    const t = focusTotals(focusSpans(today.data.intervals, dayStart, dayEnd, now));
+    return { study: t.byKind.study, practice: t.byKind.practice };
+  }, [today.data, dayStart, dayEnd, now]);
 
   const running = state.kind !== 'idle' && state.kind !== 'complete';
   const r = readout(state, session, intervals, now);

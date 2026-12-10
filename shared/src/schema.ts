@@ -70,6 +70,34 @@ CREATE TABLE outbox (
 );
 CREATE INDEX outbox_hlc ON outbox (hlc);
 `
+  },
+  {
+    // Security review H9: keep the credited activity and kind on every interval,
+    // allow one open interval per session, reject negative durations.
+    version: 2,
+    sql: `
+ALTER TABLE interval ADD COLUMN activity_id TEXT REFERENCES activity (id);
+ALTER TABLE interval ADD COLUMN kind TEXT CHECK (kind IN ('study', 'practice'));
+ALTER TABLE interval ADD COLUMN kind_inferred INTEGER NOT NULL DEFAULT 0;
+UPDATE interval SET
+  activity_id = (SELECT s.activity_id FROM session s WHERE s.id = interval.session_id),
+  kind = (SELECT a.kind FROM session s JOIN activity a ON a.id = s.activity_id WHERE s.id = interval.session_id),
+  kind_inferred = 1;
+CREATE UNIQUE INDEX one_open_interval ON interval (session_id) WHERE end_at IS NULL;
+CREATE TRIGGER interval_valid_insert BEFORE INSERT ON interval
+  WHEN NEW.end_at IS NOT NULL AND NEW.end_at < NEW.start_at
+  BEGIN SELECT RAISE(ABORT, 'interval ends before it starts'); END;
+CREATE TRIGGER interval_valid_update BEFORE UPDATE OF start_at, end_at ON interval
+  WHEN NEW.end_at IS NOT NULL AND NEW.end_at < NEW.start_at
+  BEGIN SELECT RAISE(ABORT, 'interval ends before it starts'); END;
+CREATE TRIGGER session_valid_update BEFORE UPDATE OF ended_at ON session
+  WHEN NEW.ended_at IS NOT NULL AND NEW.ended_at < NEW.started_at
+  BEGIN SELECT RAISE(ABORT, 'session ends before it starts'); END;
+-- Receipts for logical mutations, so a retried request applies once (review H2).
+CREATE TABLE mutation (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
+-- The XP rule changed (review H8); the ledger is derived and is rebuilt.
+DELETE FROM xp_ledger;
+`
   }
 ];
 

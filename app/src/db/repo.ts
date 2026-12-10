@@ -16,7 +16,7 @@ const deviceId = (() => {
   }
   return id;
 })();
-const hlc = new Hlc(deviceId.slice(-8));
+const hlc = new Hlc(deviceId.slice(-8), Date.now, localStorage.getItem('euly-hlc'), (v) => localStorage.setItem('euly-hlc', v));
 
 function outbox(tbl: string, rowId: string, fields: Record<string, unknown>, deleted = false): Stmt {
   return {
@@ -50,7 +50,7 @@ export async function addActivity(name: string, kind: Kind, colour: SubjectColou
   const [{ n }] = (await db.select<{ n: number }>('SELECT coalesce(max(sort), 0) + 1 AS n FROM activity')) as [{ n: number }];
   const fields = { name: name.trim(), kind, colour, sort: n, archived: 0, created_at: now, updated_at: now };
   await db.tx([
-    { sql: 'INSERT INTO activity (id, name, kind, colour, sort, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(fields)] },
+    { sql: 'INSERT OR IGNORE INTO activity (id, name, kind, colour, sort, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(fields)] },
     outbox('activity', id, fields)
   ]);
 }
@@ -58,10 +58,10 @@ export async function addActivity(name: string, kind: Kind, colour: SubjectColou
 // ---------- sessions ----------
 
 type SessionRow = { id: string; activity_id: string; mode: Session['mode']; focus_ms: number | null; break_ms: number | null; started_at: number; ended_at: number | null };
-type IntervalRow = { id: string; session_id: string; phase: Interval['phase']; block: number; scheduled: number; start_at: number; end_at: number | null; deadline_at: number | null };
+type IntervalRow = { id: string; session_id: string; activity_id: string; kind: Interval['kind']; phase: Interval['phase']; block: number; scheduled: number; start_at: number; end_at: number | null; deadline_at: number | null };
 
 const toSession = (r: SessionRow): Session => ({ id: r.id, activityId: r.activity_id, mode: r.mode, focusMs: r.focus_ms, breakMs: r.break_ms, startedAt: r.started_at, endedAt: r.ended_at });
-const toInterval = (r: IntervalRow): Interval => ({ id: r.id, sessionId: r.session_id, phase: r.phase, block: r.block, scheduled: r.scheduled === 1, startAt: r.start_at, endAt: r.end_at, deadlineAt: r.deadline_at });
+const toInterval = (r: IntervalRow): Interval => ({ id: r.id, sessionId: r.session_id, activityId: r.activity_id, kind: r.kind, phase: r.phase, block: r.block, scheduled: r.scheduled === 1, startAt: r.start_at, endAt: r.end_at, deadlineAt: r.deadline_at });
 
 export async function openSession(): Promise<{ session: Session | null; intervals: Interval[] }> {
   const rows = await db.select<SessionRow>('SELECT * FROM session WHERE ended_at IS NULL LIMIT 1');
@@ -88,8 +88,8 @@ function opStmts(op: Op): Stmt[] {
     }
     case 'insertInterval': {
       const i = op.interval;
-      const f = { session_id: i.sessionId, phase: i.phase, block: i.block, scheduled: i.scheduled ? 1 : 0, start_at: i.startAt, end_at: i.endAt, deadline_at: i.deadlineAt };
-      return [{ sql: 'INSERT OR IGNORE INTO interval (id, session_id, phase, block, scheduled, start_at, end_at, deadline_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [i.id, ...Object.values(f)] }, outbox('interval', i.id, f)];
+      const f = { session_id: i.sessionId, activity_id: i.activityId, kind: i.kind, phase: i.phase, block: i.block, scheduled: i.scheduled ? 1 : 0, start_at: i.startAt, end_at: i.endAt, deadline_at: i.deadlineAt };
+      return [{ sql: 'INSERT OR IGNORE INTO interval (id, session_id, activity_id, kind, phase, block, scheduled, start_at, end_at, deadline_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [i.id, ...Object.values(f)] }, outbox('interval', i.id, f)];
     }
     case 'closeInterval':
       return [{ sql: 'UPDATE interval SET end_at = ? WHERE id = ? AND end_at IS NULL', bind: [op.at, op.id] }, outbox('interval', op.id, { end_at: op.at })];
@@ -113,11 +113,10 @@ export async function applySessionOps(ops: Op[]): Promise<boolean> {
 // ---------- XP ----------
 
 export async function recomputeXp(): Promise<void> {
-  const sessions = (await db.select<SessionRow>('SELECT * FROM session')).map(toSession);
   const intervals = (await db.select<IntervalRow>("SELECT * FROM interval WHERE phase = 'focus'")).map(toInterval);
-  const ledger = focusLedger(sessions, intervals, Date.now());
+  const ledger = focusLedger(intervals, Date.now());
   await db.tx([
-    { sql: "DELETE FROM xp_ledger WHERE rule_id = 'focus-minutes'" },
+    { sql: 'DELETE FROM xp_ledger' },
     ...ledger.map((e) => ({
       sql: 'INSERT OR REPLACE INTO xp_ledger (id, rule_id, rule_version, source_id, period, units) VALUES (?, ?, ?, ?, ?, ?)',
       bind: [e.id, e.ruleId, e.ruleVersion, e.sourceId, e.period, e.units]

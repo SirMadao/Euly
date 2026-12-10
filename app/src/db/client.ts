@@ -1,19 +1,26 @@
 // One writer across windows (validated in the storage spike, V2): the window
 // holding the Web Lock runs the database worker; others forward requests.
-import type { DbRequest, DbResponse, Stmt } from './protocol';
+import { SHARED_OPS, type BackupSummary, type DbRequest, type DbResponse, type SharedRequest, type Stmt } from './protocol';
+import { newId } from '@euly/shared';
 
 type Pending = { req: DbRequest; resolve: (v: unknown) => void; reject: (e: Error) => void; sentAt: number };
 type Msg =
-  | { type: 'req'; id: string; req: DbRequest }
+  | { type: 'req'; id: string; req: SharedRequest }
   | { type: 'res'; res: DbResponse }
   | { type: 'leader-hello' }
   | { type: 'who-is-leader' }
   | { type: 'changed' };
 
+export function isLeaderWindow() {
+  return isLeader;
+}
+
 export const windowId = Math.random().toString(36).slice(2, 8);
 const channel = new BroadcastChannel('euly-db');
 const pending = new Map<string, Pending>();
 const changeListeners = new Set<() => void>();
+/** Request ids that came from other windows; only their replies are broadcast (review H4). */
+const forwarded = new Set<string>();
 let worker: Worker | null = null;
 let isLeader = false;
 let seq = 0;
@@ -31,12 +38,18 @@ function settle(res: DbResponse) {
 
 function send(id: string, req: DbRequest) {
   if (isLeader && worker) worker.postMessage({ id, req });
-  else channel.postMessage({ type: 'req', id, req } satisfies Msg);
+  else if (SHARED_OPS.has(req.op)) channel.postMessage({ type: 'req', id, req: req as SharedRequest } satisfies Msg);
+  else pending.get(id)?.reject(new Error('Backups and restores only run in the first Euly window you opened.'));
 }
 
 channel.onmessage = (ev: MessageEvent<Msg>) => {
   const m = ev.data;
-  if (m.type === 'req' && isLeader && worker) worker.postMessage({ id: m.id, req: m.req });
+  if (m.type === 'req' && isLeader && worker) {
+    // Validate: other windows may only read, write rows or ask for status.
+    if (!m.req || !SHARED_OPS.has(m.req.op)) return;
+    forwarded.add(m.id);
+    worker.postMessage({ id: m.id, req: m.req });
+  }
   else if (m.type === 'res') settle(m.res);
   else if (m.type === 'who-is-leader' && isLeader) channel.postMessage({ type: 'leader-hello' } satisfies Msg);
   else if (m.type === 'leader-hello' && !isLeader) {
@@ -70,12 +83,14 @@ function notifyChanged() {
 
 export const db = {
   select: <T = Record<string, unknown>>(sql: string, bind: unknown[] = []) => call<T[]>({ op: 'select', sql, bind }),
+  /** One logical mutation. Its id makes a resent request apply once (review H2). */
   async tx(stmts: Stmt[], guard = false): Promise<boolean> {
-    const r = await call<{ applied: boolean }>({ op: 'tx', stmts, guard });
+    const r = await call<{ applied: boolean }>({ op: 'tx', stmts, guard, mutationId: newId() });
     if (r.applied) notifyChanged();
     return r.applied;
   },
   export: () => call<Uint8Array>({ op: 'export' }),
+  inspect: (bytes: Uint8Array) => call<{ ok: true; summary: BackupSummary } | { ok: false; reason: string }>({ op: 'inspect', bytes }),
   async import(bytes: Uint8Array) {
     const r = await call<{ accepted: boolean; reason: string }>({ op: 'import', bytes });
     if (r.accepted) notifyChanged();
@@ -94,17 +109,18 @@ export function startDb(): void {
     worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     worker.onmessage = (ev: MessageEvent<DbResponse>) => {
       settle(ev.data);
-      channel.postMessage({ type: 'res', res: ev.data } satisfies Msg);
+      if (forwarded.delete(ev.data.id)) channel.postMessage({ type: 'res', res: ev.data } satisfies Msg);
     };
     isLeader = true;
     try {
       await call({ op: 'open' });
       readyResolve({ ok: true });
+      // Announce readiness only after a successful open (review H2).
+      channel.postMessage({ type: 'leader-hello' } satisfies Msg);
     } catch (e) {
       const error = (e as Error).message;
       readyResolve({ ok: false, damaged: error.startsWith('DAMAGED'), error });
     }
-    channel.postMessage({ type: 'leader-hello' } satisfies Msg);
     for (const [id, p] of pending) send(id, p.req);
     await new Promise(() => {});
   });

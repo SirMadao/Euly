@@ -6,6 +6,7 @@ import { clip, totalMs, union, type Span } from './intervals';
 
 export type Mode = 'stopwatch' | 'timer' | 'pomodoro';
 export type Phase = 'focus' | 'break';
+export type Kind = 'study' | 'practice';
 
 export interface Session {
   id: string;
@@ -22,6 +23,9 @@ export interface Session {
 export interface Interval {
   id: string;
   sessionId: string;
+  /** Credited activity and its kind at the time, kept per interval (review H9). */
+  activityId: string;
+  kind: Kind;
   phase: Phase;
   /** Pomodoro block number (1-based). Timer and stopwatch use block 1. */
   block: number;
@@ -78,6 +82,8 @@ export function reconcile(session: Session, intervals: Interval[], now: number):
       const brk: Interval = {
         id: derivedId('scheduled-break', session.id, cur.block),
         sessionId: session.id,
+        activityId: cur.activityId,
+        kind: cur.kind,
         phase: 'break',
         block: cur.block,
         scheduled: true,
@@ -132,7 +138,7 @@ export function sessionFocusMs(intervals: Interval[], now: number): number {
 
 // ---------- user actions ----------
 
-export function start(activityId: string, mode: Mode, now: number, focusMin?: number, breakMin?: number): Op[] {
+export function start(activityId: string, kind: Kind, mode: Mode, now: number, focusMin?: number, breakMin?: number): Op[] {
   if (mode !== 'stopwatch' && !(focusMin && focusMin > 0 && Number.isInteger(focusMin))) throw new Error('Focus minutes must be a positive whole number.');
   if (mode === 'pomodoro' && !(breakMin && breakMin > 0 && Number.isInteger(breakMin))) throw new Error('Break minutes must be a positive whole number.');
   const session: Session = {
@@ -151,6 +157,8 @@ export function start(activityId: string, mode: Mode, now: number, focusMin?: nu
       interval: {
         id: newId(),
         sessionId: session.id,
+        activityId,
+        kind,
         phase: 'focus',
         block: 1,
         scheduled: false,
@@ -169,7 +177,7 @@ export function pause(session: Session, intervals: Interval[], now: number): Op[
     { type: 'closeInterval', id: cur.id, at: now },
     {
       type: 'insertInterval',
-      interval: { id: newId(), sessionId: session.id, phase: 'break', block: cur.block, scheduled: false, startAt: now, endAt: null, deadlineAt: null }
+      interval: { id: newId(), sessionId: session.id, activityId: cur.activityId, kind: cur.kind, phase: 'break', block: cur.block, scheduled: false, startAt: now, endAt: null, deadlineAt: null }
     }
   ];
 }
@@ -185,6 +193,8 @@ export function resume(session: Session, intervals: Interval[], now: number): Op
       interval: {
         id: newId(),
         sessionId: session.id,
+        activityId: cur.activityId,
+        kind: cur.kind,
         phase: 'focus',
         block: cur.block,
         scheduled: false,
@@ -202,10 +212,12 @@ export function startNextBlock(session: Session, intervals: Interval[], now: num
   const cur = open(intervals);
   if (cur && !(cur.phase === 'break' && cur.scheduled)) throw new Error('Finish the current block first.');
   const block = lastBlock(intervals) + 1;
+  const prev = sorted(intervals).at(-1);
+  if (!prev) throw new Error('Session has no intervals.');
   const ops: Op[] = cur ? [{ type: 'closeInterval', id: cur.id, at: now }] : [];
   ops.push({
     type: 'insertInterval',
-    interval: { id: newId(), sessionId: session.id, phase: 'focus', block, scheduled: false, startAt: now, endAt: null, deadlineAt: now + session.focusMs }
+    interval: { id: newId(), sessionId: session.id, activityId: prev.activityId, kind: prev.kind, phase: 'focus', block, scheduled: false, startAt: now, endAt: null, deadlineAt: now + session.focusMs }
   });
   return ops;
 }
@@ -223,30 +235,65 @@ export function finish(session: Session, intervals: Interval[], now: number): Op
 export interface FocusSpan extends Span {
   activityId: string;
   sessionId: string;
+  kind: Kind;
+  intervalId: string;
+  /** Original start of the interval, used to decide overlaps. */
+  intervalStart: number;
 }
 
-/** Focus spans for a set of sessions, clipped to [from, to). */
-export function focusSpans(sessions: Session[], intervals: Interval[], from: number, to: number, now: number): FocusSpan[] {
-  const bySession = new Map(sessions.map((s) => [s.id, s]));
+/** Focus spans for a set of intervals, clipped to [from, to). */
+export function focusSpans(intervals: Interval[], from: number, to: number, now: number): FocusSpan[] {
   const out: FocusSpan[] = [];
   for (const i of intervals) {
     if (i.phase !== 'focus') continue;
-    const s = bySession.get(i.sessionId);
-    if (!s) continue;
     for (const c of clip([{ start: i.startAt, end: effectiveEnd(i, now) }], from, to)) {
-      out.push({ ...c, activityId: s.activityId, sessionId: s.id });
+      out.push({ ...c, activityId: i.activityId, sessionId: i.sessionId, kind: i.kind, intervalId: i.id, intervalStart: i.startAt });
     }
   }
   return out;
 }
 
-/** Focus per activity and overall in [from, to); overlaps never count twice. */
-export function focusTotals(spans: FocusSpan[]): { total: number; byActivity: Record<string, number> } {
-  const byActivity: Record<string, number> = {};
-  const groups = new Map<string, Span[]>();
-  for (const s of spans) groups.set(s.activityId, [...(groups.get(s.activityId) ?? []), s]);
-  for (const [a, g] of groups) byActivity[a] = totalMs(g);
-  return { total: totalMs(spans), byActivity };
+/**
+ * Credit every instant at most once (review H8). Where focus spans overlap,
+ * the span that started most recently wins (ties: larger interval id), so the
+ * result is the same whatever order the spans arrive in. Totals and XP must
+ * both use this allocation.
+ */
+export function allocate(spans: FocusSpan[]): FocusSpan[] {
+  const cuts = [...new Set(spans.flatMap((s) => [s.start, s.end]))].sort((a, b) => a - b);
+  const out: FocusSpan[] = [];
+  for (let k = 0; k + 1 < cuts.length; k++) {
+    const a = cuts[k]!;
+    const b = cuts[k + 1]!;
+    let win: FocusSpan | null = null;
+    for (const s of spans) {
+      if (s.start <= a && s.end >= b) {
+        if (!win || s.intervalStart > win.intervalStart || (s.intervalStart === win.intervalStart && s.intervalId > win.intervalId)) win = s;
+      }
+    }
+    if (!win) continue;
+    const last = out[out.length - 1];
+    if (last && last.intervalId === win.intervalId && last.end === a) last.end = b;
+    else out.push({ ...win, start: a, end: b });
+  }
+  return out;
 }
 
-export { union };
+export interface Totals {
+  total: number;
+  byActivity: Record<string, number>;
+  byKind: Record<Kind, number>;
+}
+
+/** Totals from one allocation, so overall, per-activity and per-kind always agree. */
+export function focusTotals(spans: FocusSpan[]): Totals {
+  const t: Totals = { total: 0, byActivity: {}, byKind: { study: 0, practice: 0 } };
+  for (const p of allocate(spans)) {
+    const d = p.end - p.start;
+    t.total += d;
+    t.byActivity[p.activityId] = (t.byActivity[p.activityId] ?? 0) + d;
+    t.byKind[p.kind] += d;
+  }
+  return t;
+}
+
