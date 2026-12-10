@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111827" />
+    <link rel="icon" href="icon-192.png" />
+    <title>Euly storage test</title>
+    <style>
+      :root { color-scheme: dark; font-family: system-ui, 'Segoe UI', sans-serif; }
+      body { margin: 0 auto; max-width: 900px; padding: 16px 20px 60px; background: #111827; color: #e5e7eb; }
+      h1 { font-size: 1.4rem; margin-bottom: 4px; }
+      h2 { font-size: 1.05rem; margin: 28px 0 6px; color: #a5b4fc; }
+      p, li { line-height: 1.45; color: #cbd5e1; }
+      .role { padding: 8px 12px; border-radius: 8px; background: #1f2937; }
+      .role.leader { background: #1e3a8a; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+      button, select, label.file { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid #4b5563; background: #1f2937; color: #e5e7eb; cursor: pointer; }
+      button:hover, label.file:hover { border-color: #818cf8; }
+      button:disabled { opacity: 0.5; cursor: wait; }
+      button.danger { border-color: #b91c1c; }
+      #update { background: #065f46; }
+      pre { background: #0b1220; border: 1px solid #1f2937; border-radius: 8px; padding: 10px; white-space: pre-wrap; font-size: 12px; max-height: 360px; overflow: auto; }
+      ol { padding-left: 20px; }
+      code { color: #fcd34d; }
+    </style>
+  </head>
+  <body>
+    <h1>Euly storage test</h1>
+    <p>A throwaway page that checks Euly can keep its data safely on this PC before any real features are built. Nothing here leaves your computer.</p>
+    <button id="update" hidden>A new version of this test is ready. Click to reload.</button>
+    <div id="role" class="role"></div>
+
+    <h2>Before you start</h2>
+    <ol>
+      <li>Install this page as an app: in Edge, open the <code>...</code> menu, then <b>Apps</b>, then <b>Install this site as an app</b>. Do every test in the installed app window.</li>
+      <li>Click <b>Request persistent storage</b>.</li>
+    </ol>
+    <div class="row"><button id="persist">Request persistent storage</button></div>
+
+    <h2>Test 1: data survives</h2>
+    <ol>
+      <li>Click <b>Write 10,000 rows</b>.</li>
+      <li>After each of these, open the app, pick the matching option and click <b>Verify</b>: closing and reopening the app; closing Edge completely; putting the PC to sleep; restarting the PC; leaving it unopened for 3 or more days.</li>
+      <li>Turn Wi-Fi off, open the app, click <b>Write 100 rows (offline)</b>, then <b>Verify</b> with "while offline". Turn Wi-Fi back on.</li>
+    </ol>
+    <div class="row">
+      <button id="write">Write 10,000 rows</button>
+      <button id="offline">Write 100 rows (offline)</button>
+    </div>
+    <div class="row">
+      <select id="when">
+        <option>right after writing</option>
+        <option>after closing and reopening the app</option>
+        <option>after closing Edge completely</option>
+        <option>after PC sleep</option>
+        <option>after PC restart</option>
+        <option>while offline</option>
+        <option>after 3+ days unopened</option>
+        <option>after migration</option>
+        <option>after restore</option>
+      </select>
+      <button id="verify">Verify</button>
+    </div>
+    <p>Expected: <span id="expected"></span></p>
+
+    <h2>Test 2: upgrades, backups and damage</h2>
+    <ol>
+      <li><b>Run migration</b> upgrades the database format and must keep every row.</li>
+      <li><b>Export backup</b> and save the file in your iCloud Drive folder (or anywhere you like).</li>
+      <li><b>Wipe database</b>, then <b>Restore backup</b> and pick that file. The counts must match.</li>
+      <li><b>Corruption test</b> makes a damaged copy and checks the app refuses it.</li>
+    </ol>
+    <div class="row">
+      <button id="migrate">Run migration</button>
+      <button id="export">Export backup</button>
+      <button id="wipe" class="danger">Wipe database</button>
+      <label class="file">Restore backup<input id="restoreFile" type="file" accept=".sqlite,.db" hidden /></label>
+      <button id="corrupt">Corruption test</button>
+    </div>
+
+    <h2>Test 3: several windows</h2>
+    <ol>
+      <li>Open the app three times (or open this page in three Edge windows).</li>
+      <li>Click <b>Start 500 writes</b> in all three windows quickly, then close the window that says <b>Leader</b> while the others are still writing.</li>
+      <li>When the others finish, click <b>Check my writes</b> in each.</li>
+    </ol>
+    <div class="row">
+      <button id="burst">Start 500 writes</button>
+      <span id="burstProgress"></span>
+      <button id="checkBurst">Check my writes</button>
+    </div>
+
+    <h2>Test 4: encryption speed</h2>
+    <div class="row"><button id="crypto">Run encryption test</button></div>
+
+    <h2>Results</h2>
+    <p>When you have finished, click <b>Copy report</b> and paste it into the chat.</p>
+    <div class="row">
+      <button id="copy">Copy report</button>
+      <button id="clearLog">Clear log</button>
+    </div>
+    <pre id="env"></pre>
+    <pre id="log"></pre>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
