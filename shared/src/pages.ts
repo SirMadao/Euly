@@ -132,7 +132,9 @@ export const athenaId = (l: WikiLink) => (l.embed && l.target.startsWith('athena
 export type PageRef = { id: string; title: string; aliases: string[]; section: string; type: PageType };
 export type Resolution = { kind: 'page'; id: string } | { kind: 'missing' } | { kind: 'ambiguous'; ids: string[] };
 
-const key = (s: string) => s.trim().replace(/\.md$/i, '').toLowerCase();
+// Titles compare without emoji, variation selectors or extra spaces, so [[🤖 Chess x AI]] finds
+// "Chess x AI" (and the reverse) whichever way the emoji was typed.
+const key = (s: string) => s.trim().replace(/\.md$/i, '').normalize('NFC').replace(/\p{Extended_Pictographic}|[\uFE0E\uFE0F\u200D]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const base = (s: string) => key(s).split('/').pop()!;
 
 /** Resolve a written target: an exact title first, then a unique alias. Paths resolve by their last part. */
