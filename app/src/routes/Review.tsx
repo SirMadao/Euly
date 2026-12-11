@@ -92,7 +92,7 @@ function ReviewOne({ id }: { id: string }) {
 
   const act = acts.data?.find((a) => a.id === r.session.activityId);
   const kind = r.intervals[0]?.kind ?? act?.kind ?? 'study';
-  const issues = r.reasons.includes('clock') && !r.decision ? clockIssues(r.observed, checkedAt, at) : [];
+  const issues = (r.reasons.includes('clock') || r.reasons.includes('restored')) && !r.decision ? clockIssues(r.observed, checkedAt, at, r.reasons) : [];
   const disputed = new Set(issues.map((i) => i.intervalId).filter(Boolean) as string[]);
   const unresolved = issues.length > 0;
   const focusMs = r.intervals.filter((i) => i.phase === 'focus' && !disputed.has(i.id)).reduce((n, i) => n + ((i.endAt ?? i.startAt) - i.startAt), 0);

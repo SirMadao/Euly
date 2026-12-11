@@ -1,8 +1,8 @@
 // Odyssey: explanations and milestones derived from the XP ledger and facts.
 // Nothing here awards XP on its own: XP comes only from the focus-time rule.
-import { DAILY_FULL_MIN, DAILY_HALF_MIN, FOCUS_RULE, dailyFocusXp, levelFor, type LedgerEntry } from './xp';
-import { allocate, focusSpans, type Interval } from './session';
-import { learningDayKey, learningDayStart, londonParts, nextLearningDayStart } from './day';
+import { DAILY_FULL_MIN, DAILY_HALF_MIN, FOCUS_RULE, dailyFocusXp, levelFor, subtractOff, type LedgerEntry, type OffPeriod } from './xp';
+import { allocate, focusSpans, type FocusSpan, type Interval } from './session';
+import { learningDayKey, learningDayStart, learningDaysBetween, londonParts, nextLearningDayStart } from './day';
 
 export type CapLabel = 'None applied' | 'Reduced rate' | 'Daily limit reached';
 export type Award = {
@@ -54,6 +54,48 @@ export function clipOff(intervals: Interval[], off: Array<{ from: number; to: nu
   return out;
 }
 
+export type SpanAward = {
+  key: string; day: string; sessionId: string; activityId: string; at: number; ms: number; xp: number;
+  minutesBefore: number; minutesAfter: number; fullMin: number; halfMin: number; noneMin: number; cap: CapLabel;
+};
+
+/**
+ * XP explained from chronological credited spans (module review: cap explanation). The daily
+ * cap applies in time order to the minutes actually credited, so a resumed session doesn't get
+ * first claim on the full-rate band, moved minutes stay with their activity, and an award after
+ * 04:00 shows its own start. Rows are grouped per session and activity per learning day and
+ * always add up to the day's XP.
+ */
+export function explainSpans(spans: FocusSpan[]): Map<string, SpanAward[]> {
+  const pieces = spans.flatMap((p) => learningDaysBetween(p.start, p.end).map((d) => ({ ...p, start: Math.max(p.start, d.start), end: Math.min(p.end, d.end), day: d.key }))).filter((p) => p.end > p.start);
+  const byDay = new Map<string, typeof pieces>();
+  for (const p of pieces) byDay.set(p.day, [...(byDay.get(p.day) ?? []), p]);
+  const out = new Map<string, SpanAward[]>();
+  for (const [day, ps] of [...byDay].sort(([a], [b]) => a.localeCompare(b))) {
+    ps.sort((a, b) => a.start - b.start || a.intervalId.localeCompare(b.intervalId));
+    let cum = 0;
+    const groups = new Map<string, SpanAward>();
+    for (const p of ps) {
+      const before = Math.floor(cum / 60000);
+      cum += p.end - p.start;
+      const after = Math.floor(cum / 60000);
+      const seg = (lo: number, hi: number) => Math.max(0, Math.min(after, hi) - Math.max(before, lo));
+      const key = `${day}|${p.sessionId}|${p.activityId}`;
+      const g = groups.get(key) ?? { key, day, sessionId: p.sessionId, activityId: p.activityId, at: p.start, ms: 0, xp: 0, minutesBefore: before, minutesAfter: after, fullMin: 0, halfMin: 0, noneMin: 0, cap: 'None applied' as CapLabel };
+      g.ms += p.end - p.start;
+      g.xp += dailyFocusXp(after) - dailyFocusXp(before);
+      g.minutesAfter = after;
+      g.fullMin += seg(0, DAILY_FULL_MIN);
+      g.halfMin += seg(DAILY_FULL_MIN, DAILY_HALF_MIN);
+      g.noneMin += seg(DAILY_HALF_MIN, Infinity);
+      groups.set(key, g);
+    }
+    for (const g of groups.values()) g.cap = g.fullMin + g.halfMin + g.noneMin > 0 && g.fullMin === 0 && g.halfMin === 0 ? 'Daily limit reached' : g.halfMin > 0 || g.noneMin > 0 ? 'Reduced rate' : 'None applied';
+    out.set(day, [...groups.values()]);
+  }
+  return out;
+}
+
 /** Dates (learning-day keys) when each level was first reached. */
 export function levelMilestones(ledger: LedgerEntry[]): Array<{ level: number; day: string }> {
   const perDay = new Map<string, number>();
@@ -74,9 +116,22 @@ export function levelMilestones(ledger: LedgerEntry[]): Array<{ level: number; d
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
 export type Achievement = { key: string; name: string; rarity: Rarity; criterion: string; unlockedOn: string | null };
 
-/** Achievements from recorded facts. Time thresholds use the same overlap-free allocation as totals. */
-export function achievements(intervals: Interval[], demonstratedOn: string[], now: number): Achievement[] {
-  const spans = intervals.length ? allocate(focusSpans(intervals.filter((i) => i.phase === 'focus'), Math.min(...intervals.map((i) => i.startAt)), now + 1, now)).sort((a, b) => a.start - b.start) : [];
+/** Settled focus, allocated once across all sessions, less time with gamification off. Rewards use only this. */
+export function eligibleSpans(settled: Interval[], off: OffPeriod[], now: number): FocusSpan[] {
+  const focus = settled.filter((i) => i.phase === 'focus');
+  if (!focus.length) return [];
+  return subtractOff(allocate(focusSpans(focus, Math.min(...focus.map((i) => i.startAt)), now + 1, now)), off).sort((a, b) => a.start - b.start);
+}
+
+/**
+ * Achievements from settled, eligible facts only (module review H5): a running or unreviewed
+ * session, time with gamification off and evidence recorded while off unlock nothing.
+ * `demonstrations` are the instants each skill was first demonstrated, as recorded.
+ */
+export function achievements(settled: Interval[], demonstrations: number[], now: number, off: OffPeriod[] = []): Achievement[] {
+  const spans = eligibleSpans(settled, off, now);
+  const isOff = (t: number) => off.some((p) => t >= p.from && (p.to === null || t < p.to));
+  const demo = demonstrations.filter((t) => !isOff(t)).sort((a, b) => a - b).map(learningDayKey);
   const crossing = (ms: number, kind?: 'study' | 'practice') => {
     let cum = 0;
     for (const s of spans) {
@@ -87,7 +142,6 @@ export function achievements(intervals: Interval[], demonstratedOn: string[], no
     }
     return null;
   };
-  const demo = [...demonstratedOn].sort();
   const H = 3600000;
   return [
     { key: 'first-session', name: 'First step', rarity: 'common', criterion: 'Record your first minute of focus.', unlockedOn: crossing(60000) },

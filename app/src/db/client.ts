@@ -89,7 +89,7 @@ export const db = {
     if (r.applied) notifyChanged();
     return r.applied;
   },
-  export: () => call<Uint8Array>({ op: 'export' }),
+  export: () => call<Uint8Array>({ op: 'export', at: Date.now() }),
   inspect: (bytes: Uint8Array) => call<{ ok: true; summary: BackupSummary } | { ok: false; reason: string }>({ op: 'inspect', bytes }),
   async import(bytes: Uint8Array) {
     const r = await call<{ accepted: boolean; reason: string }>({ op: 'import', bytes });

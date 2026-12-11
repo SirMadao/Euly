@@ -2,7 +2,7 @@
 // so sync can be added later without migrating data.
 import {
   focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
-  clipOff, settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
+  settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam,
   type Interval, type LedgerEntry, type Op, type Session
@@ -132,14 +132,15 @@ async function settledState(now: number, exclude: string | null = null) {
   const pending = new Set((await db.select<{ session_id: string }>('SELECT session_id FROM session_review WHERE decision IS NULL')).map((r) => r.session_id));
   const focus = (await db.select<IntervalRow>("SELECT * FROM interval WHERE phase = 'focus'")).map(toInterval);
   const off = game ? (JSON.parse(game) as OffPeriod[]) : [];
-  const settled = clipOff(settledIntervals(sessions, focus, now, pending), off, now);
+  // Off periods are removed after allocation, inside the ledger (module review: off/on ownership).
+  const settled = settledIntervals(sessions, focus, now, pending);
   return { rev, game, off, pending, sessions, focus, baseline: exclude ? settled.filter((i) => i.sessionId !== exclude) : settled };
 }
 
 async function recomputeOnce(): Promise<void> {
   const now = Date.now();
-  const { rev, game, baseline } = await settledState(now);
-  const ledger = focusLedger(baseline, now);
+  const { rev, game, baseline, off } = await settledState(now);
+  const ledger = focusLedger(baseline, now, off);
   await db.tx([
     {
       sql: "INSERT INTO meta (key, value) SELECT 'xp.rev', ? WHERE (SELECT coalesce(max(rowid), 0) FROM outbox) = ? AND coalesce((SELECT value FROM meta WHERE key = 'game.off'), '') = ? ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -201,8 +202,8 @@ export async function pendingReviews(): Promise<Array<{ sessionId: string; activ
 export async function previewSession(sessionId: string, candidate: Interval[], from: number, to: number) {
   const now = Date.now();
   const st = await settledState(now, sessionId);
-  const mine = clipOff(candidate.filter((i) => i.phase === 'focus'), st.off, now);
-  return { rev: st.rev, game: !st.off.length || st.off[st.off.length - 1]!.to !== null, days: dayImpact(sessionId, st.baseline, mine, from, to, now) };
+  const mine = candidate.filter((i) => i.phase === 'focus');
+  return { rev: st.rev, game: !st.off.length || st.off[st.off.length - 1]!.to !== null, days: dayImpact(sessionId, st.baseline, mine, from, to, now, st.off) };
 }
 
 /** Provisional XP if the open session were finished now (Cockpit). Settled totals are unchanged. */
@@ -210,8 +211,8 @@ export async function provisionalXp(session: Session, intervals: Interval[]): Pr
   const now = Date.now();
   const st = await settledState(now, session.id);
   if (st.off.length && st.off[st.off.length - 1]!.to === null) return null;
-  const mine = clipOff(intervals.filter((i) => i.phase === 'focus').map((i) => ({ ...i, endAt: i.endAt ?? (i.deadlineAt !== null ? Math.min(now, i.deadlineAt) : now) })), st.off, now);
-  const days = dayImpact(session.id, st.baseline, mine, session.startedAt, now, now);
+  const mine = intervals.filter((i) => i.phase === 'focus').map((i) => ({ ...i, endAt: i.endAt ?? (i.deadlineAt !== null ? Math.min(now, i.deadlineAt) : now) }));
+  const days = dayImpact(session.id, st.baseline, mine, session.startedAt, now, now, st.off);
   const xp = addedXp(days);
   return { xp, capped: xp === 0 && days.some((d) => d.sessionMs >= 60000) };
 }
@@ -392,10 +393,10 @@ export async function addMeasurement(id: string, studio: Studio, m: { measureKey
   await db.tx([{ sql: 'INSERT OR IGNORE INTO forge_measurement (id, studio_id, def_version, measure_key, value, context, observed_on, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_measurement', id, f)]);
 }
 
-export async function listEvidence(studioId: string): Promise<Array<Evidence & { reference: string }>> {
-  return (await db.select<{ id: string; skill_key: string; criterion_key: string; observed_on: string; note: string; reference: string; self_assessed: number; measurement_id: string | null; value: number | null }>(
-    'SELECT id, skill_key, criterion_key, observed_on, note, reference, self_assessed, measurement_id, value FROM forge_evidence WHERE studio_id = ? AND deleted = 0 ORDER BY observed_on DESC', [studioId]
-  )).map((r) => ({ id: r.id, skill: r.skill_key, criterion: r.criterion_key, observedOn: r.observed_on, note: r.note, reference: r.reference, selfAssessed: r.self_assessed === 1, measurementId: r.measurement_id, value: r.value }));
+export async function listEvidence(studioId: string): Promise<Array<Evidence & { reference: string; createdAt: number }>> {
+  return (await db.select<{ id: string; skill_key: string; criterion_key: string; observed_on: string; note: string; reference: string; self_assessed: number; measurement_id: string | null; value: number | null; created_at: number }>(
+    'SELECT id, skill_key, criterion_key, observed_on, note, reference, self_assessed, measurement_id, value, created_at FROM forge_evidence WHERE studio_id = ? AND deleted = 0 ORDER BY observed_on DESC', [studioId]
+  )).map((r) => ({ id: r.id, skill: r.skill_key, criterion: r.criterion_key, observedOn: r.observed_on, note: r.note, reference: r.reference, selfAssessed: r.self_assessed === 1, measurementId: r.measurement_id, value: r.value, createdAt: r.created_at }));
 }
 
 export async function addEvidence(id: string, studio: Studio, e: { skill: string; criterion: string; observedOn: string; note: string; reference: string; selfAssessed: boolean; value: number | null; measureKey: string | null }): Promise<void> {
@@ -460,12 +461,30 @@ export async function addItem(id: string, i: Omit<Item, 'id' | 'createdAt' | 'up
 }
 
 /** Saves only fields that changed against `before`. */
-export async function updateItem(before: Item, after: Item): Promise<void> {
-  const a = itemFields(after), b = itemFields(before);
-  const changed = Object.fromEntries(Object.entries(a).filter(([k, v]) => b[k as keyof typeof b] !== v));
-  if (!Object.keys(changed).length) return;
-  const f = { ...changed, updated_at: Date.now() };
-  await db.tx([{ sql: `UPDATE athena_item SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, bind: [...Object.values(f), after.id] as Array<string | number | null> }, outbox('athena_item', after.id, f)]);
+export type UpdateResult = { ok: true } | { ok: false; current: Item | null; fields: string[] };
+/**
+ * Save only the fields this editor changed, and only if each still holds the value the editor
+ * started from (module review H4). A stale draft from a second window, or an edit to a deleted
+ * item, writes nothing (and no outbox change) and returns the current values for comparison.
+ */
+export async function updateItem(base: Item, after: Item): Promise<UpdateResult> {
+  const a = itemFields(after), b = itemFields(base);
+  const keys = (Object.keys(a) as Array<keyof typeof a>).filter((k) => b[k] !== a[k]);
+  if (!keys.length) return { ok: true };
+  const f: Record<string, string | number | null> = Object.fromEntries(keys.map((k) => [k, a[k]]));
+  f.updated_at = Date.now();
+  const applied = await db.tx([
+    {
+      sql: `UPDATE athena_item SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND deleted = 0 ${keys.map((k) => `AND ${k} IS ?`).join(' ')}`,
+      bind: [...Object.values(f), after.id, ...keys.map((k) => b[k])] as Array<string | number | null>
+    },
+    outbox('athena_item', after.id, f)
+  ], true);
+  if (applied) return { ok: true };
+  const cur = (await db.select<ItemRow>('SELECT * FROM athena_item WHERE id = ? AND deleted = 0', [after.id]))[0];
+  const current = cur ? toItem(cur) : null;
+  const c = current ? itemFields(current) : null;
+  return { ok: false, current, fields: c ? keys.filter((k) => c[k] !== b[k]) : [] };
 }
 
 export async function deleteItem(id: string): Promise<void> {
@@ -560,16 +579,26 @@ export async function allSessions(): Promise<{ sessions: Session[]; intervals: I
   const intervals = (await db.select<IntervalRow>('SELECT * FROM interval ORDER BY start_at')).map(toInterval);
   return { sessions, intervals };
 }
-/** Learning-day keys on which a Forge skill first became demonstrated, across all studios. */
-export async function demonstratedDates(): Promise<string[]> {
-  const out: string[] = [];
+/**
+ * When each Forge skill first became demonstrated, as the instant the evidence was recorded
+ * (not the date Dan typed as observed), so a reward lands on the learning day it was earned and
+ * evidence recorded while gamification was off can be excluded (module review H5).
+ */
+export async function demonstrations(): Promise<number[]> {
+  const out: number[] = [];
   for (const st of await listStudios()) {
-    const ev = (await listEvidence(st.id)).sort((a, b) => a.observedOn.localeCompare(b.observedOn));
+    const ev = (await listEvidence(st.id)).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
     const seen = new Set<string>();
     for (let i = 0; i < ev.length; i++) {
       const s = skillStatuses(st.def, ev.slice(0, i + 1));
-      for (const [k, v] of s) if (v === 'demonstrated' && !seen.has(k)) { seen.add(k); out.push(ev[i]!.observedOn); }
+      for (const [k, v] of s) if (v === 'demonstrated' && !seen.has(k)) { seen.add(k); out.push(ev[i]!.createdAt); }
     }
   }
   return out;
+}
+
+/** Settled focus intervals (finished, reviewed) and off periods: the only facts rewards may use. */
+export async function rewardFacts(): Promise<{ settled: Interval[]; off: OffPeriod[] }> {
+  const st = await settledState(Date.now());
+  return { settled: st.baseline, off: st.off };
 }

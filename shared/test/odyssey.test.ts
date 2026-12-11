@@ -38,7 +38,7 @@ describe('odyssey', () => {
     const a = achievements(ivs, [], t + 7 * 3600000);
     expect(a.find((x) => x.key === 'first-session')!.unlockedOn).toBe('2026-12-10');
     expect(a.find((x) => x.key === 'ten-hours')!.unlockedOn).toBeNull();
-    expect(achievements([], ['2026-12-01'], t).find((x) => x.key === 'first-skill')!.unlockedOn).toBe('2026-12-01');
+    expect(achievements([], [Date.UTC(2026, 11, 1, 12)], t).find((x) => x.key === 'first-skill')!.unlockedOn).toBe('2026-12-01');
   });
 
   it('weeks start on Monday 04:00', () => {

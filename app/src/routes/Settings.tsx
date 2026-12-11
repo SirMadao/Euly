@@ -1,3 +1,4 @@
+import { duration } from '../ui/format';
 import { useEffect, useState } from 'react';
 import { db } from '../db/client';
 import type { BackupSummary } from '../db/protocol';
@@ -115,9 +116,19 @@ export function Settings() {
           <div role="alertdialog" aria-label="Confirm restore" className="rounded-control border border-warning p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
             <p className="m-0">Restore <b>{candidate.name}</b>? This replaces everything in Euly on this PC.</p>
             <ul className="m-0 pl-[var(--space-lg)] text-text-muted">
-              <li>{candidate.summary.activities} subjects, {candidate.summary.sessions} sessions, {candidate.summary.captures} notes</li>
-              <li>Covers {candidate.summary.firstAt ? new Date(candidate.summary.firstAt).toLocaleDateString('en-GB') : '—'} to {candidate.summary.lastAt ? new Date(candidate.summary.lastAt).toLocaleString('en-GB') : '—'}</li>
-              {candidate.summary.openSession && <li>A session was running in this backup. It will be closed at its last recorded time.</li>}
+              <li>Sanctuary: {candidate.summary.activities} subjects, {candidate.summary.sessions} sessions</li>
+              <li>Forge: {candidate.summary.studios} studios, {candidate.summary.evidence} evidence records</li>
+              <li>Athena: {candidate.summary.items} items, {candidate.summary.notes} notes and highlights</li>
+              <li>Inbox: {candidate.summary.captures} captures</li>
+              <li>Covers {candidate.summary.firstAt ? new Date(candidate.summary.firstAt).toLocaleDateString('en-GB') : '—'} to {candidate.summary.lastAt ? new Date(candidate.summary.lastAt).toLocaleString('en-GB') : '—'}{candidate.summary.exportedAt ? ` · backed up ${new Date(candidate.summary.exportedAt).toLocaleString('en-GB')}` : ''}</li>
+              {candidate.summary.running && (
+                <li>
+                  A {candidate.summary.running.mode} was running in this backup (started {new Date(candidate.summary.running.startedAt).toLocaleString('en-GB')}).{' '}
+                  {candidate.summary.running.closeAt !== null
+                    ? `It will be closed at ${new Date(candidate.summary.running.closeAt).toLocaleString('en-GB')}, with ${duration(candidate.summary.running.focusMs ?? 0)} of focus.`
+                    : 'This backup doesn\'t say when it was made, so the finish is unknown. The session will wait for your review and earns nothing until then.'}
+                </li>
+              )}
             </ul>
             <div className="flex gap-[var(--space-sm)]">
               <Button variant="primary" onClick={confirmRestore}>Replace my data</Button>
