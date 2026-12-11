@@ -147,42 +147,137 @@ const sk = (key: string, name: string, requires: string[], criteria: Array<[stri
   key, name, requires, criteria: criteria.map(([text, evidence, measure], i) => ({ key: `${key}-${i + 1}`, text, evidence, ...(measure ? { measure } : {}) }))
 });
 
+/** A criterion written out in full (the templates below use it). */
+type C = Omit<Criterion, 'key'>;
+const skill = (key: string, name: string, requires: string[], criteria: C[]): Skill => ({ key, name, requires, criteria: criteria.map((c, i) => ({ key: `${key}-${i + 1}`, ...c })) });
+
+// Piano and chess follow Dan's own vaults (Piano Roadmap with its five stages and Song Ladder;
+// the Zero chess vault with four stages). Every count is an editable starting threshold, and
+// practice time, hours, puzzle volume or pages read never demonstrate a skill on their own.
 export const TEMPLATES: Template[] = [
   {
-    id: 'piano', name: 'Piano', summary: 'Scales, pieces and reading, judged by clean dated demonstrations.',
+    id: 'piano', name: 'Piano', summary: 'Read music, play favourite songs and classical pieces, improvise and prepare for grades. Judged by clean dated takes.',
     def: {
       measures: [
-        { key: 'scale-tempo', name: 'Scale tempo', unit: 'BPM', precision: 0, context: 'Scale and hands', direction: 'higher' },
-        { key: 'pieces', name: 'Pieces learned', unit: 'pieces', precision: 0, context: 'Completion rule', direction: 'none' }
+        { key: 'tempo', name: 'Tempo', unit: 'BPM', precision: 0, context: 'Beat unit, notes per beat, key, hands and passage', direction: 'higher' },
+        { key: 'clean-takes', name: 'Clean takes', unit: 'consecutive takes', precision: 0, context: 'Passage and the conditions declared before starting', direction: 'higher' },
+        { key: 'sight-reading', name: 'Sight-reading', unit: 'qualifying first attempts', precision: 0, context: 'Extract set and grade', direction: 'higher' },
+        { key: 'recovery', name: 'Recovery', unit: 'successful starts', precision: 0, context: 'Piece, passage and landmarks', direction: 'higher' }
       ],
       stages: [
-        { key: 'foundations', name: 'Foundations', skills: [
-          sk('posture', 'Posture and hand shape', [], [['Play a five-finger pattern in each hand with relaxed wrists', 'Self-assessed observation or recording']]),
-          sk('c-major', 'C major scale, hands together', ['posture'], [['Two octaves, hands together, no slips, at 80 BPM in quavers', 'Dated observation with a scale-tempo measurement', { key: 'scale-tempo', atLeast: 80 }]]),
-          sk('reading-1', 'Reading treble and bass clef', [], [['Name 20 random notes across both clefs in under 60 seconds', 'Dated observation']])
+        { key: 'foundations', name: '0 · Foundations', skills: [
+          skill('read-keyboard', 'Read the keyboard', [], [
+            { text: 'From six shuffled notes around treble G, middle C and bass F, find five correctly on the first attempt', evidence: 'Dated observation', judge: 'First attempt only; the notes are shuffled' },
+            { text: 'Play a four-bar five-finger tune with each hand separately at crotchet = 60 BPM with a steady pulse', evidence: 'Recording or observation with tempo', measure: { key: 'tempo', op: 'atLeast', value: 60 }, quality: 'steady pulse' }
+          ]),
+          skill('hear-repeat', 'Hear and repeat', [], [
+            { text: 'Clap three of four unfamiliar two-bar rhythms correctly, rests included', evidence: 'Dated observation', judge: 'Rhythms not seen before' },
+            { text: 'Invent a four-bar black-key melody and repeat its ending deliberately', evidence: 'Recording' }
+          ]),
+          skill('build-chord', 'Build a chord', [], [
+            { text: 'Find C and G, play C and G major triads from their names, then play a familiar four-bar melody over a held C–G bass', evidence: 'Recording', takes: 2, takeContext: 'continuous take', quality: 'continuous, no restart' }
+          ])
         ] },
-        { key: 'first-pieces', name: 'First pieces', skills: [
-          sk('first-piece', 'First complete piece', ['c-major', 'reading-1'], [['Perform one complete piece start to finish without stopping', 'Recording reference or observation']]),
-          sk('all-majors', 'All major scales', ['c-major'], [['Every major scale, two octaves, hands together at 80 BPM', 'Dated observation with tempo', { key: 'scale-tempo', atLeast: 80 }]])
+        { key: 'initial', name: '1 · Initial Grade', skills: [
+          skill('join-hands', 'Join the hands', ['read-keyboard', 'build-chord'], [
+            { text: 'Play eight bars of an easy Song Ladder arrangement (for example Let It Be) over left-hand roots, then over chords', evidence: 'Recording of both versions' },
+            { text: 'Three consecutive clean takes of the hardest join at a declared pulse', evidence: 'Clean takes with the pulse noted', measure: { key: 'clean-takes', op: 'atLeast', value: 3 } }
+          ]),
+          skill('read-ahead', 'Read ahead', ['read-keyboard', 'hear-repeat'], [
+            { text: 'Try three unfamiliar Initial sight-reading extracts with 30 seconds’ preparation each; in two, keep the metre to the end with at most two wrong or omitted attacks', evidence: 'Dated first attempts', measure: { key: 'sight-reading', op: 'atLeast', value: 2 }, judge: 'Ten and twenty sight-readings are practice volume, not the test' }
+          ]),
+          skill('question-answer', 'Improvise a question and answer', ['hear-repeat', 'build-chord'], [
+            { text: 'Over a held C–G bass, play a four-bar pentatonic phrase, repeat it, then change its ending, over a steady beat', evidence: 'Recording of all three', judge: 'On playback, name the notes that changed' }
+          ])
+        ] },
+        { key: 'grade-1', name: '2 · Grade 1', skills: [
+          skill('even-crossings', 'Even crossings', ['join-hands'], [
+            { text: 'C and G major, one octave, hands together, in quavers at crotchet = 60 BPM', evidence: 'Clean takes with tempo', measure: { key: 'tempo', op: 'atLeast', value: 60 }, takes: 3, takeContext: 'one key, three consecutive takes', quality: 'no accent or gap at the thumb crossing' }
+          ]),
+          skill('harmonise', 'Harmonise and transpose', ['build-chord', 'join-hands'], [
+            { text: 'Play I–V–vi–IV from symbols in C and in G, one bar per chord at crotchet = 64 BPM, two loops in each key, naming each chord', evidence: 'Recording with tempo', measure: { key: 'tempo', op: 'atLeast', value: 64 }, quality: 'each bass change on beat one' }
+          ]),
+          skill('shape-melody', 'Shape a melody', ['read-ahead'], [
+            { text: 'Mark a phrase peak and a cadence in eight bars of a Song Ladder piece and record two takes', evidence: 'Two recordings and the marked bars', takes: 2, quality: 'peak and cadence heard on playback', judge: 'Note the bar where the accompaniment most risks masking the melody' }
+          ])
+        ] },
+        { key: 'grades-2-3', name: '3 · Grades 2–3 / intermediate entry', skills: [
+          skill('hands-pedal', 'Coordinate hands and pedal', ['even-crossings', 'shape-melody'], [
+            { text: 'C major, two octaves, hands together, in quavers at crotchet = 80 BPM', evidence: 'Clean takes with tempo', measure: { key: 'tempo', op: 'atLeast', value: 80 }, takes: 3, quality: 'clean' },
+            { text: 'Eight bars of a piece with two marked pedal changes', evidence: 'Recording', quality: 'harmony clears at both changes and the melody stays audible' }
+          ]),
+          skill('repair-recover', 'Repair and recover', ['join-hands'], [
+            { text: 'In Für Elise’s A section or a chosen anime arrangement, isolate a difficult join (one note either side), then enter from three different landmarks and cross it from all three without restarting', evidence: 'Recording with the bars and pulse saved', measure: { key: 'recovery', op: 'atLeast', value: 3 } }
+          ]),
+          skill('blues-by-ear', 'Play a harmonic form by ear', ['harmonise', 'question-answer'], [
+            { text: 'Two choruses of 12-bar blues in C; change the right-hand answer on chorus two and land on beat one of the next chorus without a cue', evidence: 'Recording', judge: 'Identify by ear where IV and V first enter' }
+          ])
+        ] },
+        { key: 'grades-4-5', name: '4 · Grades 4–5 / independent performance', skills: [
+          skill('two-lines', 'Voice two lines', ['hands-pedal'], [
+            { text: 'Mark two entries in each voice in eight bars of a Bach invention; record twice, foregrounding a different voice each time', evidence: 'Two recordings', takes: 2, quality: 'all four entries pointed out on playback' }
+          ]),
+          skill('perform-resume', 'Perform and resume', ['repair-recover', 'shape-melody'], [
+            { text: 'In one sitting, record a whole prepared piece and a contrasting short selection, declaring two musical decisions first and locating both on playback', evidence: 'Recordings and the declared decisions' },
+            { text: 'On another day, begin from three marked landmarks and carry each phrase to its cadence', evidence: 'Recording', measure: { key: 'recovery', op: 'atLeast', value: 3 } }
+          ]),
+          skill('arrange-improvise', 'Arrange or improvise independently', ['blues-by-ear'], [
+            { text: 'Arrange intro, verse, chorus and ending for a favourite song, or play a chorus of Autumn Leaves from a lead sheet; mark two cadences, voice-lead one ii–V–I and vary a motif on its return', evidence: 'One continuous take with the decisions time-stamped' }
+          ])
         ] }
       ]
     }
   },
   {
-    id: 'chess', name: 'Chess', summary: 'Tactics, endgames and openings, judged by annotated positions.',
+    id: 'chess', name: 'Chess', summary: 'A working repertoire for an improving club player. Each skill has its own board test; rating is an outcome to observe.',
     def: {
-      measures: [{ key: 'rapid', name: 'Rapid rating', unit: 'Elo', precision: 0, context: 'Provider and rating pool', direction: 'higher' }],
+      measures: [
+        { key: 'rapid', name: 'Rapid rating', unit: 'rating points', precision: 0, context: 'Provider, rating pool, time control and games played', direction: 'higher' },
+        { key: 'puzzle', name: 'Puzzle rating', unit: 'rating points', precision: 0, context: 'Provider and puzzle mode', direction: 'higher' },
+        { key: 'positions-correct', name: 'Tactical calculation', unit: 'correct positions', precision: 0, context: 'Set, number attempted, difficulty, first attempt', direction: 'higher' },
+        { key: 'endgame-success', name: 'Endgame execution', unit: 'successful outcomes', precision: 0, context: 'Named starting position and side', direction: 'higher' }
+      ],
       stages: [
-        { key: 'tactics', name: 'Tactics', skills: [
-          sk('forks', 'Forks and pins', [], [['Explain the winning continuation in three annotated positions from your own games', 'Annotated positions']]),
-          sk('mate-patterns', 'Basic mating patterns', [], [['Deliver back-rank, smothered and ladder mates from set positions', 'Dated observation']])
+        { key: 'stop-blunders', name: '1 · Stop giving pieces away', skills: [
+          skill('threat-scan', 'Threat scan', [], [
+            { text: 'From five unfamiliar positions from slow games, name the opponent’s immediate threat (or why there is none), choose a move and check the strongest forcing reply; pass four of five', evidence: 'Positions with your reasoning; save the one that fooled you', measure: { key: 'positions-correct', op: 'atLeast', value: 4 }, judge: 'A pass needs a sound continuation on the board' }
+          ]),
+          skill('basic-mates', 'Basic mates', [], [
+            { text: 'Mate with king and queen v king, then king and rook v king, twice each from different legal starts against resisting defence', evidence: 'Dated observation per attempt', takes: 4, takeContext: 'KQ v K or KR v K from a new start', quality: 'checkmate, no stalemate, no takebacks', judge: 'Ladder mate with two rooks is an optional warm-up' }
+          ]),
+          skill('recognise-repertoire', 'Recognise a repertoire position', ['threat-scan'], [
+            { text: 'Choose Italian or London as White, one answer to 1.e4 and one to 1.d4. From one main position of each, replay a legal route from the start and name a useful development move, a central break and a threat to check', evidence: 'Notes linked to the opening pages', takes: 3, takeContext: 'one repertoire choice, from a shuffled diagram' }
+          ])
         ] },
-        { key: 'endgames', name: 'Endgames', skills: [
-          sk('kq-k', 'King and queen v king', ['mate-patterns'], [['Mate from any start position within 10 moves', 'Dated observation']]),
-          sk('kp-k', 'King and pawn v king', ['kq-k'], [['Win or hold every opposition position in a set of five', 'Dated observation']])
+        { key: 'see-tactics', name: '2 · See tactics coming', skills: [
+          skill('calculate-forcing', 'Calculate a forcing line', ['threat-scan'], [
+            { text: 'Solve eight unseen positions mixing forks, pins, skewers, discoveries and two quiet positions, giving the opponent’s strongest reply and the outcome before moving; six correct', evidence: 'Set with answers', measure: { key: 'positions-correct', op: 'atLeast', value: 6 }, quality: 'includes a quiet position where the combination fails' }
+          ]),
+          skill('game-to-drill', 'Turn a game into a drill', ['threat-scan'], [
+            { text: 'From a rapid game, save the position before the turning point, your original reasoning and a better line against resistance; at a later sitting, with notes hidden, explain the improvement', evidence: 'Game Log page and dated revisit', takes: 2, takeContext: 'a different rapid game' }
+          ]),
+          skill('kp-technique', 'King and pawn technique', ['basic-mates'], [
+            { text: 'From four verified king-and-pawn v king positions, call win or draw, then reach that outcome against best defence, including both sides to move in one opposition position and one rule-of-the-square race; three correct', evidence: 'Positions and outcomes', measure: { key: 'endgame-success', op: 'atLeast', value: 3 }, quality: 'includes a held draw' }
+          ])
         ] },
-        { key: 'openings', name: 'Openings', skills: [
-          sk('repertoire', 'A white and black repertoire', ['forks'], [['Write the first 8 moves and the idea behind them for each line', 'Linked notes']])
+        { key: 'make-a-plan', name: '3 · Make a plan', skills: [
+          skill('pawn-structure', 'Read the pawn structure', ['recognise-repertoire', 'calculate-forcing'], [
+            { text: 'Annotate three middlegame diagrams from your openings: the least useful piece, a plausible pawn break, the opponent’s counterplay and a legal move that prepares your plan', evidence: 'Annotated diagrams linked to the openings', judge: 'In at least two, the move survives the best immediate reply' }
+          ]),
+          skill('model-game', 'Turn a model game into a repertoire decision', ['pawn-structure', 'game-to-drill'], [
+            { text: 'Pause before a plan-changing move in a model game and record your candidate, the game move and the positional difference; in a position from your own play, show whether the same plan works and why', evidence: 'Both positions linked to the opening page' }
+          ]),
+          skill('rook-endings', 'Practical rook endings', ['kp-technique'], [
+            { text: 'Win a verified Lucena by building a bridge and hold a verified Philidor as defender, each also from the mirrored side, explaining the rook placement before each attempt', evidence: 'Outcomes with an opponent or endgame trainer', measure: { key: 'endgame-success', op: 'atLeast', value: 4 } }
+          ])
+        ] },
+        { key: 'become-solid', name: '4 · Become solid', skills: [
+          skill('anticipate', 'Anticipate the opponent’s plan', ['pawn-structure'], [
+            { text: 'In three unseen quiet positions, name the opponent’s intended improvement and compare a preventive move with an active one, recording candidate, best reply and continuation', evidence: 'Annotated positions', judge: 'In two of three, the move addresses the plan and survives a tactical check' }
+          ]),
+          skill('transfer', 'Transfer analysis to club play', ['game-to-drill', 'anticipate'], [
+            { text: 'Find one recurring decision error in two games and design a rehearsal position; in a later rapid or over-the-board game, annotate a new position where you recognised the cue and show the reply that justified your decision', evidence: 'Dated game position with analysis', judge: 'A draw or loss can supply the evidence' }
+          ])
         ] }
       ]
     }

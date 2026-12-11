@@ -33,18 +33,225 @@ const CHESS: Space = {
     PRACTICE_SECTION
   ],
   pages: [
-    ...['Caro-Kann', 'Italian', 'London', "Queen's Gambit Declined"].map((t): StarterPage => ({
-      title: t, section: 'openings', type: 'opening',
-      body: `${t === 'Caro-Kann' ? 'Played as Black after 1.e4 c6. Part of [[Black repertoire]].\n\n' : t === 'London' || t === 'Italian' ? 'Part of [[White repertoire]].\n\n' : 'Part of [[Black repertoire]].\n\n'}${prompts('Ideas', 'Key positions', 'Related lines')}`
-    })),
-    { title: 'White repertoire', section: 'repertoire', type: 'repertoire', body: `Lines I play with White.\n\n- [[Italian]]\n- [[London]]\n\n${prompts('Move orders', 'Problem lines')}` },
-    { title: 'Black repertoire', section: 'repertoire', type: 'repertoire', body: `Lines I play with Black.\n\n- Against 1.e4: [[Caro-Kann|my defence]]\n- Against 1.d4: [[Queen's Gambit Declined]]\n\n${prompts('Move orders', 'Problem lines')}` },
-    { title: 'Tactics + Patterns', section: 'tactics', type: 'index', body: `One page per pattern. For each: the cue, the candidate move and an example game from the [[Game Log]].\n\n${prompts('Patterns to learn')}` },
-    { title: 'Endgames', section: 'endgames', type: 'index', body: `Positions to know and practice notes.\n\n${prompts('Positions', 'Practice notes')}` },
-    { title: 'Game Log', section: 'games', type: 'index', body: 'Add one Game analysis page per game. Link the opening you played (for example [[Caro-Kann]]) and any pattern you missed.\n' },
-    { title: 'Chess Resources', section: 'resources', type: 'resource', body: 'Books, courses and videos, saved in Athena. Use Embed Athena resource to add one here with your notes.\n' },
-    { title: 'Chess Roadmap', section: 'roadmap', type: 'roadmap', body: 'Where I am going and why. The stages, criteria and measures themselves live in the studio definition (Edit definition); writing them here does not change what counts.\n\n## Foundations\n\n- \n\n## Applied play\n\n- \n' },
-    { title: 'Chess x AI', section: 'ai', type: 'study', body: `Engine and AI comparisons, questions to ask, and links to analysed games.\n\n${prompts('Questions', 'Evaluation comparisons')}` }
+    { title: 'Openings', section: 'openings', type: 'index', body: `Start with my White choice, my answer to 1.e4 and my answer to 1.d4. My repertoire: [[Opening Repertoire]].
+
+For every opening keep the same fields: side, ECO family, my confidence, first moves, ideas, their best tries, traps, model games and sources. Confidence is a personal note.
+
+- [[Caro-Kann]] · Black v 1.e4
+- [[Italian]] · White
+- [[London]] · White
+- [[Queen's Gambit Declined]] · Black v 1.d4
+
+Link a game from the [[Game Log]] the first time an opening gives you a position you can't explain.
+` },
+    { title: 'Caro-Kann', section: 'openings', type: 'opening', aliases: ['Caro-Kann Defence'], body: `Black v 1.e4 · B10 family · part of [[Opening Repertoire]]
+
+Side: Black
+ECO family: B10
+My confidence:
+
+## First moves
+
+1.e4 c6 2.d4 d5. Compare 3.e5 Bf5 with 3.exd5 cxd5.
+
+## Questions to answer
+
+- In the Advance, what does getting the light-squared bishop out before …e6 achieve?
+- Which White pawn will …c5 challenge?
+- In the Exchange, redraw the pawn structure and find a useful square for each knight.
+
+## Model position
+
+Add one model position just before Black challenges the centre.
+
+## Their best tries
+
+- 
+
+## Traps
+
+- 
+
+## Model games and sources
+
+- 
+` },
+    { title: 'Italian', section: 'openings', type: 'opening', aliases: ['Italian Game'], body: `White · C50 family · part of [[Opening Repertoire]]
+
+Side: White
+ECO family: C50
+My confidence:
+
+## First moves
+
+1.e4 e5 2.Nf3 Nc6 3.Bc4. Compare 3…Bc5 and 3…Nf6.
+
+## Questions to answer
+
+- Build one quiet line with d3 and castling. Which pieces must be ready before d4?
+
+## Trap card: Fried Liver
+
+3…Nf6 4.Ng5 d5 5.exd5 Nxd5?! 6.Nxf7. What changes after 5…Na5 instead? Record the opponent's sound alternative before relying on the trap.
+
+## Their best tries
+
+- 
+
+## Model games and sources
+
+- Link a game where your opponent left the main line.
+` },
+    { title: 'London', section: 'openings', type: 'opening', aliases: ['London System'], body: `White · D02 family · part of [[Opening Repertoire]]
+
+Side: White
+ECO family: D02
+My confidence:
+
+## First moves
+
+1.d4 d5 2.Bf4.
+
+## Questions to answer
+
+- Set up a position with …c5 and …Qb6 pressure. What is attacked on b2, what is happening on d4, and can you afford your usual development move?
+- Compare two legal responses in that exact position.
+
+## Model positions
+
+Save one diagram where c3 helps and one where a different central plan deserves consideration.
+
+## Their best tries
+
+- 
+
+## Model games and sources
+
+- 
+` },
+    { title: "Queen's Gambit Declined", section: 'openings', type: 'opening', aliases: ['QGD'], body: `Black v 1.d4 · D30 family · part of [[Opening Repertoire]]
+
+Side: Black
+ECO family: D30
+My confidence:
+
+## First moves
+
+1.d4 d5 2.c4 e6 3.Nc3 Nf6.
+
+## Questions to answer
+
+- Where will the c8 bishop develop?
+- Compare an example with central tension against one after cxd5 and …exd5.
+- Mark a position where …c5 is prepared, and show what happens if it is played too early.
+
+## Their best tries
+
+- 
+
+## Model games and sources
+
+- 
+` },
+    { title: 'Opening Repertoire', section: 'repertoire', type: 'repertoire', body: `- My primary White choice: 
+- Black v 1.e4: 
+- Black v 1.d4: 
+
+Against 1.c4 or 1.Nf3, which familiar structure can I reach legally?
+
+Keep [[Italian]] and [[London]] available for exploration. Candidates for Black: [[Caro-Kann]] and [[Queen's Gambit Declined]].
+
+For each active branch save one diagram, one plan and the first likely deviation. Add a trap only after recording the opponent's sound alternative.
+` },
+    { title: 'Tactics + Patterns', section: 'tactics', type: 'index', body: `Build from forks, pins and skewers into deflection, overloading, zwischenzug and promotion tactics.
+
+## Starter card
+
+- What was the defender doing twice?
+- Which forcing move removes one duty?
+- What changes if the opponent declines?
+
+## Patterns I keep missing
+
+For each, link the original position in the [[Game Log]] and a fresh example with the motif hidden.
+
+- 
+` },
+    { title: 'Endgames', section: 'endgames', type: 'index', body: `Basic mates, opposition and the rule of the square first, then Lucena and Philidor.
+
+For each position record: side to move, predicted result, critical square and actual continuation.
+
+## Starter experiment
+
+Change only the side to move. Did the evaluation change?
+
+## Positions
+
+- 
+
+Optional extension: test the defending king's position in a wrong-coloured bishop and rook-pawn ending.
+` },
+    { title: 'Game Log', section: 'games', type: 'index', body: `One page per game: date, colour, opponent or game link, time control, result, opening, critical move.
+
+- I expected:
+- Their strongest reply was:
+- The clue I missed was:
+
+Annotate without assistance first, then check. Link one reusable lesson to [[Tactics + Patterns]], [[Endgames]] or the opening page. Include instructive wins as well as losses.
+` },
+    { title: 'Chess Roadmap', section: 'roadmap', type: 'roadmap', body: `Goal: roughly 800–1200 to 1600+ rapid in one named pool. Choose one platform and rapid pool for the target and keep a separate series for each provider and time control. Rating is an outcome to observe; each skill has its own board test in the studio definition (Edit definition). Writing here doesn't change what counts.
+
+## Start here
+
+Open a recent 15+10 game in the [[Game Log]]. Stop one move before the first decision you found difficult. Write what you thought the opponent threatened, two candidate moves and one reply to each. The position tells you where to start; you can demonstrate an earlier skill straight away with suitable evidence.
+
+## Stages
+
+1. Stop giving pieces away: threat scan, basic mates, recognise a repertoire position
+2. See tactics coming: calculate a forcing line, turn a game into a drill, king and pawn technique
+3. Make a plan: read the pawn structure, turn a model game into a repertoire decision, practical rook endings
+4. Become solid: anticipate the opponent's plan, transfer analysis to club play
+
+## Questions
+
+- Which recent position supports the skill I think I have?
+- Which skill would have changed my decision?
+
+## A week
+
+3–5 slow rapid games, short puzzle sessions and one opening, ending or model-game study. Adapt the volume to the time I have. Record the demonstration separately from the time spent.
+
+## Measurements
+
+- Rapid rating: rating points, higher is better within the same pool. Record provider, time control, date and games played. The 1600 goal is optional; the starting value shows once observed.
+- Puzzle rating: a separate series from rapid. Reference points 1300 in Stage 1 and 1600 in Stage 2; at each, save two unfamiliar positions and explain the strongest defence before checking.
+- Tactical calculation: correct positions out of those attempted. Record set, difficulty and first attempt. Five repeated solutions are one rehearsed position.
+- Endgame execution: successful outcomes out of attempts, per named starting position and side. A held theoretical draw is a success for the defender.
+- Transfer to play: a dated game position with analysis. Hours, puzzle rating and a finished reading list sit beside it without demonstrating a skill.
+` },
+    { title: 'Chess Resources', section: 'resources', type: 'resource', body: `Give each saved source one job, and embed its Athena item once (Embed Athena resource).
+
+- Lichess Practice: a named ending
+- Chernev, Logical Chess: Move by Move: an opening-to-middlegame decision
+- Silman's Complete Endgame Course: a specific technique
+
+For each: what position will I be able to play after this? Which game or criterion will I link it to?
+` },
+    { title: 'Chess x AI', section: 'ai', type: 'study', body: `An optional project alongside the playing roadmap. It never gates a playing skill.
+
+Sequence: legal play → random baseline → material evaluation with minimax and alpha-beta → learned evaluation → write-up.
+
+## First experiment
+
+Save ten test positions, including stalemate, check and promotion. Can the baseline return a legal move, or correctly report a finished game, in all ten?
+
+## Next
+
+- Compare evaluators with an identical search budget.
+- Then compare depths with the evaluator fixed.
+- Use paired openings with colours reversed; report wins, draws and losses, the settings and one failure position.
+- Link that position to a chess concept in [[Tactics + Patterns]] or [[Endgames]].
+` }
   ],
   rules: [
     { match: /repertoire/, section: 'repertoire' },
@@ -68,11 +275,80 @@ const PIANO: Space = {
     PRACTICE_SECTION
   ],
   pages: [
-    { title: 'Pieces', section: 'pieces', type: 'index', body: 'One page per piece, with its score reference and the passages to work on. Link the [[Techniques]] each passage needs.\n' },
-    { title: 'Techniques', section: 'techniques', type: 'index', body: `One page per technique. The definition's criteria say what a demonstration is.\n\n${prompts('Techniques to learn')}` },
-    { title: 'Scales', section: 'exercises', type: 'exercise', body: `Tempo and take context for each scale. See [[Techniques]].\n\n${prompts('Current tempo', 'Clean takes')}` },
-    { title: 'Piano Resources', section: 'resources', type: 'resource', body: 'Books, scores and videos, saved in Athena. Use Embed Athena resource to add one here.\n' },
-    { title: 'Piano Roadmap', section: 'roadmap', type: 'roadmap', body: 'Where I am going and why. The stages and criteria live in the studio definition (Edit definition).\n' }
+    { title: 'Pieces', section: 'pieces', type: 'index', body: `Repertoire and Song Ladder, linked. Choose one piece for pleasure and one contrasting study. Identify excerpts by bar range.
+
+## Song Ladder
+
+- 
+
+## Dream list
+
+- Clair de Lune
+- Chopin, Nocturne Op. 9 No. 2
+
+## For each piece
+
+- Which arrangement am I learning?
+- Where does the melody change hands?
+- Which two bars need attention?
+
+See [[Techniques]] for what each passage needs.
+` },
+    { title: 'Techniques', section: 'techniques', type: 'index', body: `Compare two recordings of the same phrase at the same pulse. Annotate the fingering or change in touch that made the difference.
+
+- Can I hear the thumb crossing?
+- Which voice disappears when the bass enters?
+
+## Techniques I'm working on
+
+- 
+` },
+    { title: 'Exercises', section: 'exercises', type: 'exercise', body: `How to practise: isolate one bar plus one note either side, work hands separately, then join.
+
+- At what pulse do I get three clean takes?
+- Does the repair hold starting one bar earlier?
+
+For reading, log the first attempt separately. For aural work, keep the heard phrase and the response. Three clean takes before raising the tempo.
+
+## Current
+
+- 
+` },
+    { title: 'Piano Resources', section: 'resources', type: 'resource', body: `Each as its own Athena item (Embed Athena resource):
+
+- It's Never Too Late to Play Piano
+- ABRSM Initial Sight-Reading
+- Discovering Music Theory, Grade 1
+
+For intermediate work, link one Burgmüller Op. 100 study or one Bill Hilton improvisation lesson to a specific problem.
+
+Which page or test will I use, and what will I play afterwards?
+` },
+    { title: 'Piano Roadmap', section: 'roadmap', type: 'roadmap', body: `Goal: read music, play favourite songs and classical repertoire, improvise and prepare for graded exams. The skills and their tests live in the studio definition (Edit definition); writing here doesn't change what counts. An intermediate player can try Stage 3 first and return to whichever earlier skill a passage exposes.
+
+## Stages
+
+0. Foundations: read the keyboard, hear and repeat, build a chord
+1. Initial Grade: join the hands, read ahead, improvise a question and answer
+2. Grade 1: even crossings, harmonise and transpose, shape a melody
+3. Grades 2–3: coordinate hands and pedal, repair and recover, play a harmonic form by ear
+4. Grades 4–5: voice two lines, perform and resume, arrange or improvise independently
+
+Keep Songs I Like and Improvising open at every stage: [[Pieces]].
+
+## Question
+
+Which of reading, scales, chords, theory and aural work is limiting the music I want to play? Link the criterion and a recent take.
+
+## Measurements
+
+- Tempo: whole BPM, with beat unit, notes per beat, key, hands and passage. Higher is better for a named speed drill while the quality condition holds. Performance pulse has no preferred direction.
+- Clean takes: successful consecutive performances out of attempts. Declare pitches, rhythm, fingering, pulse and any articulation or pedal condition before starting. Three clean takes before raising the tempo.
+- Sight-reading: qualifying first attempts out of unfamiliar extracts.
+- Recovery: successful starts out of distinct landmarks.
+
+Mastery comes from a demonstration. Time spent and workbook pages stay in the practice log.
+` }
   ],
   rules: [
     { match: /piece|repertoire|song/, section: 'pieces' },
