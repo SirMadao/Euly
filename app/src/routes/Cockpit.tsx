@@ -7,7 +7,7 @@ import { clock, duration } from '../ui/format';
 import { PendingReviews, readout, useSession } from './Sanctuary';
 import { useTracker } from './Academy';
 import { SUBJECT_TABS, ageLine, countdown, learningDayKey, londonDate, reviseNext } from '@euly/shared';
-import { gameOn, listEvidence, listExams, listStudios } from '../db/repo';
+import { gameOn, listExams, listStudios, studioEvidence } from '../db/repo';
 import { londonParts, practiceSuggestions, quoteOfDay } from '@euly/shared';
 import { listQuotes } from './Athena';
 
@@ -159,7 +159,7 @@ function AcademyPriorities({ now }: { now: number }) {
 async function forgeSuggestions() {
   const studios = await listStudios();
   const out: Array<{ studio: string; skill: string }> = [];
-  for (const st of studios) for (const sk of practiceSuggestions(st.def, await listEvidence(st.id)).slice(0, 1)) out.push({ studio: st.name, skill: sk.name });
+  for (const st of studios) for (const sk of practiceSuggestions(st.def, (await studioEvidence(st)).current).slice(0, 1)) out.push({ studio: st.name, skill: sk.name });
   return { studios: studios.length, items: out.slice(0, 3) };
 }
 

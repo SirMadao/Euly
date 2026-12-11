@@ -250,6 +250,25 @@ CREATE TABLE session_review (
 );
 CREATE INDEX session_review_pending ON session_review (session_id) WHERE decision IS NULL;
 `
+  },
+  {
+    // Forge definition editor: a per-take quality confirmation, and explicit decisions to carry
+    // an older record into a revised criterion (never implied).
+    version: 7,
+    sql: `
+ALTER TABLE forge_evidence ADD COLUMN quality_ok INTEGER;
+CREATE TABLE forge_carry (
+  id TEXT PRIMARY KEY,
+  studio_id TEXT NOT NULL REFERENCES studio (id),
+  version INTEGER NOT NULL,
+  skill_key TEXT NOT NULL,
+  criterion_key TEXT NOT NULL,
+  evidence_id TEXT NOT NULL REFERENCES forge_evidence (id),
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX forge_carry_once ON forge_carry (studio_id, version, skill_key, criterion_key, evidence_id) WHERE deleted = 0;
+`
   }
 ];
 
