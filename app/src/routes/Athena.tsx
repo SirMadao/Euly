@@ -10,6 +10,7 @@ import {
 } from '../db/repo';
 import { useLive } from '../ui/hooks';
 import { Alert, Button, Field, Panel, inputClass } from '../ui/kit';
+import { QuotesView } from './Quotes';
 
 type View = 'library' | 'collections' | 'lists' | 'quotes';
 const VIEWS: Array<{ id: View; label: string }> = [{ id: 'library', label: 'Library' }, { id: 'collections', label: 'Collections' }, { id: 'lists', label: 'Reading lists' }, { id: 'quotes', label: 'Quotes' }];
@@ -44,7 +45,7 @@ export function Athena() {
       {view === 'library' && <Library items={items.data} links={links.data} filters={filters} setFilters={setFilters} onOpen={setOpen} />}
       {view === 'collections' && <Groups kind="collection" items={items.data} onOpen={setOpen} />}
       {view === 'lists' && <Groups kind="list" items={items.data} onOpen={setOpen} />}
-      {view === 'quotes' && <Quotes items={items.data} onOpen={setOpen} />}
+      {view === 'quotes' && <QuotesView items={items.data} onOpenItem={setOpen} />}
     </div>
   );
 }
@@ -169,7 +170,7 @@ function ItemDetail({ item, links, onBack }: { item: Item; links: Link[]; onBack
           <p className="m-0">{STATUS_TEXT[item.status]} · {progressText(item.progress) ?? 'No progress'} · {item.rating ? `${item.rating}/5` : 'Unrated'}{item.tags.length > 0 && ` · ${item.tags.join(', ')}`}</p>
         )}
         {item.type === 'quotation' && <blockquote className="m-0 border-l-2 border-border pl-[var(--space-md)] whitespace-pre-wrap">{item.quoteText}</blockquote>}
-        {item.type === 'quotation' && <label className="flex items-center gap-[var(--space-xs)]"><input type="checkbox" checked={item.inCockpit} onChange={(e) => updateItem(item, { ...item, inCockpit: e.target.checked })} />Include in Cockpit rotation</label>}
+        {item.type === 'quotation' && <a href="#/athena" onClick={() => onBack()}>Collections, Favourites and Cockpit are in Quotes</a>}
       </Panel>
       <nav aria-label="Item sections" className="flex gap-[var(--space-sm)]">
         {(['notes', 'links'] as const).map((t) => (
@@ -261,7 +262,7 @@ function Notes({ item }: { item: Item }) {
             <span className="flex flex-wrap gap-[var(--space-md)] text-[length:var(--size-caption)]">
               {n.seconds !== null && (deep ? <a href={deep} target="_blank" rel="noreferrer" aria-label={`Open video at ${spokenTimestamp(n.seconds)}`}>Open video at {formatTimestamp(n.seconds)}</a> : safeHref(item.url) && <a href={safeHref(item.url)} target="_blank" rel="noreferrer">Open video</a>)}
               {n.kind === 'highlight' && <label className="flex items-center gap-[var(--space-xs)]"><input type="checkbox" checked={n.inQuotes} onChange={(e) => setNoteFlags(n.id, { inQuotes: e.target.checked })} />Save to Quotes</label>}
-              {n.inQuotes && <label className="flex items-center gap-[var(--space-xs)]"><input type="checkbox" checked={n.inCockpit} onChange={(e) => setNoteFlags(n.id, { inCockpit: e.target.checked })} />Include in Cockpit rotation</label>}
+              {n.inQuotes && <span className="text-text-muted text-[length:var(--size-caption)]">In Quotes: choose collections and Cockpit there</span>}
               <Button variant="link" onClick={() => deleteNote(n.id)}>Delete</Button>
             </span>
           </li>
@@ -400,38 +401,6 @@ function Groups({ kind, items, onOpen }: { kind: 'collection' | 'list'; items: I
         );
       })}
     </div>
-  );
-}
-
-// ---------------- quotes ----------------
-
-export type QuoteEntry = { id: string; text: string; attribution: string; itemId: string; inCockpit: boolean };
-
-export async function listQuotes(): Promise<QuoteEntry[]> {
-  const [items, notes] = await Promise.all([listItems(), listNotes()]);
-  const byId = new Map(items.map((i) => [i.id, i]));
-  const attrib = (i: Item, locator = '') => [i.author, i.title, locator].filter(Boolean).join(' · ');
-  return [
-    ...items.filter((i) => i.type === 'quotation' && i.quoteText.trim()).map((i) => ({ id: i.id, text: i.quoteText, attribution: attrib(i), itemId: i.id, inCockpit: i.inCockpit })),
-    ...notes.filter((n) => n.inQuotes && byId.has(n.itemId)).map((n) => ({ id: n.id, text: n.excerpt, attribution: attrib(byId.get(n.itemId)!, n.seconds !== null ? formatTimestamp(n.seconds) : n.locator), itemId: n.itemId, inCockpit: n.inCockpit }))
-  ];
-}
-
-function Quotes({ items, onOpen }: { items: Item[]; onOpen: (id: string) => void }) {
-  const quotes = useLive(listQuotes, [items]);
-  return (
-    <Panel title="Quotes" description="Quotation items, plus highlights you save to Quotes. Tick “Include in Cockpit rotation” on any you want Cockpit to show, one per day.">
-      {!quotes.data?.length ? <p className="m-0 text-text-muted">No quotes yet. Add a Quotation, or open an item and save a highlight to Quotes.</p> : (
-        <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-lg)]">
-          {quotes.data.map((q) => (
-            <li key={q.id} className="flex flex-col gap-[var(--space-xs)]">
-              <blockquote className="m-0 border-l-2 border-border pl-[var(--space-md)] whitespace-pre-wrap">{q.text}</blockquote>
-              <span className="text-text-muted text-[length:var(--size-caption)]">{q.attribution || 'Unknown source'}{q.inCockpit && ' · In Cockpit rotation'} · <Button variant="link" onClick={() => onOpen(q.itemId)}>Open in Athena</Button></span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
   );
 }
 

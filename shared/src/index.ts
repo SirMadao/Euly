@@ -10,3 +10,4 @@ export * from './athena';
 export * from './odyssey';
 export * from './review';
 export * from './pages';
+export * from './quotes';

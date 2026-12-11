@@ -41,11 +41,15 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
     setBusy(true); setErr(null);
     try {
       const out: SourceFile[] = [];
+      const unreadable: string[] = [];
       for (const f of Array.from(list)) {
         const rel = (f.webkitRelativePath || f.name).split('/').slice(1).join('/') || f.name;
-        out.push({ path: rel, text: /\.md$/i.test(f.name) && f.size <= MAX_BYTES ? await f.text() : '' });
+        let text = '';
+        if (/\.md$/i.test(f.name) && f.size <= MAX_BYTES) { try { text = await f.text(); } catch { unreadable.push(rel); continue; } }
+        out.push({ path: rel, text });
       }
       setFiles(out); setDecisions({}); setLinks({}); setStep('map');
+      if (unreadable.length) setErr(`Couldn't read ${unreadable.join(', ')}. Those notes are left out; choose the folder again to retry.`);
     } catch (e) { setErr(`Couldn't read the folder: ${(e as Error).message}. Choose it again.`); }
     finally { setBusy(false); }
   }
@@ -125,6 +129,7 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
     return (
       <div className="flex flex-col gap-[var(--space-lg)]">
         {header}
+        {err && <Alert tone="warning">{err}</Alert>}
         <Panel title="What was found">
           <p className="m-0">{plan.notes.length} Markdown note{plan.notes.length === 1 ? '' : 's'}: {counts.new} new, {counts.overlap} matching template pages, {counts.changed} changed since the last import, {counts.unchanged} unchanged (will be skipped).</p>
           {plan.attachments.length > 0 && <details><summary className="cursor-pointer min-h-[var(--layout-target)] flex items-center">{plan.attachments.length} other file{plan.attachments.length === 1 ? '' : 's'} not imported (images, PDFs and so on)</summary><ul className="m-0 pl-[var(--space-lg)]">{plan.attachments.map((a) => <li key={a}>{a}</li>)}</ul></details>}
