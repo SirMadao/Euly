@@ -3,14 +3,19 @@
 // expires after about an hour. No client secret exists in a browser app.
 export const GOOGLE_CLIENT_ID = '1069925343282-lilk20pd49s146tkr076qsg7is6ve2so.apps.googleusercontent.com';
 export const SHEETS_READONLY = 'https://www.googleapis.com/auth/spreadsheets.readonly';
-/** Read-only Calendar: the list of calendars and their events. Euly never creates or changes events. */
+/** Read-only Calendar: the list of calendars and their events. Reading never changes anything. */
 export const CALENDAR_READONLY = 'https://www.googleapis.com/auth/calendar.readonly';
 /**
  * Sheets read and write. Asked for only when Dan confirms "Mark reviewed"; Euly then writes two
  * cells of that one row (Last Reviewed, # of Reviews) and nothing else.
  */
 export const SHEETS_WRITE = 'https://www.googleapis.com/auth/spreadsheets';
-const SCOPE_NAME: Record<string, string> = { [SHEETS_READONLY]: 'read your Sheets', [CALENDAR_READONLY]: 'read your Calendar', [SHEETS_WRITE]: 'update your Sheets' };
+/**
+ * Calendar events, read and write. Asked for only from Chronos's confirmed "Add to Google Calendar"
+ * (or update/remove of an event Euly published); never for reading commitments.
+ */
+export const CALENDAR_EVENTS = 'https://www.googleapis.com/auth/calendar.events';
+const SCOPE_NAME: Record<string, string> = { [SHEETS_READONLY]: 'read your Sheets', [CALENDAR_READONLY]: 'read your Calendar', [SHEETS_WRITE]: 'update your Sheets', [CALENDAR_EVENTS]: 'add events to your Calendar' };
 
 type TokenResponse = { access_token?: string; expires_in?: number; scope?: string; error?: string; error_description?: string };
 type TokenClient = { requestAccessToken: (o?: { prompt?: string }) => void };

@@ -6,11 +6,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SUBJECT_TABS, TOP, academyResult, allSkills, allocate, alreadyListed, carryOver, coverage, criterionProgress, criterionResult, focusSpans, goalSummary,
-  learningDayKey, londonDate, londonInstant, measureResult, moved, newId, nextLearningDayStart, parseTab, practiceSuggestions, reviseNext,
+  learningDayKey, learningDayStart, londonDate, londonInstant, measureResult, moved, newId, nextLearningDayStart, parseTab, practiceSuggestions, reviseNext,
   timeResult, todays, unavailable, weekStart, type Comparator, type Goal, type Milestone, type MilestoneResult, type MilestoneSource, type Priority, type PriorityOrigin
 } from '@euly/shared';
 import {
-  addIntention, addPriority, deleteGoal, deleteIntention, deleteMilestone, focusFacts, listActivities, listGoals, listIntentions, listMeasurements, listMilestones,
+  addIntention, addPriority, listBlocks, deleteGoal, deleteIntention, deleteMilestone, focusFacts, listActivities, listGoals, listIntentions, listMeasurements, listMilestones,
   listPriorities, listSnapshots, listStudios, removePriority, reposition, saveGoal, saveMilestone, setPriorityStatus, studioEvidence, type Activity, type Intention, type Studio
 } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
@@ -334,6 +334,9 @@ function Week({ now, goals, milestones }: { now: number; goals: Goal[]; mileston
   const today = learningDayKey(now);
   const intentions = useLive(() => listIntentions(week), [week]);
   const events = useLive(() => cachedToday(now), [today]);
+  // A Chronos block that names an intention schedules it (the shared plan id).
+  const planned = useLive(async () => { const from = learningDayStart(weekStart(now)); return listBlocks(from, from + 8 * 86_400_000); }, [week]);
+  const scheduled = (id: string) => (planned.data ?? []).filter((b) => b.intentionId === id).sort((a, b) => a.startAt - b.startAt)[0];
   const [title, setTitle] = useState('');
   const [ms, setMs] = useState('');
   const label = (id: string | null) => { const m = milestones.find((x) => x.id === id); return m ? `${goals.find((g) => g.id === m.goalId)?.title ?? ''} · ${m.title}` : null; };
@@ -359,7 +362,7 @@ function Week({ now, goals, milestones }: { now: number; goals: Goal[]; mileston
           {intentions.data.map((x: Intention) => (
             <li key={x.id} className="flex flex-wrap items-center gap-[var(--space-sm)]">
               <span className="flex-1">{x.title}{label(x.milestoneId) && <span className="text-text-muted text-[length:var(--size-caption)]"> · {label(x.milestoneId)}</span>}</span>
-              <span className="text-text-muted text-[length:var(--size-caption)]">Unscheduled</span>
+              {scheduled(x.id) ? <a className="text-[length:var(--size-caption)]" href="#/chronos">Scheduled · {new Date(scheduled(x.id)!.startAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}</a> : <span className="text-text-muted text-[length:var(--size-caption)]">Unscheduled</span>}
               <Button aria-label={`Remove ${x.title}`} onClick={() => deleteIntention(x.id)}>Remove</Button>
             </li>
           ))}
@@ -370,7 +373,8 @@ function Week({ now, goals, milestones }: { now: number; goals: Goal[]; mileston
         <Field label="For milestone (optional)"><select className={inputClass} value={ms} onChange={(e) => setMs(e.target.value)}><option value="">None</option>{milestones.map((m) => <option key={m.id} value={m.id}>{label(m.id)}</option>)}</select></Field>
         <Button type="submit">Add intention</Button>
       </form>
-      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Scheduling blocks comes with Chronos; until then intentions are Unscheduled. Euly never edits Google Calendar.</p>
+      <p className="m-0"><a href="#/chronos">Plan the week in Chronos</a></p>
+      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">An intention is scheduled once a Chronos block names it. Google Calendar changes only after you confirm a preview in Chronos.</p>
     </Panel>
   );
 }

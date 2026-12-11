@@ -462,6 +462,37 @@ CREATE TABLE asc_mapping (
 );
 CREATE INDEX asc_mapping_source ON asc_mapping (family, scope, effective_from);
 `
+  },
+  {
+    // Chronos (design/screens/chronos.md): local plan blocks (an intention until the timer records
+    // it), optionally published to Google Calendar after a confirmed preview, and the sessions Dan
+    // linked to them. timing and remote are JSON.
+    version: 14,
+    sql: `
+CREATE TABLE chronos_block (
+  id TEXT PRIMARY KEY,
+  activity_id TEXT,
+  title TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT '{}',
+  intention_id TEXT,
+  start_at INTEGER NOT NULL,
+  end_at INTEGER NOT NULL,
+  timing TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  remote TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX chronos_block_start ON chronos_block (start_at);
+CREATE TABLE chronos_link (
+  session_id TEXT PRIMARY KEY,
+  block_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX chronos_link_block ON chronos_link (block_id);
+`
   }
 ];
 

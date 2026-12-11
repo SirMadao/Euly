@@ -17,3 +17,4 @@ export * from './topicReview';
 export * from './observatory';
 export * from './mission';
 export * from './ascension';
+export * from './chronos';

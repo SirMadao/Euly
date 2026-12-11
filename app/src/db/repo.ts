@@ -1,7 +1,7 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  focusLedger, questLedger, eligibleSpans, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
+  focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, demonstrationHistory, type Demonstration, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
@@ -1315,6 +1315,69 @@ export async function ascensionSources(now: number): Promise<{ events: SourceEve
   ];
   const running = st.sessions.some((x) => x.endedAt === null) || st.pending.size > 0;
   return { events, off: st.off, running, names };
+}
+
+// ---------- Chronos ----------
+
+export type BlockSource = { topicId?: string; topicName?: string; subject?: string; skill?: string; skillName?: string; studioId?: string; why?: string };
+export type Remote = { calendarId: string; calendarName: string; eventId: string | null; etag: string | null; publishedAt: number | null; state: 'published' | 'unconfirmed' | 'removed'; sent?: { title: string; start: number; end: number } };
+export type Block = {
+  id: string; activityId: string | null; title: string; source: BlockSource; intentionId: string | null; startAt: number; endAt: number; timing: Timing; note: string;
+  remote: Remote | null; version: number; createdAt: number; updatedAt: number;
+};
+type BlockRow = { id: string; activity_id: string | null; title: string; source: string; intention_id: string | null; start_at: number; end_at: number; timing: string; note: string; remote: string | null; version: number; created_at: number; updated_at: number };
+const toBlock = (r: BlockRow): Block => ({ id: r.id, activityId: r.activity_id, title: r.title, source: JSON.parse(r.source), intentionId: r.intention_id, startAt: r.start_at, endAt: r.end_at, timing: JSON.parse(r.timing), note: r.note, remote: r.remote ? JSON.parse(r.remote) : null, version: r.version, createdAt: r.created_at, updatedAt: r.updated_at });
+
+/** Plans overlapping [from, to). */
+export async function listBlocks(from: number, to: number): Promise<Block[]> {
+  return (await db.select<BlockRow>('SELECT * FROM chronos_block WHERE deleted = 0 AND start_at < ? AND end_at > ? ORDER BY start_at', [to, from])).map(toBlock);
+}
+export async function getBlock(id: string): Promise<Block | null> {
+  const r = (await db.select<BlockRow>('SELECT * FROM chronos_block WHERE id = ? AND deleted = 0', [id]))[0];
+  return r ? toBlock(r) : null;
+}
+export type SaveBlock = Omit<Block, 'remote' | 'version' | 'createdAt' | 'updatedAt'>;
+/** Create, or update guarded on the version the editor started from. Returns false if another window changed it. */
+export async function saveBlock(b: SaveBlock, baseVersion: number | null): Promise<boolean> {
+  const now = Date.now();
+  const f = { activity_id: b.activityId, title: b.title.trim(), source: JSON.stringify(b.source), intention_id: b.intentionId, start_at: b.startAt, end_at: b.endAt, timing: JSON.stringify(b.timing), note: b.note, updated_at: now };
+  if (baseVersion === null) {
+    const all = { ...f, version: 1, created_at: now, deleted: 0 };
+    return db.tx([{ sql: `INSERT INTO chronos_block (id, ${Object.keys(all).join(', ')}) VALUES (?${', ?'.repeat(Object.keys(all).length)})`, bind: [b.id, ...Object.values(all)] as Array<string | number | null> }, outbox('chronos_block', b.id, all)], true);
+  }
+  return db.tx([
+    { sql: `UPDATE chronos_block SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')}, version = version + 1 WHERE id = ? AND version = ? AND deleted = 0`, bind: [...Object.values(f), b.id, baseVersion] as Array<string | number | null> },
+    outbox('chronos_block', b.id, { ...f, version: baseVersion + 1 })
+  ], true);
+}
+export async function setBlockRemote(id: string, remote: Remote | null): Promise<void> {
+  const now = Date.now();
+  await db.tx([{ sql: 'UPDATE chronos_block SET remote = ?, updated_at = ? WHERE id = ?', bind: [remote ? JSON.stringify(remote) : null, now, id] }, outbox('chronos_block', id, { remote: remote ? JSON.stringify(remote) : null, updated_at: now })]);
+}
+export async function deleteBlock(id: string): Promise<void> {
+  const now = Date.now();
+  await db.tx([
+    { sql: 'UPDATE chronos_block SET deleted = 1, updated_at = ? WHERE id = ?', bind: [now, id] }, outbox('chronos_block', id, { deleted: 1, updated_at: now }, true),
+    { sql: 'DELETE FROM chronos_link WHERE block_id = ?', bind: [id] }
+  ]);
+}
+/** session id -> block id */
+export async function blockLinks(): Promise<Map<string, string>> {
+  return new Map((await db.select<{ session_id: string; block_id: string }>('SELECT session_id, block_id FROM chronos_link')).map((r) => [r.session_id, r.block_id]));
+}
+/** Link a session to one plan (a session belongs to at most one plan), or unlink it. */
+export async function linkSession(sessionId: string, blockId: string | null): Promise<void> {
+  const now = Date.now();
+  await db.tx(blockId
+    ? [{ sql: 'INSERT INTO chronos_link (session_id, block_id, created_at) VALUES (?, ?, ?) ON CONFLICT (session_id) DO UPDATE SET block_id = excluded.block_id', bind: [sessionId, blockId, now] }, outbox('chronos_link', sessionId, { block_id: blockId, created_at: now })]
+    : [{ sql: 'DELETE FROM chronos_link WHERE session_id = ?', bind: [sessionId] }, outbox('chronos_link', sessionId, {}, true)]);
+}
+/** Settled focus facts for planned-against-actual (the same ones XP uses), sessions and which are still settling. */
+export async function chronosFacts(now: number): Promise<{ spans: FocusSpan[]; sessions: Session[]; awaiting: Set<string> }> {
+  const st = await settledState(now);
+  const spans = focusSpans(st.baseline.filter((i) => i.phase === 'focus'), 0, now + 1, now);
+  const awaiting = new Set([...st.sessions.filter((x) => x.endedAt === null).map((x) => x.id), ...st.pending]);
+  return { spans, sessions: st.sessions, awaiting };
 }
 
 // ---------- Mission Control ----------
