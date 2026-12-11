@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { QUESTS, questLedger, questProgress, totalXp, type QuestFacts } from '../src';
+
+// London is on GMT in December, so UTC times are London times.
+const T = (s: string) => Date.parse(`${s}Z`);
+const span = (sessionId: string, a: string, b: string) => ({ sessionId, activityId: 'maths', start: T(a), end: T(b) }) as never;
+const base = (over: Partial<QuestFacts> = {}): QuestFacts => ({ sessions: [], spans: [], evidence: [], reviews: [], off: [], now: T('2026-12-13T20:00:00'), ...over });
+const q = (k: string) => QUESTS.find((x) => x.key === k)!;
+
+describe('quests', () => {
+  it('a finished credited session completes the daily quest once', () => {
+    const f = base({ sessions: [{ id: 's1', endedAt: T('2026-12-09T10:00:00') }, { id: 's2', endedAt: T('2026-12-09T12:00:00') }], spans: [span('s1', '2026-12-09T09:00:00', '2026-12-09T10:00:00'), span('s2', '2026-12-09T11:00:00', '2026-12-09T12:00:00')] });
+    const l = questLedger(f, T('2026-12-09T05:00:00')).filter((e) => e.sourceId.startsWith('session'));
+    expect(l).toHaveLength(1);
+    expect(l[0]).toMatchObject({ period: '2026-12-09', units: 10 });
+  });
+  it('a session before 04:00 belongs to the previous learning day', () => {
+    const f = base({ sessions: [{ id: 's1', endedAt: T('2026-12-10T02:00:00') }], spans: [span('s1', '2026-12-10T01:00:00', '2026-12-10T02:00:00')] });
+    expect(questLedger(f, T('2026-12-09T05:00:00')).find((e) => e.sourceId.startsWith('session'))?.period).toBe('2026-12-09');
+  });
+  it('three focus days in a week give 30 XP, dated on the third day', () => {
+    const f = base({ spans: [span('a', '2026-12-07T09:00:00', '2026-12-07T09:30:00'), span('b', '2026-12-09T09:00:00', '2026-12-09T09:30:00'), span('c', '2026-12-11T09:00:00', '2026-12-11T09:30:00')] });
+    const w = questLedger(f, T('2026-12-07T05:00:00')).filter((e) => e.sourceId.startsWith('focus-days'));
+    expect(w).toEqual([expect.objectContaining({ period: '2026-12-11', units: 30, sourceId: 'focus-days:2026-12-07' })]);
+    expect(totalXp(w)).toBe(30);
+  });
+  it('an unfinished week earns nothing and progress shows how far it got', () => {
+    const f = base({ spans: [span('a', '2026-12-07T09:00:00', '2026-12-07T09:30:00')] });
+    expect(questLedger(f, T('2026-12-07T05:00:00')).filter((e) => e.sourceId.startsWith('focus-days'))).toEqual([]);
+    expect(questProgress(q('focus-days'), f, T('2026-12-07T04:00:00')).done).toBe(1);
+  });
+  it('evidence recorded while gamification was off does not count', () => {
+    const f = base({ evidence: [T('2026-12-09T10:00:00')], off: [{ from: T('2026-12-09T09:00:00'), to: T('2026-12-09T11:00:00') }] });
+    expect(questLedger(f, T('2026-12-09T05:00:00')).filter((e) => e.sourceId.startsWith('evidence'))).toEqual([]);
+  });
+  it('two distinct topics reviewed this week, future dates ignored', () => {
+    const f = base({ reviews: [{ id: 't1', date: '2026-12-08' }, { id: 't2', date: '2026-12-12' }, { id: 't3', date: '2026-12-20' }] });
+    const w = questLedger(f, T('2026-12-07T05:00:00')).filter((e) => e.sourceId.startsWith('topics'));
+    expect(w).toEqual([expect.objectContaining({ period: '2026-12-12', units: 30 })]);
+  });
+  it('ids are deterministic, so a rebuild never doubles a reward', () => {
+    const f = base({ evidence: [T('2026-12-09T10:00:00'), T('2026-12-09T11:00:00')] });
+    const a = questLedger(f, T('2026-12-09T05:00:00')), b = questLedger(f, T('2026-12-09T05:00:00'));
+    expect(a.map((e) => e.id)).toEqual(b.map((e) => e.id));
+    expect(totalXp([...a, ...b])).toBe(10);
+  });
+});

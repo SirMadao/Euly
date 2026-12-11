@@ -102,10 +102,12 @@ export function levelMilestones(ledger: LedgerEntry[]): Array<{ level: number; d
   for (const e of new Map(ledger.map((x) => [x.id, x])).values()) {
     if (e.ruleId === FOCUS_RULE.id && e.ruleVersion === FOCUS_RULE.version) perDay.set(e.period, (perDay.get(e.period) ?? 0) + e.units);
   }
+  const quests = new Map<string, number>();
+  for (const e of new Map(ledger.map((x) => [x.id, x])).values()) if (e.ruleId === 'quest' && e.ruleVersion === 1) { quests.set(e.period, (quests.get(e.period) ?? 0) + e.units); if (!perDay.has(e.period)) perDay.set(e.period, 0); }
   let xp = 0, level = 1;
   const out: Array<{ level: number; day: string }> = [];
   for (const [day, ms] of [...perDay].sort(([a], [b]) => a.localeCompare(b))) {
-    xp += dailyFocusXp(Math.floor(ms / 60000));
+    xp += dailyFocusXp(Math.floor(ms / 60000)) + (quests.get(day) ?? 0);
     const l = levelFor(xp).level;
     for (let k = level + 1; k <= l; k++) out.push({ level: k, day });
     level = l;

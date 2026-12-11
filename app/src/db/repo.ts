@@ -1,7 +1,7 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
+  focusLedger, questLedger, eligibleSpans, parseTab, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
@@ -137,10 +137,30 @@ async function settledState(now: number, exclude: string | null = null) {
   return { rev, game, off, pending, sessions, focus, baseline: exclude ? settled.filter((i) => i.sessionId !== exclude) : settled };
 }
 
+/**
+ * Quest rewards from the same eligible facts as focus XP. Academy reviews come from the tracker
+ * snapshot, which only keeps each topic's latest review, so a weekly topics reward once earned is
+ * kept on this device (meta 'quest.kept') rather than vanishing when a topic is reviewed again.
+ */
+async function questAwards(now: number, settled: Interval[], off: OffPeriod[], sessions: Session[]): Promise<LedgerEntry[]> {
+  const spans = eligibleSpans(settled, off, now);
+  const evidence = (await db.select<{ created_at: number }>('SELECT created_at FROM forge_evidence WHERE deleted = 0')).map((r) => r.created_at);
+  const today = londonDate(now);
+  const reviews = (await listSnapshots()).flatMap((sn) => parseTab(sn.subject, sn.rows).topics)
+    .filter((t) => !t.duplicateOf && t.lastReviewed && statusOf(t, today) !== 'check').map((t) => ({ id: t.id, date: t.lastReviewed! }));
+  const starts = [...spans.map((p) => p.start), ...evidence, ...reviews.map((r) => dayStartOf(Date.parse(`${r.date}T12:00:00Z`)))];
+  const fresh = starts.length ? questLedger({ sessions, spans, evidence, reviews, off, now }, Math.min(...starts)) : [];
+  const kept = JSON.parse((await getMeta('quest.kept')) ?? '[]') as LedgerEntry[];
+  const byId = new Map([...kept, ...fresh].map((e) => [e.id, e]));
+  const keep = [...byId.values()].filter((e) => e.ruleId === QUEST_RULE.id && e.sourceId.startsWith('topics:'));
+  if (keep.length !== kept.length) await setMeta('quest.kept', JSON.stringify(keep));
+  return [...byId.values()];
+}
+
 async function recomputeOnce(): Promise<void> {
   const now = Date.now();
-  const { rev, game, baseline, off } = await settledState(now);
-  const ledger = focusLedger(baseline, now, off);
+  const { rev, game, baseline, off, sessions } = await settledState(now);
+  const ledger = [...focusLedger(baseline, now, off), ...(await questAwards(now, baseline, off, sessions))];
   await db.tx([
     {
       sql: "INSERT INTO meta (key, value) SELECT 'xp.rev', ? WHERE (SELECT coalesce(max(rowid), 0) FROM outbox) = ? AND coalesce((SELECT value FROM meta WHERE key = 'game.off'), '') = ? ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -332,6 +352,7 @@ export type Snapshot = { subject: string; fetchedAt: number; rows: string[][] };
 /** Cached copy of a tracker tab. Derived from the Sheet, so it is not synced. */
 export async function saveSnapshots(snaps: Snapshot[]): Promise<void> {
   await db.tx(snaps.map((s) => ({ sql: 'INSERT INTO academy_snapshot (subject, fetched_at, rows) VALUES (?, ?, ?) ON CONFLICT (subject) DO UPDATE SET fetched_at = excluded.fetched_at, rows = excluded.rows', bind: [s.subject, s.fetchedAt, JSON.stringify(s.rows)] })));
+  await recomputeXp(); // the weekly Academy quest reads the tracker
 }
 
 export async function listSnapshots(): Promise<Snapshot[]> {
@@ -460,6 +481,7 @@ export async function addEvidence(id: string, studio: Studio, e: { skill: string
   const f = { studio_id: studio.id, def_version: studio.defVersion, skill_key: e.skill, criterion_key: e.criterion, observed_on: e.observedOn, note: e.note.trim(), reference: e.reference.trim(), self_assessed: e.selfAssessed ? 1 : 0, measurement_id: measurementId, value: e.value, created_at: now, deleted: 0, quality_ok: e.qualityOk === undefined || e.qualityOk === null ? null : e.qualityOk ? 1 : 0 };
   stmts.push({ sql: 'INSERT OR IGNORE INTO forge_evidence (id, studio_id, def_version, skill_key, criterion_key, observed_on, note, reference, self_assessed, measurement_id, value, created_at, deleted, quality_ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_evidence', id, f));
   await db.tx(stmts);
+  await recomputeXp(); // the daily evidence quest
 }
 
 /**
