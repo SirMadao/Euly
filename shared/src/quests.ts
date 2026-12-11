@@ -36,6 +36,8 @@ export type QuestFacts = {
 };
 
 const isOff = (off: OffPeriod[], t: number) => off.some((p) => t >= p.from && (p.to === null || t < p.to));
+/** Whether gamification was off at any moment in [from, to). */
+export const offDuring = (off: OffPeriod[], from: number, to: number) => off.some((p) => p.from < to && (p.to === null || p.to > from));
 
 /**
  * Progress of one quest in the cycle starting at `start`, counted up to `now`, and the instant it
@@ -62,8 +64,10 @@ export function questProgress(q: Quest, f: QuestFacts, start: number): { done: n
     }
     case 'topics': {
       const from = learningDayKey(start), to = learningDayKey(Math.min(end, f.now + 1) - 1);
-      // Review dates are calendar dates: counted at the start of that learning day; future dates never count.
-      return firstN(f.reviews.filter((r) => r.date >= from && r.date <= to).map((r) => learningDayStart(Date.parse(`${r.date}T12:00:00Z`))).filter((t) => !isOff(f.off, t + 12 * 3600_000)));
+      // Review dates are calendar dates with no time: counted at the start of that learning day;
+      // future dates never count. A day when gamification was off for any part of it is
+      // ambiguous (the review may have happened while off), so its reviews earn nothing.
+      return firstN(f.reviews.filter((r) => r.date >= from && r.date <= to).map((r) => learningDayStart(Date.parse(`${r.date}T12:00:00Z`))).filter((t) => !offDuring(f.off, t, nextLearningDayStart(t))));
     }
   }
 }

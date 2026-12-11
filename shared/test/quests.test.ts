@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { QUESTS, questLedger, questProgress, totalXp, type QuestFacts } from '../src';
+import { QUESTS, questLedger, questProgress, totalXp, weekStart, type QuestFacts } from '../src';
 
 // London is on GMT in December, so UTC times are London times.
 const T = (s: string) => Date.parse(`${s}Z`);
@@ -43,5 +43,16 @@ describe('quests', () => {
     const a = questLedger(f, T('2026-12-09T05:00:00')), b = questLedger(f, T('2026-12-09T05:00:00'));
     expect(a.map((e) => e.id)).toEqual(b.map((e) => e.id));
     expect(totalXp([...a, ...b])).toBe(10);
+  });
+});
+
+describe('Academy topics while gamification was partly off (review through PR 28)', () => {
+  it('a review dated on a day that was off from 09:00 to 10:00 earns nothing', () => {
+    const day = Date.parse('2026-12-09T04:00:00Z');
+    const off = [{ from: Date.parse('2026-12-09T09:00:00Z'), to: Date.parse('2026-12-09T10:00:00Z') }];
+    const facts = { sessions: [], spans: [], evidence: [], reviews: [{ date: '2026-12-09' }, { date: '2026-12-09' }], off, now: Date.parse('2026-12-13T12:00:00Z') };
+    const topics = QUESTS.find((q) => q.key === 'topics')!;
+    expect(questProgress(topics, facts as never, weekStart(day)).done).toBe(0);
+    expect(questProgress(topics, { ...facts, off: [] } as never, weekStart(day)).done).toBe(2);
   });
 });

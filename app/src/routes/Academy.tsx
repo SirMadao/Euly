@@ -365,7 +365,7 @@ function MarkReviewed({ topic: t, today, sheetId, sheetGid, subjectTitle, onWrit
   async function confirm(plan: Extract<ReviewPlan, { ok: true }>) {
     setS({ k: 'busy', text: 'Checking update…' });
     try {
-      const r = await writeReview(sheetId, sheetGid, plan);
+      const r = await writeReview(sheetId, sheetGid, t.id, plan);
       if (!r.ok && r.reason === 'changed') return preview('The row changed in the Sheet since this preview. Here is what would change now.');
       if (!r.ok) return setS({ k: 'unconfirmed' });
       await onWritten();
