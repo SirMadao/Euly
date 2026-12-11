@@ -8,11 +8,24 @@ export const spreadsheetIdFrom = (input: string): string | null => {
   return m ? m[1]! : null;
 };
 
+/** Turns a Google API error into a message that says what to do. Google's own text is kept. */
+export function explainGoogleError(status: number, body: { error?: { message?: string; status?: string; details?: Array<{ reason?: string; metadata?: Record<string, string> }> } } | null): string {
+  const e = body?.error;
+  const reasons = (e?.details ?? []).map((d) => d.reason ?? '');
+  const google = e?.message ? ` Google said: "${e.message}"` : '';
+  if (reasons.includes('SERVICE_DISABLED') || reasons.includes('accessNotConfigured') || /has not been used|is disabled/i.test(e?.message ?? '')) {
+    const project = e?.details?.find((d) => d.metadata?.consumer)?.metadata?.consumer?.replace('projects/', '');
+    return `The Google Sheets API is turned off in your Google Cloud project. Open console.cloud.google.com/apis/library/sheets.googleapis.com${project ? `?project=${project}` : ''}, click Enable, wait a minute, then try again.`;
+  }
+  if (status === 401) return `Google sign-in expired. Press Read my Sheet again.${google}`;
+  if (status === 403) return `Google refused access. Make sure you chose the Google account that owns the Sheet, and ticked the Sheets permission.${google}`;
+  if (status === 404) return `Sheet not found. Check the link (Settings → Google → Unlink tracker, then paste it again).${google}`;
+  return `Google Sheets error ${status}.${google}`;
+}
+
 async function call<T>(url: string, tokenValue: string): Promise<T> {
   const r = await fetch(url, { headers: { Authorization: `Bearer ${tokenValue}` } });
-  if (r.status === 401 || r.status === 403) throw new Error('Google refused access to this Sheet. Sign in again with the account that owns it.');
-  if (r.status === 404) throw new Error('Sheet not found. Check the link in Settings.');
-  if (!r.ok) throw new Error(`Google Sheets error ${r.status}.`);
+  if (!r.ok) throw new Error(explainGoogleError(r.status, await r.json().catch(() => null)));
   return r.json() as Promise<T>;
 }
 
