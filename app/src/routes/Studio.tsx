@@ -155,7 +155,7 @@ function StudioNav({ studio, pages, sections, view, open, onPick }: { studio: St
           <div key={s.key} className="flex flex-col">
             <button type="button" aria-expanded={isOpen} onClick={() => setExpanded(isOpen ? null : s.key)}
               className="flex items-center justify-between min-h-[var(--layout-target)] px-[var(--space-sm)] bg-transparent border-0 text-text cursor-pointer text-left font-[number:var(--weight-medium)]">
-              <span>{s.name}</span><span className="text-text-muted text-[length:var(--size-caption)]">{mine.length}</span>
+              <span>{s.name}</span><span className="text-text-muted text-[length:var(--size-caption)]">{mine.length ? <>{mine.length}<span className="sr-only"> pages</span></> : <span className="sr-only">empty</span>}</span>
             </button>
             {isOpen && (
               <div className="pl-[var(--space-md)] flex flex-col">

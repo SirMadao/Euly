@@ -106,3 +106,13 @@ describe('import guards', () => {
     expect(prepareImport(plan, { 'Openings/London.md': { overlap: 'replace' }, 'Games/London.md': { overlap: 'both', title: 'Game v Sam' } }, {}, tmpl).problems).toEqual([]);
   });
 });
+
+describe('emoji in titles', () => {
+  it('matches links with or without a leading emoji', () => {
+    const plan = planImport([{ path: 'Chess/🤖 Chess x AI.md', text: 'AI' }, { path: 'Chess/♟ Chess Roadmap.md', text: 'See [[🤖 Chess x AI]] and [[Chess x AI|ai]] and [[🤖️ Chess x AI]]' }], spaceFor('chess'), []);
+    const p = prepareImport(plan, {}, {}, []);
+    expect(p.unresolved).toEqual([]);
+    expect(p.create.find((c) => c.path.includes('Roadmap'))!.body).toBe('See [[🤖 Chess x AI]] and [[🤖 Chess x AI|ai]] and [[🤖 Chess x AI]]');
+    expect(resolveTarget('Chess x AI', [page('1', '🤖 Chess x AI')])).toEqual({ kind: 'page', id: '1' });
+  });
+});
