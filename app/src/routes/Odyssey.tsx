@@ -60,7 +60,7 @@ export function Odyssey() {
 
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
-      <div className="flex flex-wrap gap-[var(--space-md)]"><a href="#/xp">XP history</a><a href="#/settings">Game settings</a></div>
+      <div className="flex flex-wrap gap-[var(--space-md)]"><a href="#/xp">XP history</a><a href="#/ascension">View attribute growth</a><a href="#/settings">Game settings</a></div>
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <Panel title="Your profile">
           <LevelMeter level={lvl.level} into={lvl.intoLevel} needed={lvl.needed} />

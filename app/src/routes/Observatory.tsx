@@ -29,7 +29,7 @@ const asOf = (ms: number) => new Date(ms).toLocaleString('en-GB', { weekday: 'sh
 
 // ---------------- shared pieces ----------------
 
-function ViewToggle({ table, onChange, label }: { table: boolean; onChange: (t: boolean) => void; label: string }) {
+export function ViewToggle({ table, onChange, label }: { table: boolean; onChange: (t: boolean) => void; label: string }) {
   return (
     <div role="group" aria-label={`${label} view`} className="flex gap-[var(--space-xs)]">
       <Button aria-pressed={!table} variant={table ? 'secondary' : 'primary'} onClick={() => onChange(false)}>Chart</Button>
@@ -38,7 +38,7 @@ function ViewToggle({ table, onChange, label }: { table: boolean; onChange: (t: 
   );
 }
 
-function Metric({ label, value, note }: { label: string; value: string; note?: string }) {
+export function Metric({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
     <div className="flex flex-col">
       <span className="text-text-muted text-[length:var(--size-caption)]">{label}</span>
@@ -48,7 +48,7 @@ function Metric({ label, value, note }: { label: string; value: string; note?: s
   );
 }
 
-function Table({ caption, head, rows, foot }: { caption: string; head: string[]; rows: ReactNode[][]; foot?: ReactNode[] }) {
+export function Table({ caption, head, rows, foot }: { caption: string; head: string[]; rows: ReactNode[][]; foot?: ReactNode[] }) {
   return (
     <div className="overflow-x-auto max-w-full">
       <table className="obs-table">
