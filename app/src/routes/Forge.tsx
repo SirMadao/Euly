@@ -13,6 +13,7 @@ import { Alert, Button, Field, Panel, Swatch, activeCard, inputClass } from '../
 import { duration, time } from '../ui/format';
 import { SUBJECT_COLOURS, type SubjectColour } from '../styles/subjects';
 import { useSession } from './Sanctuary';
+import { gameOn } from '../db/repo';
 import { LinkedResources } from './Athena';
 
 const longDate = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -62,6 +63,7 @@ function StudioHome({ studio }: { studio: Studio }) {
   const { session, state } = useSession(now);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [studio.id]);
+  const game = useLive(gameOn);
 
   const statuses = useMemo(() => skillStatuses(studio.def, evidence.data ?? []), [studio.def, evidence.data]);
   const practiceToday = useMemo(() => {
@@ -104,7 +106,7 @@ function StudioHome({ studio }: { studio: Studio }) {
         <div className="flex flex-col gap-[var(--space-xl)]">
           <Panel title="Effort this learning day" style={here && state.kind === 'focusing' && activity ? activeCard(activity.colour) : undefined}>
             <div><p className="m-0 text-text-muted">Practice</p><p className="m-0 clock text-[length:var(--size-page)]">{practiceToday === null ? '—' : duration(practiceToday)}</p></div>
-            <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Studio XP unavailable: XP is earned across all activities and isn't split by studio yet.</p>
+            {game.data !== false && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Studio XP unavailable: XP is earned across all activities and isn't split by studio yet.</p>}
             {here && <p className="m-0">{state.kind === 'focusing' ? 'Focusing now' : 'On a break'} · <a href="#/sanctuary">Sanctuary</a></p>}
           </Panel>
           <Panel title="Practice log">

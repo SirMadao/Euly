@@ -2,7 +2,7 @@
 // so sync can be added later without migrating data.
 import {
   focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
-  type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
+  clipOff, settledIntervals, skillStatuses, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
@@ -114,18 +114,35 @@ export async function applySessionOps(ops: Op[]): Promise<boolean> {
 
 // ---------- XP ----------
 
-export async function recomputeXp(): Promise<void> {
-  const intervals = (await db.select<IntervalRow>("SELECT * FROM interval WHERE phase = 'focus'")).map(toInterval);
-  const ledger = focusLedger(intervals, Date.now());
+let rebuild: Promise<void> = Promise.resolve();
+/**
+ * Rebuilds the derived XP ledger. Only settled time counts (see settledIntervals), time
+ * while gamification was off is removed, and the result is published only if no fact or
+ * setting changed since it was read, so an older rebuild can never overwrite a newer one.
+ */
+export function recomputeXp(): Promise<void> {
+  rebuild = rebuild.then(recomputeOnce, recomputeOnce);
+  return rebuild;
+}
+async function recomputeOnce(): Promise<void> {
+  const now = Date.now();
+  const [{ rev, game }] = (await db.select<{ rev: number; game: string }>("SELECT (SELECT coalesce(max(rowid), 0) FROM outbox) AS rev, coalesce((SELECT value FROM meta WHERE key = 'game.off'), '') AS game")) as [{ rev: number; game: string }];
+  const sessions = (await db.select<SessionRow>('SELECT * FROM session')).map(toSession);
+  const focus = (await db.select<IntervalRow>("SELECT * FROM interval WHERE phase = 'focus'")).map(toInterval);
+  const intervals = clipOff(settledIntervals(sessions, focus, now), game ? (JSON.parse(game) as OffPeriod[]) : [], now);
+  const ledger = focusLedger(intervals, now);
   await db.tx([
+    {
+      sql: "INSERT INTO meta (key, value) SELECT 'xp.rev', ? WHERE (SELECT coalesce(max(rowid), 0) FROM outbox) = ? AND coalesce((SELECT value FROM meta WHERE key = 'game.off'), '') = ? ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      bind: [`${rev}:${now}`, rev, game]
+    },
     { sql: 'DELETE FROM xp_ledger' },
     ...ledger.map((e) => ({
       sql: 'INSERT OR REPLACE INTO xp_ledger (id, rule_id, rule_version, source_id, period, units) VALUES (?, ?, ?, ?, ?, ?)',
       bind: [e.id, e.ruleId, e.ruleVersion, e.sourceId, e.period, e.units]
     }))
-  ]);
+  ], true);
 }
-
 export async function xpStatus(): Promise<{ xp: number; level: number; intoLevel: number; needed: number }> {
   const rows = await db.select<{ id: string; rule_id: string; rule_version: number; source_id: string; period: string; units: number }>('SELECT * FROM xp_ledger');
   const ledger: LedgerEntry[] = rows.map((r) => ({ id: r.id, ruleId: r.rule_id, ruleVersion: r.rule_version, sourceId: r.source_id, period: r.period, units: r.units }));
@@ -396,4 +413,45 @@ export async function swapMembers(a: { memberId: string; position: number }, b: 
     { sql: 'UPDATE athena_member SET position = ? WHERE id = ?', bind: [b.position, a.memberId] }, outbox('athena_member', a.memberId, { position: b.position }),
     { sql: 'UPDATE athena_member SET position = ? WHERE id = ?', bind: [a.position, b.memberId] }, outbox('athena_member', b.memberId, { position: a.position })
   ]);
+}
+
+// ---------- odyssey ----------
+
+export type OffPeriod = { from: number; to: number | null };
+export async function gamePeriods(): Promise<OffPeriod[]> {
+  const v = await getMeta('game.off');
+  return v ? (JSON.parse(v) as OffPeriod[]) : [];
+}
+export const gameOn = async () => { const p = await gamePeriods(); return !p.length || p[p.length - 1]!.to !== null; };
+export async function setGame(on: boolean): Promise<void> {
+  const p = await gamePeriods();
+  const now = Date.now();
+  const isOn = !p.length || p[p.length - 1]!.to !== null;
+  if (on === isOn) return;
+  if (on) p[p.length - 1]!.to = now; else p.push({ from: now, to: null });
+  await setMeta('game.off', JSON.stringify(p));
+  await recomputeXp();
+}
+
+export async function ledger(): Promise<LedgerEntry[]> {
+  return (await db.select<{ id: string; rule_id: string; rule_version: number; source_id: string; period: string; units: number }>('SELECT * FROM xp_ledger'))
+    .map((r) => ({ id: r.id, ruleId: r.rule_id, ruleVersion: r.rule_version, sourceId: r.source_id, period: r.period, units: r.units }));
+}
+export async function allSessions(): Promise<{ sessions: Session[]; intervals: Interval[] }> {
+  const sessions = (await db.select<SessionRow>('SELECT * FROM session ORDER BY started_at')).map(toSession);
+  const intervals = (await db.select<IntervalRow>('SELECT * FROM interval ORDER BY start_at')).map(toInterval);
+  return { sessions, intervals };
+}
+/** Learning-day keys on which a Forge skill first became demonstrated, across all studios. */
+export async function demonstratedDates(): Promise<string[]> {
+  const out: string[] = [];
+  for (const st of await listStudios()) {
+    const ev = (await listEvidence(st.id)).sort((a, b) => a.observedOn.localeCompare(b.observedOn));
+    const seen = new Set<string>();
+    for (let i = 0; i < ev.length; i++) {
+      const s = skillStatuses(st.def, ev.slice(0, i + 1));
+      for (const [k, v] of s) if (v === 'demonstrated' && !seen.has(k)) { seen.add(k); out.push(ev[i]!.observedOn); }
+    }
+  }
+  return out;
 }
