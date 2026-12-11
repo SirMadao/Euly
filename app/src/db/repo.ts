@@ -395,21 +395,33 @@ export async function deleteExam(id: string): Promise<void> {
 
 export type Snapshot = { subject: string; fetchedAt: number; rows: string[][] };
 
-/** Cached copy of a tracker tab. Derived from the Sheet, so it is not synced. */
-export async function saveSnapshots(snaps: Snapshot[]): Promise<void> {
+/**
+ * Cached copy of a tracker tab. Derived from the Sheet, so it is not synced. Each subject's head
+ * only moves forwards (review of PRs 29-34): a reply older than the saved copy is dropped, and
+ * the events are derived against the head that was read, which must still be the head when they
+ * are written, or the save is retried against the newer one.
+ */
+export async function saveSnapshots(snaps: Snapshot[], attempt = 0): Promise<void> {
   const before = new Map((await listSnapshots()).map((s) => [s.subject, s]));
+  const fresh = snaps.filter((s) => { const prev = before.get(s.subject); return !prev || prev.fetchedAt < s.fetchedAt; });
+  if (!fresh.length) return;
   const today = londonDate(Date.now());
-  const events = snaps.flatMap((s) => {
+  const stmts: Stmt[] = fresh.flatMap((s) => {
     const prev = before.get(s.subject);
-    return reviewEvents(s.subject, prev && prev.fetchedAt < s.fetchedAt ? parseTab(prev.subject, prev.rows).topics : null, parseTab(s.subject, s.rows).topics, s.fetchedAt, today);
+    const events = reviewEvents(s.subject, prev ? parseTab(prev.subject, prev.rows).topics : null, parseTab(s.subject, s.rows).topics, s.fetchedAt, today);
+    const head: Stmt = prev
+      ? { sql: 'UPDATE academy_snapshot SET fetched_at = ?, rows = ? WHERE subject = ? AND fetched_at = ?', bind: [s.fetchedAt, JSON.stringify(s.rows), s.subject, prev.fetchedAt], must: true }
+      : { sql: 'INSERT OR IGNORE INTO academy_snapshot (subject, fetched_at, rows) VALUES (?, ?, ?)', bind: [s.subject, s.fetchedAt, JSON.stringify(s.rows)], must: true };
+    return [head, ...events.flatMap((e) => {
+      const f = { topic_id: e.topicId, subject: e.subject, reviewed_on: e.reviewedOn, at: e.at };
+      return [{ sql: 'INSERT OR IGNORE INTO academy_review (id, topic_id, subject, reviewed_on, at) VALUES (?, ?, ?, ?, ?)', bind: [e.id, ...Object.values(f)] }, outbox('academy_review', e.id, f)];
+    }), historyStmt(s)];
   });
-  await db.tx([...events.flatMap((e) => {
-    const f = { topic_id: e.topicId, subject: e.subject, reviewed_on: e.reviewedOn, at: e.at };
-    return [{ sql: 'INSERT OR IGNORE INTO academy_review (id, topic_id, subject, reviewed_on, at) VALUES (?, ?, ?, ?, ?)', bind: [e.id, ...Object.values(f)] }, outbox('academy_review', e.id, f)];
-  }), ...snaps.flatMap((s) => [
-    { sql: 'INSERT INTO academy_snapshot (subject, fetched_at, rows) VALUES (?, ?, ?) ON CONFLICT (subject) DO UPDATE SET fetched_at = excluded.fetched_at, rows = excluded.rows', bind: [s.subject, s.fetchedAt, JSON.stringify(s.rows)] },
-    historyStmt(s)
-  ])]);
+  if (!(await db.tx(stmts))) {
+    // Another window moved a head in between: try again against the newer copy (stale replies drop out).
+    if (attempt < 2) return saveSnapshots(snaps, attempt + 1);
+    throw new Error('The tracker copy changed in another window while saving. Refresh to try again.');
+  }
   await recomputeXp(); // the weekly Academy quest reads the review events
 }
 
@@ -436,8 +448,8 @@ export async function evidenceTimes(): Promise<number[]> {
 }
 
 /** Academy reviews Euly saw happen (topic and instant), for quests. */
-export async function reviewFacts(): Promise<Array<{ id: string; at: number }>> {
-  return (await db.select<{ topic_id: string; at: number }>('SELECT topic_id, at FROM academy_review')).map((r) => ({ id: r.topic_id, at: r.at }));
+export async function reviewFacts(): Promise<Array<{ id: string; at: number; reviewedOn: string }>> {
+  return (await db.select<{ topic_id: string; at: number; reviewed_on: string }>('SELECT topic_id, at, reviewed_on FROM academy_review')).map((r) => ({ id: r.topic_id, at: r.at, reviewedOn: r.reviewed_on }));
 }
 
 export async function listSnapshots(): Promise<Snapshot[]> {
@@ -588,9 +600,11 @@ export async function duplicateStudio(source: Studio, def: StudioDef, name: stri
   return id;
 }
 
-export async function addEvidence(id: string, studio: Studio, e: { skill: string; criterion: string; observedOn: string; note: string; reference: string; selfAssessed: boolean; value: number | null; measureKey: string | null; qualityOk?: boolean | null }): Promise<void> {
+export async function addEvidence(id: string, studio: Pick<Studio, 'id' | 'defVersion'>, e: { skill: string; criterion: string; observedOn: string; note: string; reference: string; selfAssessed: boolean; value: number | null; measureKey: string | null; qualityOk?: boolean | null }): Promise<void> {
   const now = Date.now();
-  const stmts: Stmt[] = [];
+  // The studio must still be live and on the version the form was opened for (review of PRs
+  // 29-34): a form left open while the studio was deleted or redefined saves nothing.
+  const stmts: Stmt[] = [{ sql: 'UPDATE studio SET id = id WHERE id = ? AND deleted = 0 AND def_version = ?', bind: [studio.id, studio.defVersion], must: true }];
   let measurementId: string | null = null;
   if (e.value !== null && e.measureKey) {
     measurementId = derivedId('evidence-measurement', id);
@@ -599,7 +613,7 @@ export async function addEvidence(id: string, studio: Studio, e: { skill: string
   }
   const f = { studio_id: studio.id, def_version: studio.defVersion, skill_key: e.skill, criterion_key: e.criterion, observed_on: e.observedOn, note: e.note.trim(), reference: e.reference.trim(), self_assessed: e.selfAssessed ? 1 : 0, measurement_id: measurementId, value: e.value, created_at: now, deleted: 0, quality_ok: e.qualityOk === undefined || e.qualityOk === null ? null : e.qualityOk ? 1 : 0 };
   stmts.push({ sql: 'INSERT OR IGNORE INTO forge_evidence (id, studio_id, def_version, skill_key, criterion_key, observed_on, note, reference, self_assessed, measurement_id, value, created_at, deleted, quality_ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_evidence', id, f));
-  await db.tx(stmts);
+  if (!(await db.tx(stmts))) throw new Error('this studio was deleted or its definition changed in another window, so the evidence was not saved');
   await recomputeXp(); // the daily evidence quest
 }
 

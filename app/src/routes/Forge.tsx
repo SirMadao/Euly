@@ -287,6 +287,8 @@ function SkillRow({ studio, skill, status, statuses, evidence, all, versions, to
 
 function EvidenceForm({ studio, skill, criterion, today, onDone }: { studio: Studio; skill: Skill; criterion: Criterion; today: string; onDone: () => void }) {
   const [id] = useState(newId);
+  // The studio and version the form was opened for: saving checks they are still current.
+  const [opened] = useState(() => ({ id: studio.id, defVersion: studio.defVersion }));
   const measure = criterion.measure ? studio.def.measures.find((m) => m.key === criterion.measure!.key) : undefined;
   const [date, setDate] = useState(today);
   const [note, setNote] = useState('');
@@ -303,7 +305,7 @@ function EvidenceForm({ studio, skill, criterion, today, onDone }: { studio: Stu
       if (measure && !/^\d+(\.\d+)?$/.test(value)) return setErr(`Enter the ${measure.name.toLowerCase()} in ${measure.unit}.`);
       if (date > today) return setErr('The date can’t be in the future.');
       try {
-        await addEvidence(id, studio, { skill: skill.key, criterion: criterion.key, observedOn: date, note, reference, selfAssessed: self, value: measure ? Number(value) : null, measureKey: measure?.key ?? null, qualityOk: criterion.quality ? quality : null });
+        await addEvidence(id, opened, { skill: skill.key, criterion: criterion.key, observedOn: date, note, reference, selfAssessed: self, value: measure ? Number(value) : null, measureKey: measure?.key ?? null, qualityOk: criterion.quality ? quality : null });
         onDone();
       } catch (x) { setErr(`Not saved: ${(x as Error).message}. Your entry is still here.`); }
     }}>

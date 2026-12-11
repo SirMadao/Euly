@@ -43,7 +43,7 @@ export type QuestFacts = {
   /** When each evidence record was recorded (not the observation date typed). */
   evidence: number[];
   /** Academy review events: the topic and the instant Euly saw the review (durable, never moved). */
-  reviews: Array<{ id: string; at: number }>;
+  reviews: Array<{ id: string; at: number; reviewedOn?: string }>;
   off: OffPeriod[];
   now: number;
 };
@@ -51,6 +51,19 @@ export type QuestFacts = {
 const isOff = (off: OffPeriod[], t: number) => off.some((p) => t >= p.from && (p.to === null || t < p.to));
 /** Whether gamification was off at any moment in [from, to). */
 export const offDuring = (off: OffPeriod[], from: number, to: number) => off.some((p) => p.from < to && (p.to === null || p.to > from));
+
+const civilDate = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(ms);
+/**
+ * A review event earns quest credit only when the review is known to have happened then
+ * (review of PRs 29-34): the Sheet date is the day Euly saw it (Mark reviewed writes today's
+ * date), and gamification was on from the start of that learning day until Euly saw it. A count
+ * corrected under an old date, or a review that may have happened while off, is coverage only.
+ */
+function reviewCounts(r: { at: number; reviewedOn?: string }, off: OffPeriod[]): boolean {
+  if (r.reviewedOn === undefined) return !isOff(off, r.at);
+  if (r.reviewedOn !== civilDate(r.at) && r.reviewedOn !== learningDayKey(r.at)) return false;
+  return !offDuring(off, Math.min(learningDayStart(Date.parse(`${r.reviewedOn}T12:00:00Z`)), r.at), r.at + 1);
+}
 
 /**
  * Progress of one quest in the cycle starting at `start`, counted up to `now`, and the instant it
@@ -91,7 +104,7 @@ export function questProgress(q: Quest, f: QuestFacts, start: number): { done: n
     case 'topics': {
       // Distinct topics with a review event in this week, each at its first event.
       const first = new Map<string, number>();
-      for (const r of f.reviews) if (r.at >= start && r.at < end && !isOff(f.off, r.at) && !(first.get(r.id)! <= r.at)) first.set(r.id, r.at);
+      for (const r of f.reviews) if (r.at >= start && r.at < end && reviewCounts(r, f.off) && !(first.get(r.id)! <= r.at)) first.set(r.id, r.at);
       return firstN([...first.values()]);
     }
   }

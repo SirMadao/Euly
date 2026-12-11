@@ -370,25 +370,72 @@ const EARLIER_TEMPLATE = new Set(['git', 'testing', 'ship', 'm:checks', 'posture
  * shows every change before anything is published.
  */
 export function applyRoadmap(def: StudioDef, roadmap: StudioDef, used: Set<string>): StudioDef {
+  return reviewRoadmap(def, roadmap, used).def;
+}
+
+/**
+ * The roadmap applied to a studio, and what Dan should know before publishing (review of PRs
+ * 29-34). His own content wins: a same-key skill keeps his criteria, prerequisites and name, and
+ * gains only what the roadmap adds; a same-key criterion that differs keeps his version and is
+ * listed. Unused earlier starter skills and measures are left out and listed. A skill a kept
+ * skill depends on is kept too, so no prerequisite is silently removed.
+ */
+export function reviewRoadmap(def: StudioDef, roadmap: StudioDef, used: Set<string>): { def: StudioDef; notes: string[] } {
   const next = structuredClone(roadmap);
+  const notes: string[] = [];
+  const mine = new Map(allSkills(def).map((k) => [k.key, k]));
+  // Same-key skills: Dan's version, plus anything new from the roadmap.
+  for (const st of next.stages) {
+    st.skills = st.skills.map((r) => {
+      const m = mine.get(r.key);
+      if (!m) return r;
+      const merged = structuredClone(m);
+      for (const c of r.criteria) {
+        const have = merged.criteria.find((x) => x.key === c.key);
+        if (!have) merged.criteria.push(structuredClone(c));
+        else if (JSON.stringify(have) !== JSON.stringify(c)) notes.push(`Kept your version of “${m.name}: ${have.text}” (the roadmap words it differently).`);
+      }
+      merged.requires = [...new Set([...m.requires, ...r.requires])];
+      return merged;
+    });
+  }
   const keys = new Set(allSkills(next).map((k) => k.key));
   const stageKeys = new Set(next.stages.map((s) => s.key));
-  const keep = (key: string) => !keys.has(key) && (!EARLIER_TEMPLATE.has(key) || used.has(key));
+  // Keep Dan's own skills, used earlier starter skills, and anything a kept skill requires.
+  const keepSet = new Set(allSkills(def).filter((k) => !keys.has(k.key) && (!EARLIER_TEMPLATE.has(k.key) || used.has(k.key))).map((k) => k.key));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const k of [...allSkills(next), ...allSkills(def).filter((x) => keepSet.has(x.key))]) for (const r of k.requires) {
+      if (!keys.has(r) && !keepSet.has(r) && mine.has(r)) { keepSet.add(r); grew = true; }
+    }
+  }
   for (const st of def.stages) {
-    const extra = st.skills.filter((k) => keep(k.key));
+    const extra = st.skills.filter((k) => keepSet.has(k.key));
     if (!extra.length) continue;
     extra.forEach((k) => keys.add(k.key));
     const same = next.stages.find((s) => s.key === st.key);
     if (same) same.skills.push(...structuredClone(extra));
     else next.stages.push({ key: stageKeys.has(st.key) ? `${st.key}-earlier` : st.key, name: st.name, skills: structuredClone(extra) });
   }
-  // A kept skill may require one that was dropped: drop that requirement rather than block the skill.
+  for (const k of allSkills(def)) if (!keys.has(k.key)) notes.push(`Leaves out “${k.name}”, an unused skill from the earlier starter list.`);
   const all = new Set(allSkills(next).map((k) => k.key));
-  for (const k of allSkills(next)) k.requires = k.requires.filter((r) => all.has(r));
+  for (const k of allSkills(next)) {
+    const gone = k.requires.filter((r) => !all.has(r));
+    if (gone.length) notes.push(`“${k.name}” no longer requires ${gone.join(', ')}, which is not in the studio.`);
+    k.requires = k.requires.filter((r) => all.has(r));
+  }
   const mKeys = new Set(next.measures.map((m) => m.key));
   const neededM = new Set(allSkills(next).flatMap((k) => k.criteria.flatMap((c) => (c.measure ? [c.measure.key] : []))));
-  next.measures.push(...structuredClone(def.measures.filter((m) => !mKeys.has(m.key) && (!EARLIER_TEMPLATE.has(`m:${m.key}`) || used.has(`m:${m.key}`) || neededM.has(m.key)))));
-  return next;
+  for (const m of def.measures) {
+    if (mKeys.has(m.key)) {
+      const r = next.measures.find((x) => x.key === m.key)!;
+      if (r.unit !== m.unit) { Object.assign(r, structuredClone(m)); notes.push(`Kept your measurement “${m.name}” in ${m.unit} (units are fixed once recorded).`); }
+      continue;
+    }
+    if (!EARLIER_TEMPLATE.has(`m:${m.key}`) || used.has(`m:${m.key}`) || neededM.has(m.key)) next.measures.push(structuredClone(m));
+    else notes.push(`Leaves out the measurement “${m.name}”, unused from the earlier starter list.`);
+  }
+  return { def: next, notes };
 }
 
 // ---------- definition versions ----------
