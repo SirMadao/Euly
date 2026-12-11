@@ -59,7 +59,7 @@ export function Cockpit() {
             </>
           )}
         </Panel>
-        <Panel title="Today's totals" actions={<a href="#/observatory" className="text-accent">View Observatory</a>}>
+        <Panel title="Today's totals" actions={<span className="flex flex-wrap gap-[var(--space-md)]"><a href="#/rhythm" className="text-accent">Open Rhythm</a><a href="#/observatory" className="text-accent">View Observatory</a></span>}>
           <div className="flex gap-[var(--space-xl)]">
             <div><p className="m-0 text-text-muted">Study</p><p className="m-0 clock text-[length:var(--size-page)]">{totals ? duration(totals.study) : '…'}</p></div>
             <div><p className="m-0 text-text-muted">Practice</p><p className="m-0 clock text-[length:var(--size-page)]">{totals ? duration(totals.practice) : '…'}</p></div>

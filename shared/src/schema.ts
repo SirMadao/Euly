@@ -493,6 +493,48 @@ CREATE TABLE chronos_link (
 );
 CREATE INDEX chronos_link_block ON chronos_link (block_id);
 `
+  },
+  {
+    // Rhythm (design/screens/rhythm.md): routines saved as dated plans (an edit applies from its
+    // effective learning day forward), Dan's check-ins, sleep and wake entries, and rest days.
+    version: 15,
+    sql: `
+CREATE TABLE rhythm_plan (
+  id TEXT PRIMARY KEY,
+  routine_id TEXT NOT NULL,
+  effective_from TEXT NOT NULL,
+  name TEXT NOT NULL,
+  part TEXT NOT NULL,
+  weekdays TEXT NOT NULL,
+  steps TEXT NOT NULL,
+  retired INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX rhythm_plan_routine ON rhythm_plan (routine_id, effective_from);
+CREATE TABLE rhythm_check (
+  id TEXT PRIMARY KEY,
+  routine_id TEXT NOT NULL,
+  step_key TEXT NOT NULL,
+  day TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX rhythm_check_day ON rhythm_check (day);
+CREATE TABLE rhythm_sleep (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX rhythm_sleep_at ON rhythm_sleep (at);
+CREATE TABLE rhythm_rest (
+  day TEXT PRIMARY KEY,
+  rest INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+`
   }
 ];
 

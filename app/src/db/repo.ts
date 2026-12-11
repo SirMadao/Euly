@@ -1,7 +1,7 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  ROADMAPS, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
+  ROADMAPS, type RoutinePart, type RoutinePlan, type RoutineStep, type SleepEntry, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, demonstrationHistory, type Demonstration, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
@@ -1553,4 +1553,75 @@ export async function setPriorityStatus(p: Priority, status: PriorityStatus, def
 export async function removePriority(id: string): Promise<void> {
   const now = Date.now();
   await db.tx([{ sql: 'UPDATE mc_priority SET deleted = 1, updated_at = ? WHERE id = ?', bind: [now, id] }, outbox('mc_priority', id, { deleted: 1, updated_at: now }, true)]);
+}
+
+// ---------- Rhythm ----------
+
+type PlanRow = { routine_id: string; effective_from: string; name: string; part: RoutinePart; weekdays: string; steps: string; retired: number };
+export async function listPlans(): Promise<RoutinePlan[]> {
+  return (await db.select<PlanRow>('SELECT routine_id, effective_from, name, part, weekdays, steps, retired FROM rhythm_plan ORDER BY effective_from'))
+    .map((r) => ({ routineId: r.routine_id, effectiveFrom: r.effective_from, name: r.name, part: r.part, weekdays: JSON.parse(r.weekdays) as number[], steps: JSON.parse(r.steps) as RoutineStep[], retired: r.retired === 1 }));
+}
+/** Save a routine's plan from `effectiveFrom` forward; earlier days keep the plan they had. */
+export async function savePlan(p: RoutinePlan): Promise<void> {
+  const id = derivedId('rhythm-plan', p.routineId, p.effectiveFrom);
+  const f = { routine_id: p.routineId, effective_from: p.effectiveFrom, name: p.name.trim(), part: p.part, weekdays: JSON.stringify([...p.weekdays].sort()), steps: JSON.stringify(p.steps), retired: p.retired ? 1 : 0, created_at: Date.now() };
+  await db.tx([
+    { sql: `INSERT INTO rhythm_plan (id, ${Object.keys(f).join(', ')}) VALUES (?, ${Object.keys(f).map(() => '?').join(', ')}) ON CONFLICT (id) DO UPDATE SET name = excluded.name, part = excluded.part, weekdays = excluded.weekdays, steps = excluded.steps, retired = excluded.retired`, bind: [id, ...Object.values(f)] },
+    outbox('rhythm_plan', id, f)
+  ]);
+}
+/** Dan's check-ins on a day: one record per step and day, however often it is saved. */
+export async function rhythmChecks(day: string): Promise<Set<string>> {
+  return new Set((await db.select<{ routine_id: string; step_key: string }>('SELECT routine_id, step_key FROM rhythm_check WHERE day = ? AND deleted = 0', [day])).map((r) => `${r.routine_id}/${r.step_key}`));
+}
+export async function setCheck(routineId: string, stepKey: string, day: string, done: boolean): Promise<void> {
+  const id = derivedId('rhythm-check', routineId, stepKey, day);
+  const now = Date.now();
+  const f = { routine_id: routineId, step_key: stepKey, day, created_at: now, deleted: done ? 0 : 1 };
+  await db.tx([
+    { sql: 'INSERT INTO rhythm_check (id, routine_id, step_key, day, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET deleted = excluded.deleted', bind: [id, ...Object.values(f)] },
+    outbox('rhythm_check', id, f, !done)
+  ]);
+}
+export async function listSleep(): Promise<SleepEntry[]> {
+  return db.select<SleepEntry>('SELECT id, kind, at FROM rhythm_sleep WHERE deleted = 0 ORDER BY at');
+}
+export async function saveSleep(e: SleepEntry): Promise<void> {
+  const now = Date.now();
+  const f = { kind: e.kind, at: e.at, created_at: now, updated_at: now, deleted: 0 };
+  await db.tx([
+    { sql: 'INSERT INTO rhythm_sleep (id, kind, at, created_at, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, at = excluded.at, updated_at = excluded.updated_at, deleted = 0', bind: [e.id, ...Object.values(f)] },
+    outbox('rhythm_sleep', e.id, f)
+  ]);
+}
+export async function deleteSleep(id: string): Promise<void> {
+  const now = Date.now();
+  await db.tx([{ sql: 'UPDATE rhythm_sleep SET deleted = 1, updated_at = ? WHERE id = ?', bind: [now, id] }, outbox('rhythm_sleep', id, { deleted: 1, updated_at: now }, true)]);
+}
+export async function restDays(): Promise<Set<string>> {
+  return new Set((await db.select<{ day: string }>('SELECT day FROM rhythm_rest WHERE rest = 1')).map((r) => r.day));
+}
+export async function setRest(day: string, rest: boolean): Promise<void> {
+  const now = Date.now();
+  await db.tx([
+    { sql: 'INSERT INTO rhythm_rest (day, rest, updated_at) VALUES (?, ?, ?) ON CONFLICT (day) DO UPDATE SET rest = excluded.rest, updated_at = excluded.updated_at', bind: [day, rest ? 1 : 0, now] },
+    outbox('rhythm_rest', day, { rest: rest ? 1 : 0, updated_at: now })
+  ]);
+}
+/** Settled, allocated credited focus spans (as Sanctuary credits them) and the running timer's activity. */
+export async function rhythmFacts(now: number): Promise<{ spans: FocusSpan[]; running: string | null }> {
+  const st = await settledState(now);
+  const spans = allocate(focusSpans(st.baseline.filter((i) => i.phase === 'focus'), 0, now + 1, now));
+  const open = await openSession();
+  const cur = open.intervals.filter((i) => i.endAt === null).pop();
+  return { spans, running: open.session ? (cur?.activityId ?? null) : null };
+}
+/** Every check-in day, for Recent days. */
+export async function checkDays(from: string): Promise<Map<string, Set<string>>> {
+  const out = new Map<string, Set<string>>();
+  for (const r of await db.select<{ day: string; routine_id: string; step_key: string }>('SELECT day, routine_id, step_key FROM rhythm_check WHERE day >= ? AND deleted = 0', [from])) {
+    out.set(r.day, (out.get(r.day) ?? new Set()).add(`${r.routine_id}/${r.step_key}`));
+  }
+  return out;
 }
