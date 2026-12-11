@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ROADMAPS, SKILL_LABEL, TEMPLATES, allSkills, applyRoadmap, roadmapMissing, type Template, criterionMet, criterionProgress, loopedSkills, takeQualifies, threshold, focusSpans, focusTotals, learningDayStart, londonDate, newId,
+  ROADMAPS, SKILL_LABEL, TEMPLATES, allSkills, reviewRoadmap, roadmapMissing, type Template, criterionMet, criterionProgress, loopedSkills, takeQualifies, threshold, focusSpans, focusTotals, learningDayStart, londonDate, newId,
   nextLearningDayStart, skillStatuses, validateDef, type Criterion, type Skill, type StudioDef
 } from '@euly/shared';
 import { Play } from 'lucide-react';
@@ -60,15 +60,15 @@ function StudioHome({ studio }: { studio: Studio }) {
   const used = useLive(() => usedInStudio(studio.id), [studio.id, studio.defVersion]);
   // The roadmap draft is made once, when Dan opens it: a version published elsewhere meanwhile must
   // not silently replace the draft he is reviewing (the editor reports the conflict instead).
-  const [roadmapDraft, setRoadmapDraft] = useState<{ def: StudioDef; name: string } | null>(null);
+  const [roadmapDraft, setRoadmapDraft] = useState<{ def: StudioDef; name: string; notes: string[] } | null>(null);
   useEffect(() => {
     if (mode !== 'roadmap') setRoadmapDraft(null);
-    else if (!roadmapDraft && roadmap && used.data) setRoadmapDraft({ def: applyRoadmap(studio.def, roadmap.def, used.data), name: roadmap.name });
+    else if (!roadmapDraft && roadmap && used.data) setRoadmapDraft({ ...reviewRoadmap(studio.def, roadmap.def, used.data), name: roadmap.name });
   }, [mode, roadmapDraft, roadmap, used.data, studio.def]);
   if (mode === 'edit') return <DefinitionEditor studio={studio} onDone={(m) => { setMode('home'); setNotice(m); }} />;
   if (mode === 'roadmap' && roadmapDraft) {
-    return <DefinitionEditor studio={studio} initial={roadmapDraft.def} onDone={(m) => { setMode('home'); setNotice(m); }}
-      intro={`This draft brings in the full ${roadmapDraft.name} roadmap. Your pages, notes, sessions and evidence are not touched. Skills and measurements you have recorded anything against are kept; unused ones from the earlier starter list are left out. Check the changes, then publish.`} />;
+    return <DefinitionEditor studio={studio} initial={roadmapDraft.def} notes={roadmapDraft.notes} onDone={(m) => { setMode('home'); setNotice(m); }}
+      intro={`This draft brings in the full ${roadmapDraft.name} roadmap. Your pages, notes, sessions and evidence are not touched. Your own skills and wording are kept, and so are skills and measurements you have recorded anything against. Check the changes, then publish.`} />;
   }
   if (mode === 'duplicate') return <DuplicateStudio studio={studio} onDone={() => setMode('home')} />;
   if (typeof mode === 'object') return <PreviousVersion studio={studio} version={mode.version} onBack={() => setMode('home')} />;
@@ -81,12 +81,20 @@ function roadmapFor(s: Studio): Template | null {
   return [...ROADMAPS, ...TEMPLATES.filter((t) => t.id === 'software')].find((r) => r.id === s.template) ?? ROADMAPS.find((r) => r.name.toLowerCase() === s.name.trim().toLowerCase() && !TEMPLATES.some((t) => t.id === s.template && t.id !== 'blank')) ?? null;
 }
 
+/** A short fingerprint of a roadmap's content (not just its counts). */
+function roadmapRevision(r: Template): string {
+  let h = 0;
+  for (const ch of JSON.stringify(r.def)) h = (Math.imul(h, 31) + ch.charCodeAt(0)) | 0;
+  return `${r.id}:${(h >>> 0).toString(36)}`;
+}
+
 /** Offers the studio's roadmap while parts of it are missing, until applied or dismissed. */
 function RoadmapOffer({ studio, roadmap, onReview }: { studio: Studio; roadmap: Template; onReview: () => void }) {
   const key = `forge.roadmap.dismissed.${studio.id}`;
   const missing = roadmapMissing(studio.def, roadmap.def);
   const dismissed = useLive(() => getMeta(key), [key]);
-  const stamp = String(allSkills(roadmap.def).length) + ':' + roadmap.def.stages.length;
+  // Dismissal holds for this revision of the roadmap only: any change to its content brings it back.
+  const stamp = roadmapRevision(roadmap);
   if (!missing || dismissed.data === undefined || dismissed.data === stamp) return null;
   return (
     <Alert tone="warning">
@@ -127,6 +135,7 @@ function StudioHeader({ studio, notice, onMode, roadmap }: { studio: Studio; not
         </div>
         <div className="flex flex-wrap gap-[var(--space-sm)]">
           <Button onClick={() => onMode('edit')}>Edit definition</Button>
+          {roadmap && roadmapMissing(studio.def, roadmap.def) > 0 && <Button onClick={() => onMode('roadmap')}>Review roadmap</Button>}
           <Button onClick={() => onMode('duplicate')}>Duplicate studio</Button>
           <Button disabled={here} title={here ? 'Finish the running session first' : undefined} onClick={() => setDeleting(true)}>Delete studio</Button>
           {(ev.data?.versions.length ?? 0) > 1 && (

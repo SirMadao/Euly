@@ -820,11 +820,17 @@ export function pluginBlock(lang: string, code: string): PluginBlock | null {
   const l = lang.trim();
   if (!PLUGIN_LANGS.has(l)) return null;
   if (l === 'dataview' || l === 'dv') {
-    const m = /^\s*(LIST|TABLE)\b([^\n]*?)\n?\s*FROM\s+"([^"]+)"/im.exec(code);
-    const extra = code.replace(/^\s*(LIST|TABLE)\b.*$/im, '').replace(/^\s*FROM\s+"[^"]+"\s*$/im, '').replace(/^\s*SORT\s+file\.(ctime|mtime|name)\s+(ASC|DESC)\s*$/im, '').trim();
-    // Only the folder and the order are translated; TABLE columns are named as not shown.
-    const columns = m?.[1] === 'TABLE' || /^\s*TABLE\b/im.test(code) ? (m?.[2] ?? '').replace(/^\s*WITHOUT\s+ID\b/i, '').trim() : '';
-    if (m && !extra) return { kind: 'pages', from: m[3]!.replace(/\/+$/, ''), newestFirst: /SORT\s+file\.[cm]time\s+DESC/i.test(code), partial: columns ? `its columns (${columns}) aren't shown` : null };
+    // The whole query must be this grammar (lines or one line, any spacing); any other clause
+    // (WHERE, GROUP BY, LIMIT, FLATTEN…) keeps it as written, never silently dropped (review of PRs 29-34).
+    const q = code.replace(/\s+/g, ' ').trim();
+    const m = /^(LIST|TABLE)(?: WITHOUT ID)?((?: (?!FROM\b)[^"]+?)?) FROM "([^"]+)"(?: SORT file\.(ctime|mtime|name)(?: (ASC|DESC))?)?$/i.exec(q);
+    if (m) {
+      const columns = m[1]!.toUpperCase() === 'TABLE' ? m[2]!.trim() : '';
+      if (m[1]!.toUpperCase() === 'LIST' && m[2]!.trim()) return { kind: 'other', plugin: l };
+      const by = m[4]?.toLowerCase(), desc = (m[5] ?? 'ASC').toUpperCase() === 'DESC';
+      const notes = [columns ? `its columns (${columns}) aren't shown` : null, by === 'mtime' ? 'it is ordered by when each page was added, not last modified' : null, by === 'name' ? 'it is ordered by when each page was added, not by name' : null].filter(Boolean);
+      return { kind: 'pages', from: m[3]!.replace(/\/+$/, ''), newestFirst: by !== 'name' && desc, partial: notes.length ? notes.join('; ') : null };
+    }
   }
   if (l === 'dataviewjs' && /file\.tasks/.test(code) && /completed/.test(code)) {
     // Filters other than "completed" (a tag, a section, a date) aren't applied: say so.

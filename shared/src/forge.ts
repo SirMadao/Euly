@@ -542,8 +542,10 @@ export type Demonstration = {
   /** The observation date of the latest take that completed it (as typed with the evidence). */
   observedOn: string;
   version: number;
-  /** True when a published definition (with Dan's carry decisions) completed it, not a new take. */
+  /** True when Dan's carry decision at a publication completed it. */
   viaCarry: boolean;
+  /** What completed it: a new take, a carry decision, or a definition change (e.g. a criterion removed). */
+  cause: 'evidence' | 'carry' | 'definition';
 };
 
 /**
@@ -564,14 +566,17 @@ export function demonstrationHistory<E extends Evidence & { createdAt: number }>
   const out: Demonstration[] = [];
   const seen = new Set<string>();
   for (const x of events) {
-    const known = ev.filter((e) => e.createdAt <= x.at);
+    // A publication sees only evidence recorded before it; a take in the same millisecond is its own, later event.
+    const known = ev.filter((e) => (x.kind === 'publish' ? e.createdAt < x.at : e.createdAt <= x.at));
     const counted = evidenceFor(vs, x.v.version, known, carries.filter((c) => c.version <= x.v.version));
     for (const s of allSkills(x.v.def)) {
       if (seen.has(s.key) || !s.criteria.length) continue;
       const met = s.criteria.map((c) => criterionMet(c, s.key, counted));
       if (met.some((m) => !m)) continue;
       seen.add(s.key);
-      out.push({ skill: s.key, name: s.name, at: x.at, observedOn: met.map((m) => m!.observedOn).sort().pop()!, version: x.v.version, viaCarry: x.kind === 'publish' });
+      const carried = x.kind === 'publish' && carries.some((c) => c.version === x.v.version && c.skill === s.key);
+      const cause = x.kind === 'evidence' ? 'evidence' : carried ? 'carry' : 'definition';
+      out.push({ skill: s.key, name: s.name, at: x.at, observedOn: met.map((m) => m!.observedOn).sort().pop()!, version: x.v.version, viaCarry: cause === 'carry', cause });
     }
   }
   return out;

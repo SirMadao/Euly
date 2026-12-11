@@ -1,7 +1,7 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
+  ROADMAPS, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, demonstrationHistory, type Demonstration, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
@@ -492,14 +492,21 @@ export async function createStudio(id: string, name: string, template: string, d
   } else activityId = activity.id;
   const sf = { name: name.trim(), template, activity_id: activityId, def_version: 1, created_at: now, updated_at: now, deleted: 0 };
   const df = { studio_id: id, version: 1, definition: JSON.stringify(def), created_at: now };
+  // Chess and piano are one studio each (Dan, 2026-12-11): checked inside the transaction, so two
+  // wizards open at once can't both create one (review of PRs 29-34).
+  const single = ROADMAPS.find((r) => r.id === template || r.name.toLowerCase() === name.trim().toLowerCase());
+  stmts.push({
+    sql: `INSERT INTO studio (id, name, template, activity_id, def_version, created_at, updated_at, deleted) SELECT ?, ?, ?, ?, ?, ?, ?, ?
+          WHERE NOT EXISTS (SELECT 1 FROM studio WHERE id = ?)${single ? ' AND NOT EXISTS (SELECT 1 FROM studio WHERE deleted = 0 AND (template = ? OR lower(trim(name)) = ?))' : ''}`,
+    bind: [id, ...Object.values(sf), id, ...(single ? [single.id, single.name.toLowerCase()] : [])], must: true
+  });
   stmts.push(
-    { sql: 'INSERT OR IGNORE INTO studio (id, name, template, activity_id, def_version, created_at, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(sf)] },
     outbox('studio', id, sf),
     { sql: 'INSERT OR IGNORE INTO studio_def (studio_id, version, definition, created_at) VALUES (?, ?, ?, ?)', bind: Object.values(df) as Array<string | number> },
     outbox('studio_def', `${id}:1`, df),
     ...(seedPages ? starterStmts(id, template, []) : sectionStmts(id, spaceFor(template).sections))
   );
-  await db.tx(stmts);
+  if (!(await db.tx(stmts))) throw new Error(single ? `there is already a ${single.name} studio (perhaps created in another window). Open it and use Review and apply` : 'this studio already exists');
 }
 
 /**
@@ -844,10 +851,22 @@ export async function applyImport(studio: Studio, p: Prepared, newSections: Sect
   const changed = p.replace.filter((r) => { const b = base.get(r.id), c = current.find((x) => x.id === r.id); return !b || !c || c.updatedAt !== b.updatedAt; });
   if (changed.length) return { ok: false, changed: changed.map((r) => base.get(r.id)?.title ?? r.title) };
   const before = p.replace.map((r) => base.get(r.id)!);
+  const ids = p.create.map((c) => derivedId('forge-import', studio.id, c.path, c.hash));
+  const existing = new Map(ids.length ? (await db.select<{ id: string; retired: number }>(`SELECT id, retired FROM forge_page WHERE id IN (${ids.map(() => '?').join(', ')})`, ids)).map((r) => [r.id, r.retired]) : []);
   const [{ n }] = (await db.select<{ n: number }>('SELECT coalesce(max(position), 0) AS n FROM forge_section WHERE studio_id = ?', [studio.id])) as [{ n: number }];
   const stmts: Stmt[] = [
     ...sectionStmts(studio.id, newSections, n),
-    ...p.create.flatMap((c) => insertPage(derivedId('forge-import', studio.id, c.path, c.hash), pageFields(studio.id, { ...c, sourcePath: c.path, sourceHash: c.hash, importBatch: batch }, now), true)),
+    // The same note imported again after Undo has the same id as the retired page: bring that page
+    // back (guarded on it still being retired) rather than an insert that would be ignored. A page
+    // that is already live is left alone, with no outbox record (review of PRs 29-34).
+    ...p.create.flatMap((c) => {
+      const id = derivedId('forge-import', studio.id, c.path, c.hash);
+      const f = pageFields(studio.id, { ...c, sourcePath: c.path, sourceHash: c.hash, importBatch: batch }, now);
+      const was = existing.get(id);
+      if (was === undefined) return insertPage(id, f);
+      if (was === 0) return [];
+      return [{ sql: `UPDATE forge_page SET ${PAGE_COLS.map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND retired = 1`, bind: [...PAGE_COLS.map((k) => f[k]), id], must: true }, outbox('forge_page', id, f)];
+    }),
     ...p.replace.flatMap((r) => {
       const was = base.get(r.id)!;
       const f = { title: r.title, ...(r.section ? { section_key: r.section } : {}), ...(r.type ? { type: r.type } : {}), body: r.body, aliases: JSON.stringify(r.aliases), tags: JSON.stringify(r.tags), source_path: r.path, source_hash: r.hash, import_batch: batch, template: 0, updated_at: now };
@@ -1503,6 +1522,28 @@ export async function addPriority(id: string, day: string, title: string, origin
     outbox('mc_priority', id, f)
   );
   return db.tx(stmts);
+}
+/**
+ * Move an open priority to another day in one transaction (review of PRs 29-34): the copy on the
+ * target day and closing the original happen together or not at all. The copy's id is derived
+ * from the original and the day, so a retry or a second window can never add it twice, and the
+ * target day's limit of three still holds. Returns false when nothing changed.
+ */
+export async function transferPriority(p: Priority, to: string): Promise<boolean> {
+  const now = Date.now();
+  const id = derivedId('mc-transfer', p.id, to);
+  const f = { day: to, title: p.title, origin: JSON.stringify(p.origin), status: 'open', deferred_to: null, created_at: now, updated_at: now, deleted: 0 };
+  return db.tx([
+    { sql: "UPDATE mc_priority SET status = 'deferred', deferred_to = ?, updated_at = ? WHERE id = ? AND status = 'open' AND deleted = 0", bind: [to, now, p.id], must: true },
+    outbox('mc_priority', p.id, { status: 'deferred', deferred_to: to, updated_at: now }),
+    {
+      sql: `INSERT INTO mc_priority (id, day, position, title, origin, status, deferred_to, created_at, updated_at, deleted)
+            SELECT ?, ?, coalesce((SELECT max(position) FROM mc_priority WHERE day = ? AND deleted = 0 AND status <> 'deferred'), 0) + 1, ?, ?, 'open', NULL, ?, ?, 0
+            WHERE (SELECT count(*) FROM mc_priority WHERE day = ? AND deleted = 0 AND status <> 'deferred') < ${TOP} AND NOT EXISTS (SELECT 1 FROM mc_priority WHERE id = ?)`,
+      bind: [id, to, to, f.title, f.origin, now, now, to, id], must: true
+    },
+    outbox('mc_priority', id, f)
+  ]);
 }
 export async function setPriorityStatus(p: Priority, status: PriorityStatus, deferredTo: string | null = null): Promise<void> {
   const now = Date.now();
