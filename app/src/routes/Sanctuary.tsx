@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  allocate, finish, focusInBlock, focusSpans, focusTotals, learningDayStart, nextLearningDayStart, pause, reconcile, resume,
+  allocate, focusInBlock, focusSpans, focusTotals, learningDayStart, nextLearningDayStart, pause, reconcile, resume,
   sessionFocusMs, start, startNextBlock, stateOf, type Interval, type Mode, type Session
 } from '@euly/shared';
-import { addActivity, applySessionOps, listActivities, openSession, sessionsBetween, type Activity, type Kind } from '../db/repo';
+import { addActivity, applySessionOps, finishSession, listActivities, openSession, pendingReviews, sessionsBetween, type Activity, type Kind } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Pause, Play, Square } from 'lucide-react';
 import { Alert, Button, Field, Instrument, Panel, Swatch, activeCard, inputClass } from '../ui/kit';
@@ -116,6 +116,7 @@ export function Sanctuary() {
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
       {(error || actionError) && <Alert>{error ?? actionError}</Alert>}
+      <PendingReviews />
       {completed && (
         <Alert tone="success">
           {completed} <Button variant="link" onClick={clearCompleted}>Dismiss</Button>
@@ -180,7 +181,23 @@ export function Sanctuary() {
             {(state.kind === 'scheduledBreak' || state.kind === 'waiting') && (
               <Button variant="primary" onClick={() => act(() => startNextBlock(session!, intervals, Date.now()))}>Start next block</Button>
             )}
-            {running && <Button icon={<Square aria-hidden className="icon icon-sm" />} onClick={() => act(() => finish(session!, intervals, Date.now()))}>Finish</Button>}
+            {running && (
+              <Button
+                icon={<Square aria-hidden className="icon icon-sm" />}
+                onClick={async () => {
+                  setActionError(null);
+                  try {
+                    const id = session!.id;
+                    const { review } = await finishSession(session!, intervals, Date.now());
+                    if (review) location.hash = `#/review?session=${id}`;
+                  } catch (e) {
+                    setActionError((e as Error).message);
+                  }
+                }}
+              >
+                Finish
+              </Button>
+            )}
           </div>
         </Panel>
       </div>
@@ -216,6 +233,22 @@ export function Sanctuary() {
         )}
       </Panel>
     </div>
+  );
+}
+
+/** Sessions saved on Finish but awaiting a decision before their XP settles. Shown in Sanctuary and Cockpit. */
+export function PendingReviews() {
+  const pending = useLive(pendingReviews);
+  const acts = useLive(() => listActivities(true));
+  if (!pending.data?.length) return null;
+  return (
+    <Alert tone="warning">
+      {pending.data.map((p) => (
+        <span key={p.sessionId} className="block">
+          {acts.data?.find((a) => a.id === p.activityId)?.name ?? 'Session'} · Saved · awaiting review. <a href={`#/review?session=${p.sessionId}`}>Review session</a>
+        </span>
+      ))}
+    </Alert>
   );
 }
 

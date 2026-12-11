@@ -32,6 +32,8 @@ export type Topic = {
   progress: string;
   notes: string;
   problems: string[];
+  /** Set on a second copy of the same topic identity; it is not counted as a separate topic. */
+  duplicateOf: string | null;
 };
 
 export type ParsedTab = { topics: Topic[]; warnings: string[]; headerOk: boolean };
@@ -63,7 +65,7 @@ export function parseTab(subject: string, rows: string[][]): ParsedTab {
   const headerOk = HEADER.every((h, i) => (header[i] ?? '').trim() === h);
   if (!headerOk) return { topics: [], warnings: [`Row ${HEADER_ROW} headers changed: expected "${HEADER.join(', ')}".`], headerOk };
   const topics: Topic[] = [];
-  const seen = new Map<string, number>();
+  const seen = new Map<string, { topic: Topic; values: string }>();
   let section = '';
   for (let i = HEADER_ROW; i < rows.length; i++) {
     const r = rows[i] ?? [];
@@ -86,18 +88,29 @@ export function parseTab(subject: string, rows: string[][]): ParsedTab {
     const reviews = int(cell(5));
     if (cell(5) && reviews === null) problems.push(`Review count "${cell(5)}" is not a whole number.`);
     if (reviews === 0 && lastReviewed) problems.push('Has a review date but 0 reviews.');
-    // Spec refs are not unique, so identity = subject + ref + topic name (+ occurrence for exact duplicates).
+    // Spec refs are not unique, so identity = subject + ref + topic name. A second row with the
+    // same identity is never counted as another topic: identical copies are ignored, and
+    // conflicting copies are both flagged rather than picking the last one as the winner.
     const base = `${subject}|${cell(0)}|${cell(1).toLowerCase()}`;
-    const n = (seen.get(base) ?? 0) + 1;
-    seen.set(base, n);
-    if (n > 1) warnings.push(`Row ${i + 1}: duplicate topic "${cell(1)}"; told apart by position only.`);
-    topics.push({
-      id: derivedId('topic', subject, cell(0), cell(1).toLowerCase(), n),
+    const values = [cell(2), cell(4), cell(5)].join('|');
+    const first = seen.get(base);
+    const topic: Topic = {
+      id: derivedId('topic', subject, cell(0), cell(1).toLowerCase(), first ? `row${i + 1}` : 1),
       subject, section, strand: strandOf(subject, section), ref: cell(0), name: cell(1), row: i + 1,
       lastReviewed, sheetDaysSince: int(cell(3)),
       difficulty: difficulty !== null && difficulty >= 1 && difficulty <= 5 ? difficulty : null,
-      reviews, progress: cell(6), notes: r[7] ?? '', problems
-    });
+      reviews, progress: cell(6), notes: r[7] ?? '', problems, duplicateOf: null
+    };
+    if (first) {
+      if (first.values === values) {
+        warnings.push(`Row ${i + 1}: same topic as row ${first.topic.row}, ignored.`);
+        continue;
+      }
+      topic.duplicateOf = first.topic.id;
+      topic.problems.push(`Same topic as row ${first.topic.row} with different values.`);
+      first.topic.problems.push(`Same topic as row ${i + 1} with different values.`);
+    } else seen.set(base, { topic, values });
+    topics.push(topic);
   }
   return { topics, warnings, headerOk };
 }
@@ -125,6 +138,17 @@ export function statusOf(t: Topic, today: string, rules: Rules = DEFAULT_RULES):
   return 'check';
 }
 
+const shortDate = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/** Why a row needs checking, stating the conflicting values as received. */
+export function checkReasons(t: Topic, today: string): string[] {
+  const out = [...t.problems];
+  if (t.lastReviewed && daysBetween(t.lastReviewed, today) < 0) out.push(`Last reviewed ${shortDate(t.lastReviewed)}; today's date is ${shortDate(today)}.`);
+  if (!t.lastReviewed && t.reviews === 0 && t.sheetDaysSince !== null) out.push(`0 reviews, but Days Since shows ${t.sheetDaysSince}.`);
+  if (!t.lastReviewed && t.reviews === null && !t.problems.length) out.push('Review history missing: no date and no review count.');
+  return out;
+}
+
 export const STATUS_LABEL: Record<Status, string> = {
   never: 'Never reviewed', recent: 'Recent', stale: 'Stale', overdue: 'Overdue', 'date-unknown': 'Reviewed, date unknown', check: 'Check Sheet record'
 };
@@ -136,6 +160,25 @@ const SCORED: Status[] = ['recent', 'stale', 'overdue'];
 export function score(t: Topic, today: string, rules: Rules = DEFAULT_RULES): number | null {
   if (!SCORED.includes(statusOf(t, today, rules))) return null;
   return daysSince(t, today)! + rules.difficultyWeight * ((t.difficulty ?? 1) - 1);
+}
+
+/** Age wording for a dated review: "Stale", "Due for review · 28 days since review", "Overdue by 1 day · 29 days since review". */
+export function ageLine(t: Topic, today: string, rules: Rules = DEFAULT_RULES): string {
+  const st = statusOf(t, today, rules);
+  const d = daysSince(t, today);
+  if (d === null || !SCORED.includes(st)) return STATUS_LABEL[st];
+  if (st !== 'overdue') return `${STATUS_LABEL[st]} · ${d} day${d === 1 ? '' : 's'} since review`;
+  const over = d - rules.overdueDays;
+  return over === 0 ? `Due for review · ${d} days since review` : `Overdue by ${over} day${over === 1 ? '' : 's'} · ${d} days since review`;
+}
+
+/** "27 days since review + 3 × (difficulty 5 − 1) = 39", or "20 days + difficulty unrated (+0) = 20". */
+export function scoreSentence(t: Topic, today: string, rules: Rules = DEFAULT_RULES): string | null {
+  const sc = score(t, today, rules);
+  if (sc === null) return null;
+  const d = daysSince(t, today)!;
+  const days = `${d} day${d === 1 ? '' : 's'}`;
+  return t.difficulty === null ? `${days} + difficulty unrated (+0) = ${sc}` : `${days} since review + ${rules.difficultyWeight} × (difficulty ${t.difficulty} − 1) = ${sc}`;
 }
 
 function reasonFor(t: Topic, status: Status, today: string, rules: Rules): string {
@@ -163,23 +206,23 @@ export function rank(topics: Topic[], today: string, rules: Rules = DEFAULT_RULE
 const hash = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
 /**
- * "Revise next": up to n entries. One place is kept for a never-reviewed topic that Dan has
- * marked as taught; which one rotates by day but stays steady within the day.
+ * "Revise next": up to n entries. With at least one taught, never-reviewed topic, the last
+ * place is a reserved, unscored discovery slot. The candidate rotates in identity order by
+ * learning day (`rotationKey`), so it is steady across reloads and Sheet row moves.
  */
-export function reviseNext(topics: Topic[], today: string, n = 3, rules: Rules = DEFAULT_RULES, taught: ReadonlySet<string> = new Set()): Ranked[] {
+export function reviseNext(topics: Topic[], today: string, n = 3, rules: Rules = DEFAULT_RULES, taught: ReadonlySet<string> = new Set(), rotationKey: string = today): Ranked[] {
   if (n <= 0) return [];
-  const pool = topics
-    .filter((t) => taught.has(t.id) && statusOf(t, today, rules) === 'never')
-    .sort((a, b) => subjectOrder(a.subject) - subjectOrder(b.subject) || a.row - b.row || a.id.localeCompare(b.id));
-  const never = pool.length ? pool[hash(today) % pool.length]! : null;
+  const pool = topics.filter((t) => taught.has(t.id) && statusOf(t, today, rules) === 'never').sort((a, b) => a.id.localeCompare(b.id));
+  const never = pool.length ? pool[hash(rotationKey) % pool.length]! : null;
   const out = rank(topics, today, rules).slice(0, never ? n - 1 : n);
-  if (never) out.push({ topic: never, status: 'never', score: null, reason: 'Never reviewed · taught' });
+  if (never) out.push({ topic: never, status: 'never', score: null, reason: `Reserved slot · unscored · Days: no prior review · Difficulty: ${never.difficulty ?? 'unrated'}` });
   return out;
 }
 
 export type Coverage = { reviewed: number; total: number; unresolved: number; expected: number; provisional: boolean };
 export function coverage(topics: Topic[], expected: number, today: string): Coverage {
   let reviewed = 0, unresolved = 0;
+  topics = topics.filter((t) => !t.duplicateOf);
   for (const t of topics) {
     const st = statusOf(t, today);
     if (st === 'check') unresolved++;
@@ -204,6 +247,25 @@ export const EXAMS_2027: Exam[] = [
   { id: 'ma-p3', subject: 'maths', board: 'AQA', paper: 'Paper 3', code: '7357/3', date: '2027-06-16', session: 'PM', minutes: 120 },
   { id: 'fm-fm2', subject: 'further-maths', board: 'Edexcel', paper: 'Further Mechanics 2', code: '9FM0/4C', date: '2027-06-21', session: 'PM', minutes: 90 }
 ];
+
+/**
+ * Confirmed topic-to-paper mappings, by exam id. Edexcel Further Maths: Core Pure 1 and 2 both
+ * examine all Core Pure content; papers 3C and 4C are Further Mechanics 1 and 2. Other subjects
+ * have no confirmed mapping yet, so their papers show "Topic mapping unavailable".
+ * Never inferred from a topic name.
+ */
+export const PAPER_STRANDS: Record<string, string[]> = {
+  'fm-cp1': ['Core Pure'], 'fm-cp2': ['Core Pure'], 'fm-fm1': ['Further Mechanics 1'], 'fm-fm2': ['Further Mechanics 2']
+};
+export const hasMapping = (examId: string) => examId in PAPER_STRANDS;
+/** Topics mapped to a paper; unmapped topics are left out (and counted separately). */
+export function scopeToPaper(topics: Topic[], examId: string): { topics: Topic[]; unmapped: number } | null {
+  const strands = PAPER_STRANDS[examId];
+  if (!strands) return null;
+  return { topics: topics.filter((t) => t.strand !== null && strands.includes(t.strand)), unmapped: topics.filter((t) => t.strand === null).length };
+}
+/** Papers within the next `days` London calendar days (today included) get a "Focus on" shortcut. */
+export const FOCUS_WINDOW_DAYS = 28;
 
 export function countdown(examDate: string, today: string): string {
   const d = daysBetween(today, examDate);

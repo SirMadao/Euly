@@ -2,7 +2,8 @@
 // so sync can be added later without migrating data.
 import {
   focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
-  clipOff, settledIntervals, skillStatuses, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
+  clipOff, settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
+  type ReviewReason, type Observed, skillStatuses, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
@@ -124,13 +125,21 @@ export function recomputeXp(): Promise<void> {
   rebuild = rebuild.then(recomputeOnce, recomputeOnce);
   return rebuild;
 }
-async function recomputeOnce(): Promise<void> {
-  const now = Date.now();
+/** Settled focus time of every session except `exclude`, clipped for gamification off periods, read at one revision. */
+async function settledState(now: number, exclude: string | null = null) {
   const [{ rev, game }] = (await db.select<{ rev: number; game: string }>("SELECT (SELECT coalesce(max(rowid), 0) FROM outbox) AS rev, coalesce((SELECT value FROM meta WHERE key = 'game.off'), '') AS game")) as [{ rev: number; game: string }];
   const sessions = (await db.select<SessionRow>('SELECT * FROM session')).map(toSession);
+  const pending = new Set((await db.select<{ session_id: string }>('SELECT session_id FROM session_review WHERE decision IS NULL')).map((r) => r.session_id));
   const focus = (await db.select<IntervalRow>("SELECT * FROM interval WHERE phase = 'focus'")).map(toInterval);
-  const intervals = clipOff(settledIntervals(sessions, focus, now), game ? (JSON.parse(game) as OffPeriod[]) : [], now);
-  const ledger = focusLedger(intervals, now);
+  const off = game ? (JSON.parse(game) as OffPeriod[]) : [];
+  const settled = clipOff(settledIntervals(sessions, focus, now, pending), off, now);
+  return { rev, game, off, pending, sessions, focus, baseline: exclude ? settled.filter((i) => i.sessionId !== exclude) : settled };
+}
+
+async function recomputeOnce(): Promise<void> {
+  const now = Date.now();
+  const { rev, game, baseline } = await settledState(now);
+  const ledger = focusLedger(baseline, now);
   await db.tx([
     {
       sql: "INSERT INTO meta (key, value) SELECT 'xp.rev', ? WHERE (SELECT coalesce(max(rowid), 0) FROM outbox) = ? AND coalesce((SELECT value FROM meta WHERE key = 'game.off'), '') = ? ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -143,6 +152,115 @@ async function recomputeOnce(): Promise<void> {
     }))
   ], true);
 }
+
+// ---------- session review ----------
+
+export type Review = {
+  session: Session; intervals: Interval[]; reasons: ReviewReason[]; observed: Observed;
+  decision: 'kept' | 'trimmed' | 'corrected' | null; decidedAt: number | null;
+};
+type ReviewRow = { session_id: string; reasons: string; observed: string; decision: Review['decision']; decided_at: number | null };
+
+/**
+ * Finish a session. A stopwatch that ran over three hours or across 04:00, or any session
+ * whose finish is earlier than what it already recorded (the PC clock went back), is saved
+ * with its original observations and waits for review before it earns XP.
+ */
+export async function finishSession(session: Session, intervals: Interval[], now: number): Promise<{ review: boolean }> {
+  const last = lastObserved(session, intervals);
+  const clockBad = now < last;
+  const reasons: ReviewReason[] = clockBad ? ['clock'] : reviewReasons(session, now);
+  // With a contradictory clock the open interval is closed at its own start as a placeholder:
+  // the review shows "Duration unknown" and Keep stays disabled, so it never becomes credit.
+  const ops = finish(session, intervals, clockBad ? last : now);
+  const stmts = ops.flatMap(opStmts);
+  if (reasons.length) {
+    const observed: Observed = { finishAt: now, intervals, startedAt: session.startedAt, endedAt: null };
+    const f = { reasons: JSON.stringify(reasons), observed: JSON.stringify(observed), decision: null, decided_at: null, created_at: now };
+    stmts.push({ sql: 'INSERT OR IGNORE INTO session_review (session_id, reasons, observed, decision, decided_at, created_at) VALUES (?, ?, ?, ?, ?, ?)', bind: [session.id, ...Object.values(f)] }, outbox('session_review', session.id, f));
+  }
+  const applied = await db.tx(stmts, true);
+  if (applied) await recomputeXp();
+  return { review: applied && reasons.length > 0 };
+}
+
+export async function getReview(sessionId: string): Promise<Review | null> {
+  const r = (await db.select<ReviewRow>('SELECT * FROM session_review WHERE session_id = ?', [sessionId]))[0];
+  if (!r) return null;
+  const s = (await db.select<SessionRow>('SELECT * FROM session WHERE id = ?', [sessionId]))[0];
+  if (!s) return null;
+  const ivs = (await db.select<IntervalRow>('SELECT * FROM interval WHERE session_id = ? ORDER BY start_at', [sessionId])).map(toInterval);
+  return { session: toSession(s), intervals: ivs, reasons: JSON.parse(r.reasons) as ReviewReason[], observed: JSON.parse(r.observed) as Observed, decision: r.decision, decidedAt: r.decided_at };
+}
+
+export async function pendingReviews(): Promise<Array<{ sessionId: string; activityId: string; startedAt: number }>> {
+  return (await db.select<{ id: string; activity_id: string; started_at: number }>('SELECT s.id, s.activity_id, s.started_at FROM session_review r JOIN session s ON s.id = r.session_id WHERE r.decision IS NULL ORDER BY s.started_at')).map((r) => ({ sessionId: r.id, activityId: r.activity_id, startedAt: r.started_at }));
+}
+
+/** Day-by-day impact of a candidate version of one session, against the settled ledger at one revision. */
+export async function previewSession(sessionId: string, candidate: Interval[], from: number, to: number) {
+  const now = Date.now();
+  const st = await settledState(now, sessionId);
+  const mine = clipOff(candidate.filter((i) => i.phase === 'focus'), st.off, now);
+  return { rev: st.rev, game: !st.off.length || st.off[st.off.length - 1]!.to !== null, days: dayImpact(sessionId, st.baseline, mine, from, to, now) };
+}
+
+/** Provisional XP if the open session were finished now (Cockpit). Settled totals are unchanged. */
+export async function provisionalXp(session: Session, intervals: Interval[]): Promise<{ xp: number; capped: boolean } | null> {
+  const now = Date.now();
+  const st = await settledState(now, session.id);
+  if (st.off.length && st.off[st.off.length - 1]!.to === null) return null;
+  const mine = clipOff(intervals.filter((i) => i.phase === 'focus').map((i) => ({ ...i, endAt: i.endAt ?? (i.deadlineAt !== null ? Math.min(now, i.deadlineAt) : now) })), st.off, now);
+  const days = dayImpact(session.id, st.baseline, mine, session.startedAt, now, now);
+  const xp = addedXp(days);
+  return { xp, capped: xp === 0 && days.some((d) => d.sessionMs >= 60000) };
+}
+
+const decide = (sessionId: string, decision: NonNullable<Review['decision']>, rev: number): Stmt[] => {
+  const at = Date.now();
+  return [
+    { sql: 'UPDATE session_review SET decision = ?, decided_at = ? WHERE session_id = ? AND decision IS NULL AND (SELECT coalesce(max(rowid), 0) FROM outbox) = ?', bind: [decision, at, sessionId, rev] },
+    outbox('session_review', sessionId, { decision, decided_at: at })
+  ];
+};
+/** Outcome of a decision: 'changed' means facts moved since the preview; check it again. */
+export type DecideResult = 'saved' | 'changed' | 'already';
+async function publish(sessionId: string, stmts: Stmt[]): Promise<DecideResult> {
+  const ok = await db.tx(stmts, true);
+  if (ok) {
+    await recomputeXp();
+    return 'saved';
+  }
+  const r = await getReview(sessionId);
+  return r?.decision ? 'already' : 'changed';
+}
+
+export const keepSession = (sessionId: string, rev: number) => publish(sessionId, decide(sessionId, 'kept', rev));
+
+export async function trimSession(r: Review, from: number, to: number, rev: number): Promise<DecideResult> {
+  const err = trimError(r.session, from, to);
+  if (err) throw new Error(err);
+  const { kept, removed } = trimIntervals(r.intervals, from, to);
+  const stmts: Stmt[] = decide(r.session.id, 'trimmed', rev);
+  for (const i of kept) stmts.push({ sql: 'UPDATE interval SET start_at = ?, end_at = ?, deadline_at = ? WHERE id = ?', bind: [i.startAt, i.endAt, i.deadlineAt, i.id] }, outbox('interval', i.id, { start_at: i.startAt, end_at: i.endAt, deadline_at: i.deadlineAt }));
+  for (const id of removed) stmts.push({ sql: 'DELETE FROM interval WHERE id = ?', bind: [id] }, outbox('interval', id, {}, true));
+  stmts.push({ sql: 'UPDATE session SET started_at = ?, ended_at = ? WHERE id = ?', bind: [from, to, r.session.id] }, outbox('session', r.session.id, { started_at: from, ended_at: to }));
+  return publish(r.session.id, stmts);
+}
+
+export async function correctSession(r: Review, intervalId: string, start: number, end: number, rev: number): Promise<DecideResult> {
+  const err = correctionError(r.intervals, intervalId, start, end, Date.now());
+  if (err) throw new Error(err);
+  const ivs = r.intervals.map((i) => (i.id === intervalId ? { ...i, startAt: start, endAt: end } : i));
+  const from = Math.min(...ivs.map((i) => i.startAt)), to = Math.max(...ivs.map((i) => i.endAt ?? i.startAt));
+  const stmts: Stmt[] = decide(r.session.id, 'corrected', rev);
+  stmts.push(
+    { sql: 'UPDATE interval SET start_at = ?, end_at = ? WHERE id = ?', bind: [start, end, intervalId] }, outbox('interval', intervalId, { start_at: start, end_at: end }),
+    { sql: 'UPDATE session SET started_at = ?, ended_at = ? WHERE id = ?', bind: [from, to, r.session.id] }, outbox('session', r.session.id, { started_at: from, ended_at: to })
+  );
+  return publish(r.session.id, stmts);
+}
+
 export async function xpStatus(): Promise<{ xp: number; level: number; intoLevel: number; needed: number }> {
   const rows = await db.select<{ id: string; rule_id: string; rule_version: number; source_id: string; period: string; units: number }>('SELECT * FROM xp_ledger');
   const ledger: LedgerEntry[] = rows.map((r) => ({ id: r.id, ruleId: r.rule_id, ruleVersion: r.rule_version, sourceId: r.source_id, period: r.period, units: r.units }));
