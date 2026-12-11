@@ -422,6 +422,21 @@ CREATE TABLE mc_priority (
 );
 CREATE INDEX mc_priority_day ON mc_priority (day);
 `
+  },
+  {
+    // Academy review events (review 2026-12): a review Euly saw happen, at the instant it saw it.
+    // Durable: later edits to the Sheet's dates never remove or move one. Weekly topic quests count these.
+    version: 12,
+    sql: `
+CREATE TABLE academy_review (
+  id TEXT PRIMARY KEY,
+  topic_id TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  reviewed_on TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX academy_review_at ON academy_review (at);
+`
   }
 ];
 

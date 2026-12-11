@@ -2,14 +2,14 @@
 // behind each figure. Every chart has an equivalent table built from the same panel dataset.
 import { useMemo, useState, type ReactNode } from 'react';
 import {
-  SUBJECT_TABS, allSkills, coverage, coverageSeries, criterionMet, dateLabel, finishedIn, firstReviews, isCurrent, lastReviewedByDate,
+  SUBJECT_TABS, coverage, coverageSeries, dateLabel, finishedIn, firstReviews, isCurrent, lastReviewedByDate,
   londonDate, measureSeries, questXp, totalXp, parseTab, periodFor, progressText, rangeLabel, seriesChange, shiftPeriod, sumBuckets, termError, timeBuckets,
   unsettled, weekStart, type AcademyObservation, type Bucket, type ItemType, type MeasureObs, type Period, type PeriodKind, type ReadingObs,
-  type StudioDef, type Term, type Topic
+  type Term, type Topic
 } from '@euly/shared';
 import {
   academyHistory, focusFacts, gameOn, getMeta, ledger, listActivities, listExams, listItems, listMeasurements, listSnapshots, listStudios,
-  readingHistory, setMeta, studioEvidence, type Activity, type Item, type Studio
+  readingHistory, setMeta, studioDemonstrations, type Activity, type Item, type Studio
 } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Alert, Button, Field, Panel, Swatch, inputClass } from '../ui/kit';
@@ -330,7 +330,7 @@ function ForgePanel({ period, studios }: { period: Period; studios: Studio[] }) 
   const [table, setTable] = useState(false);
   const studio = studios.find((s) => s.id === studioId) ?? studios[0];
   const ms = useLive(() => (studio ? listMeasurements(studio.id) : Promise.resolve([])), [studio?.id]);
-  const ev = useLive(() => (studio ? studioEvidence(studio) : Promise.resolve(null)), [studio?.id]);
+  const ev = useLive(() => (studio ? studioDemonstrations(studio.id) : Promise.resolve([])), [studio?.id, studio?.defVersion]);
   if (!studio) {
     return (
       <Panel title="Forge · Measurements and skills" description="Forge studios">
@@ -348,7 +348,7 @@ function ForgePanel({ period, studios }: { period: Period; studios: Studio[] }) 
   const list = key ? series.get(key)!.filter((o) => o.observedOn >= period.first && o.observedOn <= period.last) : [];
   const m = key ? measureOf(key) : undefined;
   const change = key ? seriesChange(list, period.first, period.last) : null;
-  const demos = demonstratedOn(studio.def, ev.data?.current ?? []);
+  const demos = [...(ev.data ?? [])].sort((a, b) => a.observedOn.localeCompare(b.observedOn) || a.at - b.at);
   const vmax = Math.max(1, ...list.map((o) => o.value));
   return (
     <Panel title={`Forge · ${studio.name}`} description="Forge studio · observation dates as recorded">
@@ -388,22 +388,12 @@ function ForgePanel({ period, studios }: { period: Period; studios: Studio[] }) 
       {demos.length > 0 && (
         <>
           <h3 className="m-0">First demonstrations</h3>
-          <ul className="m-0 pl-[var(--space-lg)]">{demos.map((d) => <li key={d.skill}>{d.name} · {dateLabel(d.on)}</li>)}</ul>
+          <ul className="m-0 pl-[var(--space-lg)]">{demos.map((d) => <li key={d.skill}>{d.name} · {dateLabel(d.observedOn)}{d.viaCarry ? ` · counted from version ${d.version} by your carry decision on ${dateLabel(londonDate(d.at))}` : ''}</li>)}</ul>
         </>
       )}
       <a href={studioHref(studio.id)}>Open studio</a>
     </Panel>
   );
-}
-
-/** Each demonstrated skill, dated by the latest of the takes that met its criteria. */
-function demonstratedOn(def: StudioDef, evidence: Parameters<typeof criterionMet>[2]): Array<{ skill: string; name: string; on: string }> {
-  return allSkills(def).flatMap((s) => {
-    if (!s.criteria.length) return [];
-    const met = s.criteria.map((c) => criterionMet(c, s.key, evidence));
-    if (met.some((x) => !x)) return [];
-    return [{ skill: s.key, name: s.name, on: met.map((x) => x!.observedOn).sort().pop()! }];
-  }).sort((a, b) => a.on.localeCompare(b.on));
 }
 
 // ---------------- Athena ----------------

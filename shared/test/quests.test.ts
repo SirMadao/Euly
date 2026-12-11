@@ -33,8 +33,8 @@ describe('quests', () => {
     const f = base({ evidence: [T('2026-12-09T10:00:00')], off: [{ from: T('2026-12-09T09:00:00'), to: T('2026-12-09T11:00:00') }] });
     expect(questLedger(f, T('2026-12-09T05:00:00')).filter((e) => e.sourceId.startsWith('evidence'))).toEqual([]);
   });
-  it('two distinct topics reviewed this week, future dates ignored', () => {
-    const f = base({ reviews: [{ id: 't1', date: '2026-12-08' }, { id: 't2', date: '2026-12-12' }, { id: 't3', date: '2026-12-20' }] });
+  it('two distinct topics with review events this week; the same topic twice counts once', () => {
+    const f = base({ reviews: [{ id: 't1', at: T('2026-12-08T18:00:00') }, { id: 't1', at: T('2026-12-09T18:00:00') }, { id: 't2', at: T('2026-12-12T18:00:00') }] });
     const w = questLedger(f, T('2026-12-07T05:00:00')).filter((e) => e.sourceId.startsWith('topics'));
     expect(w).toEqual([expect.objectContaining({ period: '2026-12-12', units: 30 })]);
   });
@@ -47,12 +47,12 @@ describe('quests', () => {
 });
 
 describe('Academy topics while gamification was partly off (review through PR 28)', () => {
-  it('a review dated on a day that was off from 09:00 to 10:00 earns nothing', () => {
+  it('a review seen while gamification was off earns nothing; one seen after it was back on does', () => {
     const day = Date.parse('2026-12-09T04:00:00Z');
     const off = [{ from: Date.parse('2026-12-09T09:00:00Z'), to: Date.parse('2026-12-09T10:00:00Z') }];
-    const facts = { sessions: [], spans: [], evidence: [], reviews: [{ date: '2026-12-09' }, { date: '2026-12-09' }], off, now: Date.parse('2026-12-13T12:00:00Z') };
+    const facts = { sessions: [], spans: [], evidence: [], reviews: [{ id: 'a', at: Date.parse('2026-12-09T09:30:00Z') }, { id: 'b', at: Date.parse('2026-12-09T11:00:00Z') }], off, now: Date.parse('2026-12-13T12:00:00Z') };
     const topics = QUESTS.find((q) => q.key === 'topics')!;
-    expect(questProgress(topics, facts as never, weekStart(day)).done).toBe(0);
+    expect(questProgress(topics, facts as never, weekStart(day)).done).toBe(1);
     expect(questProgress(topics, { ...facts, off: [] } as never, weekStart(day)).done).toBe(2);
   });
 

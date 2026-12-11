@@ -34,8 +34,8 @@ export type QuestFacts = {
   spans: FocusSpan[];
   /** When each evidence record was recorded (not the observation date typed). */
   evidence: number[];
-  /** Distinct valid Academy topics and their last review date ('YYYY-MM-DD'). */
-  reviews: Array<{ id: string; date: string }>;
+  /** Academy review events: the topic and the instant Euly saw the review (durable, never moved). */
+  reviews: Array<{ id: string; at: number }>;
   off: OffPeriod[];
   now: number;
 };
@@ -78,11 +78,10 @@ export function questProgress(q: Quest, f: QuestFacts, start: number): { done: n
       return firstN([...reached.values()]);
     }
     case 'topics': {
-      const from = learningDayKey(start), to = learningDayKey(Math.min(end, f.now + 1) - 1);
-      // Review dates are calendar dates with no time: counted at the start of that learning day;
-      // future dates never count. A day when gamification was off for any part of it is
-      // ambiguous (the review may have happened while off), so its reviews earn nothing.
-      return firstN(f.reviews.filter((r) => r.date >= from && r.date <= to).map((r) => learningDayStart(Date.parse(`${r.date}T12:00:00Z`))).filter((t) => !offDuring(f.off, t, nextLearningDayStart(t))));
+      // Distinct topics with a review event in this week, each at its first event.
+      const first = new Map<string, number>();
+      for (const r of f.reviews) if (r.at >= start && r.at < end && !isOff(f.off, r.at) && !(first.get(r.id)! <= r.at)) first.set(r.id, r.at);
+      return firstN([...first.values()]);
     }
   }
 }
@@ -92,7 +91,7 @@ export function questLedger(f: QuestFacts, earliest: number): LedgerEntry[] {
   const out: LedgerEntry[] = [];
   const add = (q: Quest, start: number) => {
     const { completedAt } = questProgress(q, f, start);
-    if (completedAt === null || (q.key !== 'topics' && isOff(f.off, completedAt))) return;
+    if (completedAt === null || isOff(f.off, completedAt)) return;
     const cycle = learningDayKey(start);
     out.push({ id: derivedId(QUEST_RULE.id, QUEST_RULE.version, q.key, cycle), ruleId: QUEST_RULE.id, ruleVersion: QUEST_RULE.version, sourceId: `${q.key}:${cycle}`, period: learningDayKey(completedAt), units: QUEST_XP[q.cycle] });
   };

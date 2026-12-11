@@ -23,9 +23,9 @@ export function criterionSummary(c: Criterion, def: StudioDef): string {
 
 type Decision = { mode: 'new' | 'existing' | null; picked: string[] };
 
-export function DefinitionEditor({ studio, onDone }: { studio: Studio; onDone: (msg: string | null) => void }) {
+export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: Studio; onDone: (msg: string | null) => void; initial?: StudioDef; intro?: string }) {
   const data = useLive(() => studioEvidence(studio), [studio.id, studio.defVersion]);
-  const [draft, setDraft] = useState<StudioDef>(() => structuredClone(studio.def));
+  const [draft, setDraft] = useState<StudioDef>(() => structuredClone(initial ?? studio.def));
   const [step, setStep] = useState<'edit' | 'review'>('edit');
   // The evidence the impact review was shown with; publishing checks it has not changed since.
   const [seenRev, setSeenRev] = useState<string | null>(null);
@@ -100,6 +100,7 @@ export function DefinitionEditor({ studio, onDone }: { studio: Studio; onDone: (
       <div>
         <h2 ref={heading} tabIndex={-1}>{studio.name} / Edit definition</h2>
         <p className="m-0 text-text-muted">Editing version {studio.defVersion} · Draft for version {studio.defVersion + 1}</p>
+        {intro && <p className="m-0 mt-[var(--space-xs)] max-w-prose">{intro}</p>}
       </div>
       {confirmLeave ? (
         <div role="alertdialog" aria-label="Discard draft?" className="flex flex-wrap items-center gap-[var(--space-sm)]">

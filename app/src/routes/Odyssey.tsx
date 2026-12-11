@@ -3,7 +3,7 @@ import {
   SUBJECT_TABS, achievements, countdown, daysSince, explainSpans, focusSpans, focusTotals, learningDayKey, learningDayStart, levelFor,
   eligibleSpans, levelMilestones, londonDate, nextLearningDayStart, statusOf, totalXp, weekEnd, weekStart, QUESTS, QUEST_RULE, QUEST_XP, questName, questProgress, derivedId, type LedgerEntry, type QuestFacts, type SpanAward, type Interval, type OffPeriod, type Session
 } from '@euly/shared';
-import { allSessions, demonstrations, gameOn, rewardFacts, ledger, listActivities, listEvidence, listExams, listStudios, setGame, type Activity } from '../db/repo';
+import { allSessions, demonstrations, evidenceTimes, reviewFacts, gameOn, rewardFacts, ledger, listActivities, listExams, setGame, type Activity } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Button, LevelMeter, Panel, Swatch } from '../ui/kit';
 import { duration, time } from '../ui/format';
@@ -111,14 +111,14 @@ function Quests({ now, sessions, settled, off, ledger }: { now: number; sessions
   const wk = weekStart(now);
   const wkEnd = weekEnd(wk);
   const today = londonDate(now);
-  const evidence = useLive(async () => (await Promise.all((await listStudios()).map((s) => listEvidence(s.id)))).flat());
-  const { parsed } = useTracker();
+  const evidence = useLive(evidenceTimes);
+  const reviews = useLive(reviewFacts);
   // Progress uses the same settled, eligible facts as the XP rebuild (shared/quests.ts), so what
   // is shown here is exactly what earns the reward.
   const f: QuestFacts = {
     sessions, spans: eligibleSpans(settled, off, now), off, now,
-    evidence: (evidence.data ?? []).map((e) => e.createdAt),
-    reviews: [...new Map(parsed.flatMap((p) => p.topics).filter((t) => !t.duplicateOf && t.lastReviewed && statusOf(t, today) !== 'check').map((t) => [t.id, { id: t.id, date: t.lastReviewed! }])).values()]
+    evidence: evidence.data ?? [],
+    reviews: reviews.data ?? []
   };
   const earned = new Set(ledger.filter((e) => e.ruleId === QUEST_RULE.id).map((e) => e.id));
   const item = (key: (typeof QUESTS)[number]['key'], source: string) => {
@@ -146,7 +146,7 @@ function Quests({ now, sessions, settled, off, ledger }: { now: number; sessions
       <Panel title="Weekly quests" description={`Monday to Monday: ${range}`}>
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
           {item('focus-days', 'Sanctuary')}
-          {item('topics', parsed.length ? 'From your tracker as last synced' : 'Source unavailable: connect your tracker in Academy')}
+          {item('topics', 'Reviews Euly sees in your tracker this week (Mark reviewed, or a review count or date that goes up)')}
         </ul>
       </Panel>
       <p className="m-0 text-text-muted xl:col-span-2">Rest days cost no XP. There is no streak to maintain.</p>

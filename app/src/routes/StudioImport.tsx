@@ -3,7 +3,7 @@
 // section; nothing is written until the reviewed batch is applied in one transaction.
 import { useEffect, useMemo, useState } from 'react';
 import {
-  PAGE_TYPE_LABEL, PRACTICE_SECTION, TEMPLATES, backlinks, derivedId, lineDiff, planImport, prepareImport, spaceFor,
+  PAGE_TYPE_LABEL, PRACTICE_SECTION, STUDIO_KINDS, backlinks, derivedId, lineDiff, planImport, prepareImport, spaceFor,
   type ImportPlan, type LinkChoice, type NoteDecision, type PageType, type Prepared, type Section, type SourceFile, type Space
 } from '@euly/shared';
 import { applyImport, editedSinceImport, undoImport, type Page, type Studio, type StudioSection } from '../db/repo';
@@ -129,7 +129,7 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
         <Panel title="Choose a folder" description="Choose your Obsidian vault or one folder of it. Notes are read on this PC only; source files are never changed. Folders aren't kept: each note gets a section in this studio.">
           <Field label="Suggest sections using">
             <select className={inputClass} value={vocab} onChange={(e) => setVocab(e.target.value)}>
-              {TEMPLATES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              {STUDIO_KINDS.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </Field>
           <label className="btn-link self-start cursor-pointer">

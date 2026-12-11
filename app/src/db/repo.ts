@@ -1,9 +1,9 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  focusLedger, questLedger, eligibleSpans, parseTab, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
+  focusLedger, questLedger, eligibleSpans, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
-  type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
+  type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, demonstrationHistory, type Demonstration, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
   observeTopics, readingChanged, cleanQuoteText, type AcademyObservation, type TopicObs, type ReadingObs,
   type Interval, type LedgerEntry, type Op, type Session
@@ -170,23 +170,20 @@ async function settledState(now: number, exclude: string | null = null) {
 }
 
 /**
- * Quest rewards from the same eligible facts as focus XP. Academy reviews come from the tracker
- * snapshot, which only keeps each topic's latest review, so a weekly topics reward once earned is
- * kept on this device (meta 'quest.kept') rather than vanishing when a topic is reviewed again.
+ * Quest rewards from the same eligible facts as focus XP. Academy topic quests count review
+ * events (academy_review): reviews Euly saw happen, at the moment it saw them. Evidence in a
+ * deleted studio still counts: XP earned stays (Dan, 2026-12-11).
  */
 async function questAwards(now: number, settled: Interval[], off: OffPeriod[], sessions: Session[]): Promise<LedgerEntry[]> {
   const spans = eligibleSpans(settled, off, now);
-  const evidence = (await db.select<{ created_at: number }>('SELECT created_at FROM forge_evidence WHERE deleted = 0')).map((r) => r.created_at);
-  const today = londonDate(now);
-  const reviews = (await listSnapshots()).flatMap((sn) => parseTab(sn.subject, sn.rows).topics)
-    .filter((t) => !t.duplicateOf && t.lastReviewed && statusOf(t, today) !== 'check').map((t) => ({ id: t.id, date: t.lastReviewed! }));
-  const starts = [...spans.map((p) => p.start), ...evidence, ...reviews.map((r) => dayStartOf(Date.parse(`${r.date}T12:00:00Z`)))];
+  const evidence = await evidenceTimes();
+  const reviews = await reviewFacts();
+  const starts = [...spans.map((p) => p.start), ...evidence, ...reviews.map((r) => r.at)];
   const fresh = starts.length ? questLedger({ sessions, spans, evidence, reviews, off, now }, Math.min(...starts)) : [];
+  // Topic awards earned before review events existed (from Sheet dates) are kept as they were;
+  // nothing new is added to that list, because review events are durable now.
   const kept = JSON.parse((await getMeta('quest.kept')) ?? '[]') as LedgerEntry[];
-  const byId = new Map([...kept, ...fresh].map((e) => [e.id, e]));
-  const keep = [...byId.values()].filter((e) => e.ruleId === QUEST_RULE.id && e.sourceId.startsWith('topics:'));
-  if (keep.length !== kept.length) await setMeta('quest.kept', JSON.stringify(keep));
-  return [...byId.values()];
+  return [...new Map([...kept, ...fresh].map((e) => [e.id, e])).values()];
 }
 
 async function recomputeOnce(): Promise<void> {
@@ -383,11 +380,20 @@ export type Snapshot = { subject: string; fetchedAt: number; rows: string[][] };
 
 /** Cached copy of a tracker tab. Derived from the Sheet, so it is not synced. */
 export async function saveSnapshots(snaps: Snapshot[]): Promise<void> {
-  await db.tx(snaps.flatMap((s) => [
+  const before = new Map((await listSnapshots()).map((s) => [s.subject, s]));
+  const today = londonDate(Date.now());
+  const events = snaps.flatMap((s) => {
+    const prev = before.get(s.subject);
+    return reviewEvents(s.subject, prev && prev.fetchedAt < s.fetchedAt ? parseTab(prev.subject, prev.rows).topics : null, parseTab(s.subject, s.rows).topics, s.fetchedAt, today);
+  });
+  await db.tx([...events.flatMap((e) => {
+    const f = { topic_id: e.topicId, subject: e.subject, reviewed_on: e.reviewedOn, at: e.at };
+    return [{ sql: 'INSERT OR IGNORE INTO academy_review (id, topic_id, subject, reviewed_on, at) VALUES (?, ?, ?, ?, ?)', bind: [e.id, ...Object.values(f)] }, outbox('academy_review', e.id, f)];
+  }), ...snaps.flatMap((s) => [
     { sql: 'INSERT INTO academy_snapshot (subject, fetched_at, rows) VALUES (?, ?, ?) ON CONFLICT (subject) DO UPDATE SET fetched_at = excluded.fetched_at, rows = excluded.rows', bind: [s.subject, s.fetchedAt, JSON.stringify(s.rows)] },
     historyStmt(s)
-  ]));
-  await recomputeXp(); // the weekly Academy quest reads the tracker
+  ])]);
+  await recomputeXp(); // the weekly Academy quest reads the review events
 }
 
 /** The day's dated observation of a subject (the last sync of a calendar day wins). */
@@ -405,6 +411,16 @@ export async function academyHistory(): Promise<AcademyObservation[]> {
   if (missing.length) await db.tx(missing.map((r) => historyStmt({ subject: r.subject, fetchedAt: r.fetched_at, rows: JSON.parse(r.rows) })));
   return (await db.select<{ subject: string; observed_on: string; fetched_at: number; topics: string }>('SELECT * FROM academy_history ORDER BY observed_on'))
     .map((r) => ({ subject: r.subject, observedOn: r.observed_on, fetchedAt: r.fetched_at, topics: JSON.parse(r.topics) as TopicObs[] }));
+}
+
+/** When each live evidence record was recorded, in every studio including deleted ones. */
+export async function evidenceTimes(): Promise<number[]> {
+  return (await db.select<{ created_at: number }>('SELECT created_at FROM forge_evidence WHERE deleted = 0')).map((r) => r.created_at);
+}
+
+/** Academy reviews Euly saw happen (topic and instant), for quests. */
+export async function reviewFacts(): Promise<Array<{ id: string; at: number }>> {
+  return (await db.select<{ topic_id: string; at: number }>('SELECT topic_id, at FROM academy_review')).map((r) => ({ id: r.topic_id, at: r.at }));
 }
 
 export async function listSnapshots(): Promise<Snapshot[]> {
@@ -500,6 +516,13 @@ export async function listDefs(studioId: string): Promise<DefVersion[]> {
 export async function listCarries(studioId: string): Promise<Carry[]> {
   return (await db.select<{ version: number; skill_key: string; criterion_key: string; evidence_id: string }>('SELECT version, skill_key, criterion_key, evidence_id FROM forge_carry WHERE studio_id = ? AND deleted = 0', [studioId]))
     .map((r) => ({ version: r.version, skill: r.skill_key, criterion: r.criterion_key, evidenceId: r.evidence_id }));
+}
+
+/** Skill keys with any evidence and `m:<key>` for measures with any recording, in any version. */
+export async function usedInStudio(studioId: string): Promise<Set<string>> {
+  const rows = await db.select<{ k: string }>(
+    "SELECT skill_key AS k FROM forge_evidence WHERE studio_id = ? AND deleted = 0 UNION SELECT 'm:' || measure_key FROM forge_measurement WHERE studio_id = ? AND deleted = 0", [studioId, studioId]);
+  return new Set(rows.map((r) => r.k));
 }
 
 /** Evidence that counts for the studio's current version, plus the full history for reading. */
@@ -1195,27 +1218,19 @@ export async function allSessions(): Promise<{ sessions: Session[]; intervals: I
   return { sessions, intervals };
 }
 /**
- * When each Forge skill first became demonstrated, as the instant the evidence was recorded
- * (not the date Dan typed as observed), so a reward lands on the learning day it was earned and
- * evidence recorded while gamification was off can be excluded (module review H5).
+ * When each Forge skill was first demonstrated, in every studio including deleted ones (XP and
+ * achievements earned in a deleted studio stay: Dan, 2026-12-11). One shared history
+ * (demonstrationHistory) also feeds Observatory, so the dates always agree.
  */
 export async function demonstrations(): Promise<number[]> {
+  const ids = await db.select<{ id: string }>('SELECT id FROM studio');
   const out: number[] = [];
-  for (const st of await listStudios()) {
-    const [ev0, versions, carries] = await Promise.all([listEvidence(st.id), listDefs(st.id), listCarries(st.id)]);
-    const ev = ev0.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
-    const seen = new Set<string>();
-    // Each record is judged against the definition version in force when it was recorded, so a
-    // later threshold change never rewrites an earlier demonstration or its date.
-    for (let i = 0; i < ev.length; i++) {
-      const at = ev[i]!.createdAt;
-      const v = [...versions].reverse().find((x) => x.createdAt <= at) ?? versions[0];
-      if (!v) continue;
-      const counted = evidenceFor(versions, v.version, ev.slice(0, i + 1), carries.filter((c) => c.version <= v.version));
-      for (const [k, s] of skillStatuses(v.def, counted)) if (s === 'demonstrated' && !seen.has(`${k}`)) { seen.add(k); out.push(at); }
-    }
-  }
+  for (const { id } of ids) out.push(...(await studioDemonstrations(id)).map((d) => d.at));
   return out;
+}
+export async function studioDemonstrations(studioId: string): Promise<Demonstration[]> {
+  const [ev, versions, carries] = await Promise.all([listEvidence(studioId), listDefs(studioId), listCarries(studioId)]);
+  return demonstrationHistory(versions, ev, carries);
 }
 
 /**
