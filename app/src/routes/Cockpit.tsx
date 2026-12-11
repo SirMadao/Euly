@@ -37,7 +37,10 @@ export function Cockpit() {
 
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
-      <p className="m-0 text-text-muted">{dateLabel}</p>
+      <p className="m-0 text-text-muted">
+        {dateLabel}
+        {new Date(now).getHours() < 4 && <> · Learning day · resets at 04:00</>}
+      </p>
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <Panel title={running ? current?.name ?? 'Session' : 'No active session'} style={state.kind === 'focusing' && current ? activeCard(current.colour) : undefined} actions={<a href="#/sanctuary" className="text-accent">{running ? 'Open Sanctuary' : 'Choose an activity'}</a>}>
           {running && (
