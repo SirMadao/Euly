@@ -3,7 +3,7 @@ import { db } from '../db/client';
 import type { BackupSummary } from '../db/protocol';
 import { useLive } from '../ui/hooks';
 import { Alert, Button, Panel } from '../ui/kit';
-import { getMeta, setMeta } from '../db/repo';
+import { gameOn, getMeta, setGame, setMeta } from '../db/repo';
 import { signOut } from '../google/auth';
 import { applyTheme, getStyle, getTheme, type Style, type Theme } from '../ui/theme';
 
@@ -134,6 +134,7 @@ export function Settings() {
           <li>Build: {import.meta.env.VITE_BUILD ?? 'dev'}</li>
         </ul>
       </Panel>
+      <GamePanel />
       <GooglePanel />
     </div>
   );
@@ -149,6 +150,24 @@ function GooglePanel() {
         {sheet.data && <Button onClick={async () => { await setMeta('academy.sheet', ''); setMsg('Tracker unlinked. Your saved copy stays until you link a Sheet again.'); }}>Unlink tracker</Button>}
         <Button onClick={() => { signOut(); setMsg('Signed out of Google in Euly.'); }}>Sign out of Google</Button>
       </div>
+      {msg && <p role="status" className="m-0 text-text-muted">{msg}</p>}
+    </Panel>
+  );
+}
+
+function GamePanel() {
+  const on = useLive(gameOn);
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <Panel title="Gamification" description="Off hides game features across Euly and pauses new rewards. Your learning records and previously earned XP stay saved. Turning it back on doesn't award XP for the time it was off.">
+      <fieldset className="border-0 p-0 m-0 flex gap-[var(--space-lg)]">
+        <legend className="sr-only">Gamification</legend>
+        {[true, false].map((v) => (
+          <label key={String(v)} className="flex items-center gap-[var(--space-xs)] cursor-pointer">
+            <input type="radio" name="game" checked={on.data === v} onChange={async () => { await setGame(v); setMsg(v ? 'Gamification is on.' : 'Gamification is off. Game features are hidden.'); }} />{v ? 'On' : 'Off'}
+          </label>
+        ))}
+      </fieldset>
       {msg && <p role="status" className="m-0 text-text-muted">{msg}</p>}
     </Panel>
   );

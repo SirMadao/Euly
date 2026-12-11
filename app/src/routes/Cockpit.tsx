@@ -7,8 +7,8 @@ import { clock, duration } from '../ui/format';
 import { readout, useSession } from './Sanctuary';
 import { useTracker } from './Academy';
 import { SUBJECT_TABS, countdown, londonDate, reviseNext } from '@euly/shared';
-import { listEvidence, listExams, listStudios } from '../db/repo';
-import { practiceSuggestions, quoteOfDay } from '@euly/shared';
+import { gameOn, listEvidence, listExams, listStudios } from '../db/repo';
+import { londonParts, practiceSuggestions, quoteOfDay } from '@euly/shared';
 import { listQuotes } from './Athena';
 
 export function Cockpit() {
@@ -23,6 +23,7 @@ export function Cockpit() {
     void recomputeXp();
   }, [minute]);
   const xp = useLive(xpStatus);
+  const game = useLive(gameOn);
 
   const totals = useMemo(() => {
     if (!today.data) return null;
@@ -40,7 +41,7 @@ export function Cockpit() {
     <div className="flex flex-col gap-[var(--space-xl)]">
       <p className="m-0 text-text-muted">
         {dateLabel}
-        {new Date(now).getHours() < 4 && <> · Learning day · resets at 04:00</>}
+        {londonParts(now).h < 4 && <> · Learning day · resets at 04:00</>}
       </p>
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <Panel title={running ? current?.name ?? 'Session' : 'No active session'} style={state.kind === 'focusing' && current ? activeCard(current.colour) : undefined} actions={<a href="#/sanctuary" className="text-accent">{running ? 'Open Sanctuary' : 'Choose an activity'}</a>}>
@@ -57,8 +58,8 @@ export function Cockpit() {
             <div><p className="m-0 text-text-muted">Study</p><p className="m-0 clock text-[length:var(--size-page)]">{totals ? duration(totals.study) : '…'}</p></div>
             <div><p className="m-0 text-text-muted">Practice</p><p className="m-0 clock text-[length:var(--size-page)]">{totals ? duration(totals.practice) : '…'}</p></div>
           </div>
-          {xp.data ? (
-            <LevelMeter level={xp.data.level} into={xp.data.intoLevel} needed={xp.data.needed} />
+          {game.data === false ? null : xp.data ? (
+            <a href="#/odyssey" className="no-underline text-text" aria-label={`Open Odyssey. Level ${xp.data.level}, ${xp.data.intoLevel} of ${xp.data.needed} XP`}><LevelMeter level={xp.data.level} into={xp.data.intoLevel} needed={xp.data.needed} /></a>
           ) : (
             <p className="m-0 text-text-muted">Level unavailable</p>
           )}
@@ -118,10 +119,10 @@ function QuickCapture() {
 
 function AcademyPriorities({ now }: { now: number }) {
   const today = londonDate(now);
-  const { parsed, sheetId, loaded } = useTracker();
+  const { parsed, taught, sheetId, loaded } = useTracker();
   const exams = useLive(listExams);
   const topics = parsed.filter((p) => p.headerOk).flatMap((p) => p.topics);
-  const next = reviseNext(topics, today, 3);
+  const next = reviseNext(topics, today, 3, undefined, taught);
   const exam = exams.data?.find((e) => e.date >= today);
   const fetchedAt = Math.max(0, ...parsed.map((p) => p.fetchedAt));
   const title = (s: string) => SUBJECT_TABS.find((t) => t.key === s)?.title ?? s;

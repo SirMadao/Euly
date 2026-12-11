@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dailyFocusXp, derivedId, focusLedger, focusSpans, focusTotals, Hlc, learningDayStart, levelFor, nextLearningDayStart, totalXp, xpToAdvance, type Interval } from '../src';
 
 const MIN = 60000;
-const t0 = new Date(2026, 11, 10, 9, 0, 0).getTime();
+const t0 = Date.UTC(2026, 11, 10, 9, 0, 0);
 const focus = (id: string, sid: string, a: number, b: number, activityId = 'maths'): Interval => ({ id, sessionId: sid, activityId, kind: 'study', phase: 'focus', block: 1, scheduled: false, startAt: a, endAt: b, deadlineAt: null });
 
 describe('XP', () => {

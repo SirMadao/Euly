@@ -18,6 +18,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm --filter @euly/shared test
+      # Learning days are London-based; results must not depend on the PC's time zone.
+      - run: TZ=America/New_York pnpm --filter @euly/shared test
+      - run: TZ=Asia/Tokyo pnpm --filter @euly/shared test
       - run: pnpm build
   secrets:
     runs-on: ubuntu-latest

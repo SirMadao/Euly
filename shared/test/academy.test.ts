@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXAMS_2027, coverage, countdown, parseTab, parseUkDate, rank, reviseNext, statusOf } from '../src/academy';
+import { EXAMS_2027, coverage, countdown, parseTab, parseUkDate, rank, reviseNext, score, statusOf } from '../src/academy';
 
 // Synthetic rows shaped like the tracker (no real data).
 const rows = (body: string[][]) => [
@@ -56,20 +56,70 @@ describe('academy', () => {
 
   it('ranks by days + 3 x (difficulty - 1), with Dan\'s worked example', () => {
     expect(rank(tab.topics, TODAY).map((r) => [r.topic.name, r.score])).toEqual([['Gamma', 31], ['Beta', 22], ['Delta', 18], ['Epsilon', 13]]);
-    expect(rank(tab.topics, TODAY)[0]!.reason).toBe('Overdue by 0 days · difficulty 2/5');
+    expect(rank(tab.topics, TODAY)[0]!.reason).toBe('Due for review · 28 days since review · difficulty 2/5');
   });
 
-  it('reserves one revise-next slot for a never-reviewed topic', () => {
-    expect(reviseNext(tab.topics, TODAY).map((r) => r.topic.name)).toEqual(['Gamma', 'Beta', 'Alpha']);
+  it('reserves one revise-next slot for a never-reviewed topic marked taught', () => {
+    expect(reviseNext(tab.topics, TODAY).map((r) => r.topic.name)).toEqual(['Gamma', 'Beta', 'Delta']);
+    expect(reviseNext(tab.topics, TODAY, 3, undefined, new Set([tab.topics[0]!.id])).map((r) => r.topic.name)).toEqual(['Gamma', 'Beta', 'Alpha']);
   });
 
   it('counts coverage and marks it provisional when counts or records disagree', () => {
-    expect(coverage(tab.topics, 8)).toEqual({ reviewed: 5, total: 8, unresolved: 1, expected: 8, provisional: true });
+    expect(coverage(tab.topics, 8, TODAY)).toEqual({ reviewed: 5, total: 8, unresolved: 1, expected: 8, provisional: true });
   });
 
   it('counts down to exam dates', () => {
     expect(countdown('2027-05-12', '2027-05-12')).toBe('Today');
     expect(countdown('2027-05-12', '2027-05-13')).toBe('Finished');
     expect(countdown(EXAMS_2027[0]!.date, TODAY)).toBe('152 days');
+  });
+});
+
+// Regression cases A1-A5 from docs/reviews/2026-12-progression-review.md.
+const topic = (name: string, date: string, diff: string, count = '1', days = ''): string[] => ['X', name, date, days, diff, count, ''];
+const dmy = (iso: string) => { const [y, m, d] = iso.split('-'); return `${Number(d)}/${Number(m)}/${y!.slice(2)}`; };
+const ago = (n: number, from = '2026-12-11') => { const d = new Date(from + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return dmy(d.toISOString().slice(0, 10)); };
+
+describe('progression review: Academy', () => {
+  it('A1 cut-offs and scores at both difficulties', () => {
+    for (const [diff, scores] of [['1', [13, 14, 27, 28]], ['5', [25, 26, 39, 40]]] as const) {
+      const t = parseTab('maths', rows([13, 14, 27, 28].map((n) => topic(`T${n}`, ago(n), diff)))).topics;
+      expect(t.map((x) => statusOf(x, TODAY))).toEqual(['recent', 'stale', 'stale', 'overdue']);
+      expect(t.map((x) => score(x, TODAY))).toEqual(scores);
+    }
+  });
+
+  it('A2 equal scores go to the older review; overdue label does not promise first place', () => {
+    const t = parseTab('maths', rows([topic('A', ago(28), '1'), topic('B', ago(16), '5'), topic('C', ago(27), '5')])).topics;
+    const r = rank(t, TODAY);
+    expect(r.map((x) => [x.topic.name, x.score])).toEqual([['C', 39], ['A', 28], ['B', 28]]);
+    expect(r[1]!.status).toBe('overdue');
+  });
+
+  it('A3 future dates, contradictory rows, unknown dates and blank difficulty', () => {
+    const t = parseTab('maths', rows([topic('Future', '12/12/26', '2'), topic('Claims', '', '', '0', '9'), topic('NoDate', '', '', '2'), topic('Unrated', ago(20), '')])).topics;
+    expect(t.map((x) => statusOf(x, TODAY))).toEqual(['check', 'check', 'date-unknown', 'stale']);
+    expect(t.map((x) => score(x, TODAY))).toEqual([null, null, null, 20]);
+    expect(rank(t, TODAY)[0]!.reason).toBe('20 days since review · difficulty unrated');
+    expect(coverage(t, 4, TODAY)).toMatchObject({ reviewed: 2, unresolved: 2 });
+  });
+
+  it('A4 never slot needs a taught topic, holds steady and respects capacity', () => {
+    const t = parseTab('maths', rows([topic('U', '', '', '0'), topic('R30', ago(30), '1'), topic('R25', ago(25), '1'), topic('R20', ago(20), '1'), topic('N', '', '', '0')])).topics;
+    const N = new Set([t[4]!.id]);
+    expect(reviseNext(t, TODAY, 3, undefined, N).map((r) => r.topic.name)).toEqual(['R30', 'R25', 'N']);
+    expect(reviseNext(t, TODAY, 3).map((r) => r.topic.name)).toEqual(['R30', 'R25', 'R20']);
+    const onlyNever = [t[0]!, t[4]!];
+    expect(reviseNext(onlyNever, TODAY, 3, undefined, N).map((r) => r.topic.name)).toEqual(['N']);
+    expect(reviseNext(t, TODAY, 0, undefined, N)).toEqual([]);
+    const both = new Set([t[0]!.id, t[4]!.id]);
+    const pick = reviseNext(t, TODAY, 3, undefined, both).at(-1)!.topic.id;
+    expect(reviseNext([...t].reverse(), TODAY, 3, undefined, both).at(-1)!.topic.id).toBe(pick);
+  });
+
+  it('A5 review age changes at London midnight, not 04:00', () => {
+    const [t] = parseTab('maths', rows([topic('A', '27/3/27', '2')])).topics;
+    expect(score(t!, '2027-03-27')).toBe(3);
+    expect(score(t!, '2027-03-28')).toBe(4);
   });
 });
