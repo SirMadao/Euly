@@ -61,6 +61,21 @@ export function suggestTitle(text: string): string {
 
 // ---------- Obsidian import ----------
 
+const QUOTE_PAIRS: Array<[string, string]> = [['"', '"'], ['“', '”'], ['„', '“'], ['«', '»'], ['‘', '’']];
+/**
+ * The words of a quotation without Markdown quote markers (a nested "> " inside a callout) or
+ * one pair of quotation marks around the whole text, which cards and Cockpit add themselves.
+ * Marks inside the text are kept, and nothing is removed if the pair isn't clearly a wrapper.
+ */
+export function cleanQuoteText(s: string): string {
+  let t = s.split('\n').map((l) => l.replace(/^\s*(?:>\s?)+/, '')).join('\n').trim();
+  for (const [a, b] of QUOTE_PAIRS) {
+    const inner = t.slice(a.length, t.length - b.length);
+    if (t.length > a.length + b.length && t.startsWith(a) && t.endsWith(b) && !inner.includes(a) && !inner.includes(b)) { t = inner.trim(); break; }
+  }
+  return t;
+}
+
 export type ParsedQuote = { text: string; author: string; sourceTitle: string; url: string; locator: string; review: string | null; raw: string };
 
 const CALLOUT = /^\[!(\w+)\][-+]?\s*(.*)$/;
@@ -112,7 +127,7 @@ export function parseQuoteNote(md: string): ParsedQuote[] {
         if (!a) { a = who!; sourceTitle = src.join(', '); } else sourceTitle = rest;
       } else if (rest && !a) a = rest.replace(/,$/, '');
     }
-    const text = body.join('\n').trim();
+    const text = cleanQuoteText(body.join('\n'));
     if (!text) continue;
     if (!review && body.some((l) => /^(my (thoughts|note)|note:|comment:)/i.test(l.trim()))) review = 'Quote mixed with commentary: select the excerpt';
     out.push({ text, author: a, sourceTitle, url, locator, review, raw });
