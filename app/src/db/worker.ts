@@ -239,6 +239,8 @@ function decodeProblems(c: any): string | null {
     ["SELECT count(*) FROM studio_def WHERE NOT json_valid(definition) OR json_type(definition, '$.stages') IS NOT 'array' OR json_type(definition, '$.measures') IS NOT 'array'", 'a Forge studio definition'],
     ["SELECT count(*) FROM athena_item WHERE NOT json_valid(tags) OR json_type(tags) IS NOT 'array'", 'an Athena item'],
     ["SELECT count(*) FROM forge_page WHERE NOT json_valid(aliases) OR NOT json_valid(tags) OR json_type(aliases) IS NOT 'array' OR json_type(tags) IS NOT 'array'", 'a studio page'],
+    ["SELECT count(*) FROM mc_milestone WHERE NOT json_valid(source) OR json_type(source) IS NOT 'object'", 'Mission Control milestones'],
+    ["SELECT count(*) FROM mc_priority WHERE NOT json_valid(origin) OR json_type(origin) IS NOT 'object'", 'the daily top three'],
     ["SELECT count(*) FROM academy_snapshot WHERE NOT json_valid(rows) OR json_type(rows) IS NOT 'array'", 'the Academy tracker copy'],
     ["SELECT count(*) FROM academy_history WHERE NOT json_valid(topics) OR json_type(topics) IS NOT 'array'", 'Academy history'],
     ["SELECT count(*) FROM session_review WHERE NOT json_valid(reasons) OR NOT json_valid(observed)", 'a session review'],

@@ -10,6 +10,7 @@ import { Athena } from './routes/Athena';
 import { Odyssey, XpHistory } from './routes/Odyssey';
 import { ReviewSession } from './routes/Review';
 import { Observatory, WeeklyReview } from './routes/Observatory';
+import { MissionControl } from './routes/Mission';
 import { Gauge, GraduationCap, Telescope, Hammer, Inbox as InboxIcon, Library, Settings as SettingsIcon, Timer, type LucideIcon } from 'lucide-react';
 
 type Route = { id: string; title: string; heading: string; render: () => ReactNode; nav: boolean; icon: LucideIcon };
@@ -21,6 +22,7 @@ const ROUTES: Route[] = [
   { id: 'forge', title: 'Forge', heading: 'Forge', render: () => <Forge />, nav: true, icon: Hammer },
   { id: 'athena', title: 'Athena', heading: 'Library', render: () => <Athena />, nav: true, icon: Library },
   { id: 'observatory', title: 'Observatory', heading: 'Observatory', render: () => <Observatory />, nav: true, icon: Telescope },
+  { id: 'mission', title: 'Mission Control', heading: 'Mission Control', render: () => <MissionControl />, nav: false, icon: Gauge },
   { id: 'odyssey', title: 'Odyssey', heading: 'Odyssey', render: () => <Odyssey />, nav: false, icon: Gauge },
   { id: 'review', title: 'Review session', heading: 'Review session', render: () => <ReviewSession />, nav: false, icon: Timer },
   { id: 'weekly-review', title: 'Observatory', heading: 'Weekly review', render: () => <WeeklyReview />, nav: false, icon: Telescope },
