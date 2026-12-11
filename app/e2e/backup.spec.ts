@@ -3,14 +3,6 @@ import { FOLDER_STUB, backupFiles, errors } from './helpers';
 
 test.beforeEach(async ({ context }) => {
   await context.addInitScript(FOLDER_STUB);
-  // Diagnostics: show why a page goes away in CI.
-  context.on('page', (p) => {
-    p.on('crash', () => console.log('[page crashed]', p.url()));
-    p.on('console', (m) => console.log('[console]', m.type(), m.text()));
-    p.on('pageerror', (e) => console.log('[pageerror]', e.message));
-    p.on('close', () => console.log('[page closed]'));
-  });
-  context.on('close', () => console.log('[context closed]'));
 });
 
 test('Back up now asks for a folder, then writes a new dated file each time', async ({ page }) => {
@@ -60,8 +52,4 @@ test('if Edge needs permission again, a one-click notice saves the backup', asyn
   await due.click();
   await expect(page.getByText(/Weekly backup saved: euly-backup-/)).toBeVisible();
   expect(await backupFiles(page)).toHaveLength(1);
-});
-
-test.afterEach(async ({ page }, info) => {
-  if (info.status !== info.expectedStatus && !page.isClosed()) console.log('[page text]', (await page.locator('main').innerText().catch(() => '')).slice(0, 1500));
 });
