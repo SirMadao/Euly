@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 // The only code that touches the database file. Runs in the leader window's worker.
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
-import { MIGRATIONS, SCHEMA_VERSION, reviewReasons, type Interval, type Session } from '@euly/shared';
+import { MIGRATIONS, SCHEMA_VERSION, restoreClosure, type Interval, type Session } from '@euly/shared';
 import type { BackupSummary, DbRequest, DbResponse, Stmt } from './protocol';
 
 const DB = '/euly.db';
@@ -177,13 +177,12 @@ async function loadCandidate(bytes: Uint8Array): Promise<{ ok: true; summary: Ba
       if (problem) return { ok: false, reason: `${problem} Your current data was not changed.` };
       const n = (sql: string) => (c.selectValue(sql) as number | null) ?? 0;
       const exportedAt = (c.selectValue("SELECT value FROM meta WHERE key = 'backup.exported_at'") as string | undefined) ?? null;
-      const open = c.selectObject('SELECT id, mode, started_at FROM session WHERE ended_at IS NULL LIMIT 1') as { id: string; mode: string; started_at: number } | undefined;
+      const open = c.selectObject('SELECT id, mode, started_at FROM session WHERE ended_at IS NULL LIMIT 1') as { id: string; mode: Session['mode']; started_at: number } | undefined;
       let running: BackupSummary['running'] = null;
       if (open) {
-        const at = exportedAt ? Number(exportedAt) : null;
-        const close = at === null ? null : (c.selectValue('SELECT max(start_at, min(coalesce(deadline_at, ?), ?)) FROM interval WHERE session_id = ? AND end_at IS NULL', [at, at, open.id]) as number | null) ?? at;
-        const focus = close === null ? null : (n(`SELECT coalesce(sum(min(coalesce(end_at, ${close}), coalesce(deadline_at, ${close}), ${close}) - start_at), 0) FROM interval WHERE session_id = '${open.id.replace(/'/g, "''")}' AND phase = 'focus' AND start_at < ${close}`));
-        running = { mode: open.mode, startedAt: open.started_at, closeAt: close, focusMs: focus };
+        // The same plan closeRestoredSession saves, so the preview matches what is restored.
+        const plan = restoreClosure({ mode: open.mode, startedAt: open.started_at }, intervalsOf(c, open.id), exportedAt ? Number(exportedAt) : null);
+        running = { mode: open.mode, startedAt: open.started_at, closeAt: plan.known ? plan.sessionEnd : null, focusMs: plan.known ? plan.focusMs : null };
       }
       const migrated: Uint8Array = pool.exportFile(CANDIDATE);
       return {
@@ -296,21 +295,22 @@ async function importDb(bytes: Uint8Array): Promise<{ accepted: boolean; reason:
 function closeRestoredSession(exportedAt: number | null) {
   const s = db.selectObject('SELECT id, mode, started_at FROM session WHERE ended_at IS NULL LIMIT 1') as { id: string; mode: Session['mode']; started_at: number } | undefined;
   if (!s) return;
-  const ivs = (db.selectObjects('SELECT * FROM interval WHERE session_id = ? ORDER BY start_at', [s.id]) as any[]).map((r) => ({
-    id: r.id, sessionId: r.session_id, activityId: r.activity_id, kind: r.kind, phase: r.phase, block: r.block, scheduled: r.scheduled === 1, startAt: r.start_at, endAt: r.end_at, deadlineAt: r.deadline_at
-  })) as Interval[];
-  const last = Math.max(s.started_at, ...ivs.map((i) => Math.max(i.startAt, i.endAt ?? i.startAt)));
-  const at = exportedAt !== null && exportedAt >= last ? exportedAt : null;
-  const close = at ?? last;
-  const reasons: string[] = at === null ? ['restored'] : reviewReasons({ mode: s.mode, startedAt: s.started_at }, at);
+  const ivs = intervalsOf(db, s.id);
+  const plan = restoreClosure({ mode: s.mode, startedAt: s.started_at }, ivs, exportedAt);
   db.transaction(() => {
-    db.exec({ sql: 'UPDATE interval SET end_at = max(start_at, min(coalesce(deadline_at, ?), ?)) WHERE session_id = ? AND end_at IS NULL', bind: [close, close, s.id] });
-    db.exec({ sql: 'UPDATE session SET ended_at = max(started_at, ?) WHERE id = ?', bind: [close, s.id] });
-    if (reasons.length) {
-      const observed = { finishAt: at ?? last, intervals: ivs, startedAt: s.started_at, endedAt: null };
-      db.exec({ sql: 'INSERT OR IGNORE INTO session_review (session_id, reasons, observed, decision, decided_at, created_at) VALUES (?, ?, ?, NULL, NULL, ?)', bind: [s.id, JSON.stringify(reasons), JSON.stringify(observed), Date.now()] });
+    for (const [id, end] of plan.ends) db.exec({ sql: 'UPDATE interval SET end_at = ? WHERE id = ? AND end_at IS NULL', bind: [end, id] });
+    db.exec({ sql: 'UPDATE session SET ended_at = ? WHERE id = ?', bind: [plan.sessionEnd, s.id] });
+    if (plan.reasons.length) {
+      const observed = { finishAt: plan.finishAt, intervals: ivs, startedAt: s.started_at, endedAt: null };
+      db.exec({ sql: 'INSERT OR IGNORE INTO session_review (session_id, reasons, observed, decision, decided_at, created_at) VALUES (?, ?, ?, NULL, NULL, ?)', bind: [s.id, JSON.stringify(plan.reasons), JSON.stringify(observed), Date.now()] });
     }
   });
+}
+
+function intervalsOf(d: { selectObjects: (sql: string, bind?: unknown[]) => unknown[] }, sessionId: string): Interval[] {
+  return (d.selectObjects('SELECT * FROM interval WHERE session_id = ? ORDER BY start_at', [sessionId]) as any[]).map((r) => ({
+    id: r.id, sessionId: r.session_id, activityId: r.activity_id, kind: r.kind, phase: r.phase, block: r.block, scheduled: r.scheduled === 1, startAt: r.start_at, endAt: r.end_at, deadlineAt: r.deadline_at
+  }));
 }
 
 /** Export the live file, recording the instant so a session running now can be closed correctly on restore. */

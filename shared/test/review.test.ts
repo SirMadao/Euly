@@ -1,7 +1,7 @@
 // Session review design (design/screens/session-review.md) worked examples.
 import { describe, expect, it } from 'vitest';
 import {
-  addedXp, clockIssues, correctionError, dayImpact, reviewReasons, settledIntervals, trimError, trimIntervals, type Interval
+  addedXp, clockIssues, restoreClosure, correctionError, dayImpact, reviewReasons, settledIntervals, trimError, trimIntervals, type Interval
 } from '../src';
 
 const MIN = 60000;
@@ -112,5 +112,18 @@ describe('clock contradictions', () => {
     const ivs = [iv('a', 'S', t, t + 60 * MIN)];
     expect(settledIntervals(s, ivs, t + 90 * MIN, new Set(['S']))).toEqual([]);
     expect(settledIntervals(s, ivs, t + 90 * MIN)).toHaveLength(1);
+  });
+});
+
+describe('restoreClosure (review 2026-12)', () => {
+  const iv = (o: Partial<Interval>): Interval => ({ id: 'i', sessionId: 's', activityId: 'a', kind: 'study', phase: 'focus', block: 1, scheduled: true, startAt: 0, endAt: null, deadlineAt: null, ...o });
+  it('a timer due before the export ends at its deadline: preview, session and interval agree', () => {
+    const p = restoreClosure({ mode: 'timer', startedAt: 0 }, [iv({ id: 'a', deadlineAt: 2500 })], 5000);
+    expect(p).toMatchObject({ known: true, sessionEnd: 2500, focusMs: 2500, finishAt: 2500 });
+    expect(p.ends.get('a')).toBe(2500);
+  });
+  it('a stopwatch closes at the export instant; an older backup is unknown and goes to review', () => {
+    expect(restoreClosure({ mode: 'stopwatch', startedAt: 0 }, [iv({ id: 'a' })], 4000)).toMatchObject({ known: true, sessionEnd: 4000, focusMs: 4000 });
+    expect(restoreClosure({ mode: 'stopwatch', startedAt: 0 }, [iv({ id: 'a', startAt: 100 })], null)).toMatchObject({ known: false, reasons: ['restored'] });
   });
 });

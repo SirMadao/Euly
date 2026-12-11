@@ -55,4 +55,17 @@ describe('Academy topics while gamification was partly off (review through PR 28
     expect(questProgress(topics, facts as never, weekStart(day)).done).toBe(0);
     expect(questProgress(topics, { ...facts, off: [] } as never, weekStart(day)).done).toBe(2);
   });
+
+describe('quest minimum credited time (review 2026-12)', () => {
+  it('a one-millisecond session or day of focus completes nothing; ten minutes does', () => {
+    const tiny = (d: string) => span(`t${d}`, `2026-12-${d}T09:00:00`, `2026-12-${d}T09:00:00.001`);
+    const f = base({ sessions: ['07', '08', '09'].map((d) => ({ id: `t${d}`, endedAt: T(`2026-12-${d}T09:00:00.001`) })), spans: ['07', '08', '09'].map(tiny) });
+    expect(questProgress(q('session'), f, T('2026-12-07T04:00:00')).done).toBe(0);
+    expect(questProgress(q('focus-days'), f, T('2026-12-07T04:00:00')).done).toBe(0);
+    const g = base({ sessions: [{ id: 'a', endedAt: T('2026-12-07T09:10:00') }], spans: [span('a', '2026-12-07T09:00:00', '2026-12-07T09:04:00'), span('a', '2026-12-07T09:05:00', '2026-12-07T09:11:00')] });
+    expect(questProgress(q('session'), g, T('2026-12-07T04:00:00')).done).toBe(1);
+    // Ten minutes reached at 09:11 (4 + 6), not at the first span.
+    expect(questProgress(q('focus-days'), g, T('2026-12-07T04:00:00'))).toMatchObject({ done: 1 });
+  });
+});
 });

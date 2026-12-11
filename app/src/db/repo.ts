@@ -68,21 +68,23 @@ const toSession = (r: SessionRow): Session => ({ id: r.id, activityId: r.activit
 const toInterval = (r: IntervalRow): Interval => ({ id: r.id, sessionId: r.session_id, activityId: r.activity_id, kind: r.kind, phase: r.phase, block: r.block, scheduled: r.scheduled === 1, startAt: r.start_at, endAt: r.end_at, deadlineAt: r.deadline_at });
 
 /** What depends on an activity: recorded sessions (history and XP) and live studios. */
-export async function activityUse(id: string): Promise<{ sessions: number; studios: string[] }> {
+/** Everything that refers to an activity: its sessions, time moved to it inside other sessions, and studios (deleted ones too). */
+export async function activityUse(id: string): Promise<{ sessions: number; movedIntervals: number; studios: string[]; deletedStudios: number }> {
   const [n] = await db.select<{ n: number }>('SELECT count(*) AS n FROM session WHERE activity_id = ?', [id]);
-  const studios = (await db.select<{ name: string }>('SELECT name FROM studio WHERE activity_id = ? AND deleted = 0', [id])).map((r) => r.name);
-  return { sessions: n?.n ?? 0, studios };
+  const [m] = await db.select<{ n: number }>('SELECT count(*) AS n FROM interval i JOIN session s ON s.id = i.session_id WHERE i.activity_id = ? AND s.activity_id <> ?', [id, id]);
+  const rows = await db.select<{ name: string; deleted: number }>('SELECT name, deleted FROM studio WHERE activity_id = ?', [id]);
+  return { sessions: n?.n ?? 0, movedIntervals: m?.n ?? 0, studios: rows.filter((r) => !r.deleted).map((r) => r.name), deletedStudios: rows.filter((r) => r.deleted).length };
 }
 
 /**
- * Delete an activity that has never been used. The guard re-checks inside the transaction, so a
+ * Delete an activity that nothing refers to. The guard re-checks inside the transaction, so a
  * session started in another window meanwhile keeps the activity (returns false: archive instead).
  */
 export async function deleteActivity(id: string): Promise<boolean> {
   return db.tx([
     {
-      sql: 'DELETE FROM activity WHERE id = ? AND NOT EXISTS (SELECT 1 FROM session WHERE activity_id = ?) AND NOT EXISTS (SELECT 1 FROM studio WHERE activity_id = ? AND deleted = 0)',
-      bind: [id, id, id]
+      sql: 'DELETE FROM activity WHERE id = ? AND NOT EXISTS (SELECT 1 FROM session WHERE activity_id = ?) AND NOT EXISTS (SELECT 1 FROM interval WHERE activity_id = ?) AND NOT EXISTS (SELECT 1 FROM studio WHERE activity_id = ?)',
+      bind: [id, id, id, id]
     },
     outbox('activity', id, {}, true)
   ], true);
@@ -417,7 +419,8 @@ export async function setMeta(key: string, value: string): Promise<void> {
 // ---------- forge ----------
 
 export type Studio = { id: string; name: string; template: string; activityId: string | null; defVersion: number; def: StudioDef };
-export type Measurement = { id: string; measureKey: string; value: number; context: string; observedOn: string; createdAt: number };
+/** `unit` and `name` are as defined in the studio version the measurement was recorded under. */
+export type Measurement = { id: string; measureKey: string; value: number; context: string; observedOn: string; createdAt: number; defVersion?: number; unit?: string; name?: string };
 
 export async function listStudios(): Promise<Studio[]> {
   const rows = await db.select<{ id: string; name: string; template: string; activity_id: string | null; def_version: number; definition: string }>(
@@ -466,9 +469,13 @@ export async function deleteStudio(id: string): Promise<boolean> {
 }
 
 export async function listMeasurements(studioId: string): Promise<Measurement[]> {
-  return (await db.select<{ id: string; measure_key: string; value: number; context: string; observed_on: string; created_at: number }>(
-    'SELECT id, measure_key, value, context, observed_on, created_at FROM forge_measurement WHERE studio_id = ? AND deleted = 0 ORDER BY observed_on DESC, created_at DESC', [studioId]
-  )).map((r) => ({ id: r.id, measureKey: r.measure_key, value: r.value, context: r.context, observedOn: r.observed_on, createdAt: r.created_at }));
+  const defs = new Map((await db.select<{ version: number; definition: string }>('SELECT version, definition FROM studio_def WHERE studio_id = ?', [studioId])).map((d) => [d.version, JSON.parse(d.definition) as StudioDef]));
+  return (await db.select<{ id: string; measure_key: string; value: number; context: string; observed_on: string; created_at: number; def_version: number }>(
+    'SELECT id, measure_key, value, context, observed_on, created_at, def_version FROM forge_measurement WHERE studio_id = ? AND deleted = 0 ORDER BY observed_on DESC, created_at DESC', [studioId]
+  )).map((r) => {
+    const m = defs.get(r.def_version)?.measures.find((x) => x.key === r.measure_key);
+    return { id: r.id, measureKey: r.measure_key, value: r.value, context: r.context, observedOn: r.observed_on, createdAt: r.created_at, defVersion: r.def_version, unit: m?.unit, name: m?.name };
+  });
 }
 
 export async function addMeasurement(id: string, studio: Studio, m: { measureKey: string; value: number; context: string; observedOn: string }): Promise<void> {
@@ -494,9 +501,15 @@ export async function listCarries(studioId: string): Promise<Carry[]> {
 }
 
 /** Evidence that counts for the studio's current version, plus the full history for reading. */
-export async function studioEvidence(studio: Studio): Promise<{ all: EvidenceRow[]; current: EvidenceRow[]; versions: DefVersion[]; carries: Carry[] }> {
-  const [all, versions, carries] = await Promise.all([listEvidence(studio.id), listDefs(studio.id), listCarries(studio.id)]);
-  return { all, versions, carries, current: evidenceFor(versions, studio.defVersion, all, carries) as EvidenceRow[] };
+export async function studioEvidence(studio: Studio): Promise<{ all: EvidenceRow[]; current: EvidenceRow[]; versions: DefVersion[]; carries: Carry[]; rev: string }> {
+  const [all, versions, carries, rev] = await Promise.all([listEvidence(studio.id), listDefs(studio.id), listCarries(studio.id), evidenceRev(studio.id)]);
+  return { all, versions, carries, rev, current: evidenceFor(versions, studio.defVersion, all, carries) as EvidenceRow[] };
+}
+
+/** A fingerprint of a studio's evidence: changes when evidence is added, deleted or re-judged. */
+const EVIDENCE_REV_SQL = "(SELECT count(*) || ':' || coalesce(sum(deleted), 0) || ':' || coalesce(max(created_at), 0) || ':' || coalesce(sum(coalesce(quality_ok, 2)), 0) FROM forge_evidence WHERE studio_id = ?)";
+async function evidenceRev(studioId: string): Promise<string> {
+  return (await db.select<{ r: string }>(`SELECT ${EVIDENCE_REV_SQL} AS r`, [studioId]))[0]!.r;
 }
 
 export type PublishResult = { ok: true; version: number } | { ok: false; reason: string };
@@ -504,12 +517,13 @@ export type PublishResult = { ok: true; version: number } | { ok: false; reason:
  * Publish a new definition version with its explicit carry decisions, in one transaction.
  * Guarded on the base version: if another window published meanwhile, nothing is written.
  */
-export async function publishVersion(studio: Studio, base: number, def: StudioDef, carries: Array<Omit<Carry, 'version'>>): Promise<PublishResult> {
+export async function publishVersion(studio: Studio, base: number, def: StudioDef, carries: Array<Omit<Carry, 'version'>>, evidenceSeen: string): Promise<PublishResult> {
   const version = base + 1;
   const now = Date.now();
   const df = { studio_id: studio.id, version, definition: JSON.stringify(def), created_at: now };
   const stmts: Stmt[] = [
-    { sql: 'UPDATE studio SET def_version = ?, updated_at = ? WHERE id = ? AND def_version = ? AND deleted = 0', bind: [version, now, studio.id, base] },
+    // Also guarded on the evidence the impact review was built from (review 2026-12).
+    { sql: `UPDATE studio SET def_version = ?, updated_at = ? WHERE id = ? AND def_version = ? AND deleted = 0 AND ${EVIDENCE_REV_SQL} = ?`, bind: [version, now, studio.id, base, studio.id, evidenceSeen] },
     outbox('studio', studio.id, { def_version: version, updated_at: now }),
     { sql: 'INSERT INTO studio_def (studio_id, version, definition, created_at) VALUES (?, ?, ?, ?)', bind: Object.values(df) as Array<string | number> },
     outbox('studio_def', `${studio.id}:${version}`, df)
@@ -520,7 +534,9 @@ export async function publishVersion(studio: Studio, base: number, def: StudioDe
     stmts.push({ sql: 'INSERT OR IGNORE INTO forge_carry (id, studio_id, version, skill_key, criterion_key, evidence_id, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_carry', id, f));
   }
   const ok = await db.tx(stmts, true);
-  return ok ? { ok: true, version } : { ok: false, reason: 'Another window published a newer version. Your draft is kept; review the changes again.' };
+  if (ok) return { ok: true, version };
+  if ((await evidenceRev(studio.id)) !== evidenceSeen) return { ok: false, reason: 'Evidence was added or changed while you were reviewing, so the impact shown is out of date. Nothing was published; review the changes again.' };
+  return { ok: false, reason: 'Another window published a newer version. Your draft is kept; review the changes again.' };
 }
 
 /** Copy a version's structure into a new studio with its own Practice activity and no evidence or history. */
@@ -778,7 +794,7 @@ export async function applyImport(studio: Studio, p: Prepared, newSections: Sect
     ...p.create.flatMap((c) => insertPage(derivedId('forge-import', studio.id, c.path, c.hash), pageFields(studio.id, { ...c, sourcePath: c.path, sourceHash: c.hash, importBatch: batch }, now), true)),
     ...p.replace.flatMap((r) => {
       const was = base.get(r.id)!;
-      const f = { title: r.title, body: r.body, aliases: JSON.stringify(r.aliases), tags: JSON.stringify(r.tags), source_path: r.path, source_hash: r.hash, import_batch: batch, template: 0, updated_at: now };
+      const f = { title: r.title, ...(r.section ? { section_key: r.section } : {}), ...(r.type ? { type: r.type } : {}), body: r.body, aliases: JSON.stringify(r.aliases), tags: JSON.stringify(r.tags), source_path: r.path, source_hash: r.hash, import_batch: batch, template: 0, updated_at: now };
       return [{ sql: `UPDATE forge_page SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND retired = 0 AND updated_at = ?`, bind: [...Object.values(f), r.id, was.updatedAt], must: true }, outbox('forge_page', r.id, f)];
     }),
     { sql: 'INSERT INTO meta (key, value) VALUES (?, ?)', bind: [`forge.import.${batch}`, JSON.stringify({ studioId: studio.id, at: now, replaced: before } satisfies ImportRecord)] }
@@ -803,7 +819,7 @@ export async function undoImport(batch: string, tries = 0): Promise<{ kept: stri
   const stmts: Stmt[] = [];
   for (const r of replaced) {
     if (!untouched.has(r.id)) continue;
-    const f = { title: r.title, body: r.body, aliases: JSON.stringify(r.aliases), tags: JSON.stringify(r.tags), source_path: r.sourcePath, source_hash: r.sourceHash, import_batch: r.importBatch, template: r.template ? 1 : 0, updated_at: now };
+    const f = { title: r.title, section_key: r.section, type: r.type, body: r.body, aliases: JSON.stringify(r.aliases), tags: JSON.stringify(r.tags), source_path: r.sourcePath, source_hash: r.sourceHash, import_batch: r.importBatch, template: r.template ? 1 : 0, updated_at: now };
     stmts.push({ sql: `UPDATE forge_page SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND updated_at = ?`, bind: [...Object.values(f), r.id, at], must: true }, outbox('forge_page', r.id, f));
   }
   const restored = new Set(replaced.map((r) => r.id));
@@ -1093,13 +1109,16 @@ function newQuoteStmts(id: string, q: NewQuote, now: number): Stmt[] {
 }
 /**
  * One-time tidy of quotations imported before the importer stripped a nested "> " marker and
- * wrapping quotation marks (Dan, 2026-12-11). Only the quotation text changes.
+ * wrapping quotation marks (Dan, 2026-12-11). Only the quotation text of imported quotes changes.
  */
 export async function cleanImportedQuotes(): Promise<number> {
   if (await getMeta('quotes.cleaned.v1')) return 0;
-  const rows = await db.select<{ id: string; quote_text: string }>("SELECT id, quote_text FROM athena_item WHERE type = 'quotation' AND deleted = 0");
+  const rows = await db.select<{ id: string; quote_text: string; author: string; source_title: string | null }>("SELECT i.id, i.quote_text, i.author, m.source_title FROM athena_item i LEFT JOIN quote_meta m ON m.quote_id = i.id WHERE i.type = 'quotation' AND i.deleted = 0");
   const now = Date.now();
-  const stmts: Stmt[] = rows.flatMap((r) => {
+  // Only quotes the Obsidian importer created (their id is derived from the imported text), never
+  // text Dan typed or edited himself (review 2026-12).
+  const imported = (r: (typeof rows)[number]) => r.id === derivedId('quote-import', normText(r.author), normText(r.quote_text), normText(r.source_title ?? ''));
+  const stmts: Stmt[] = rows.filter(imported).flatMap((r) => {
     const text = cleanQuoteText(r.quote_text);
     if (!text || text === r.quote_text) return [];
     return [

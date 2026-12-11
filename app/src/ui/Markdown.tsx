@@ -199,7 +199,14 @@ function renderBlock(b: Block, ctx: MdContext, k: string, source: string, onTogg
     case 'code': {
       const pb = pluginBlock(b.lang, b.text);
       if (!pb) return <pre className="m-0 p-[var(--space-md)] rounded-control bg-surface-raised overflow-x-auto"><code>{b.text}</code></pre>;
-      if (pb.kind === 'pages' && ctx.pagesFrom) return ctx.pagesFrom(pb.from, pb.newestFirst, k);
+      // A partly translated query says what's missing and keeps the original to read.
+      const partial = 'partial' in pb && pb.partial ? (
+        <details className="md-plugin">
+          <summary>Partly shown: {pb.partial}.</summary>
+          <pre className="m-0 whitespace-pre-wrap"><code>{b.text}</code></pre>
+        </details>
+      ) : null;
+      if (pb.kind === 'pages' && ctx.pagesFrom) return partial ? <div className="flex flex-col gap-[var(--space-xs)]">{ctx.pagesFrom(pb.from, pb.newestFirst, k)}{partial}</div> : ctx.pagesFrom(pb.from, pb.newestFirst, k);
       if (pb.kind === 'progress') {
         const { done, total } = taskCounts(source);
         if (!total) return <p className="m-0 md-plugin">No checkboxes on this page yet, so there is no progress to show.</p>;
@@ -208,16 +215,18 @@ function renderBlock(b: Block, ctx: MdContext, k: string, source: string, onTogg
           <div className="flex items-center gap-[var(--space-md)]">
             <progress className="md-progress flex-1" value={done} max={total} aria-label={`Tasks done on this page: ${done} of ${total}`} />
             <span><strong>{pct}%</strong> <span className="text-text-muted">({done}/{total})</span></span>
+            {partial}
           </div>
         );
       }
       return <p className="m-0 md-plugin">Obsidian {pb.kind === 'other' ? pb.plugin : 'Dataview'} block, kept as written. Euly doesn't run it.</p>;
     }
     case 'table': {
-      const label = (cells: Cell[], j: number) => plain(cells.find((c, x) => x !== j && c.checked === null && c.text)?.text ?? '') || `Row item ${j + 1}`;
-      const cell = (c: Cell, j: number, line: number, cells: Cell[], kk: string) => (c.checked === null ? inline(c.text, ctx, kk) : (
-        <label className="inline-flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)] cursor-pointer">
-          <input type="checkbox" className="h-5 w-5" checked={c.checked} disabled={!onToggle} onChange={() => onToggle?.cell(line, j)} aria-label={`${plain(b.head[j]?.text ?? '') || 'Done'}: ${label(cells, j)}`} />
+      // Each checkbox is named by its row (the first text cell, else the row number) and its column heading.
+      const label = (cells: Cell[], j: number, ri: number) => plain(cells.find((c, x) => x !== j && c.checked === null && c.text)?.text ?? '') || `Row ${ri + 1}`;
+      const cell = (c: Cell, j: number, line: number, cells: Cell[], kk: string, ri: number) => (c.checked === null ? inline(c.text, ctx, kk) : (
+        <label className="inline-flex items-center justify-center gap-[var(--space-sm)] min-h-[var(--layout-target)] min-w-[var(--layout-target)] cursor-pointer">
+          <input type="checkbox" className="h-5 w-5" checked={c.checked} disabled={!onToggle} onChange={() => onToggle?.cell(line, j)} aria-label={`${plain(b.head[j]?.text ?? '') || `Column ${j + 1}`}: ${label(cells, j, ri)}`} />
           {c.text && <span>{inline(c.text, ctx, kk)}</span>}
         </label>
       ));
@@ -227,7 +236,7 @@ function renderBlock(b: Block, ctx: MdContext, k: string, source: string, onTogg
             <thead><tr>{b.head.map((h, j) => <th key={j} style={{ textAlign: b.align[j] }}>{inline(h.text, ctx, `${k}h${j}`)}</th>)}</tr></thead>
             <tbody>{b.rows.map((r, ri) => (
               <tr key={ri} style={r.cells.some((c) => c.checked) && r.cells.every((c) => c.checked !== false) ? { color: 'var(--text-muted)' } : undefined}>
-                {b.head.map((_, j) => { const c = r.cells[j] ?? { text: '', checked: null }; return <td key={j} style={{ textAlign: b.align[j] }}>{cell(c, j, r.line, r.cells, `${k}-${ri}-${j}`)}</td>; })}
+                {b.head.map((_, j) => { const c = r.cells[j] ?? { text: '', checked: null }; return <td key={j} style={{ textAlign: b.align[j] }}>{cell(c, j, r.line, r.cells, `${k}-${ri}-${j}`, ri)}</td>; })}
               </tr>
             ))}</tbody>
           </table>

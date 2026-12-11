@@ -342,8 +342,10 @@ function ForgePanel({ period, studios }: { period: Period; studios: Studio[] }) 
   const series = measureSeries((ms.data ?? []) as MeasureObs[]);
   const keys = [...series.keys()];
   const key = seriesKey && series.has(seriesKey) ? seriesKey : keys[0];
-  const measureOf = (k: string) => studio.def.measures.find((m) => m.key === k.split('\u0000')[0]);
-  const list = key ? series.get(key)! : [];
+  // Name and unit as recorded (a measure renamed, re-united or retired later keeps its history's).
+  const measureOf = (k: string) => { const o = series.get(k)![0]! as MeasureObs & { name?: string }; const cur = studio.def.measures.find((x) => x.key === o.measureKey); return { name: o.name ?? cur?.name, unit: o.unit ?? cur?.unit ?? '', direction: cur?.direction }; };
+  // Summary, chart and table all show the same observations: those inside the period.
+  const list = key ? series.get(key)!.filter((o) => o.observedOn >= period.first && o.observedOn <= period.last) : [];
   const m = key ? measureOf(key) : undefined;
   const change = key ? seriesChange(list, period.first, period.last) : null;
   const demos = demonstratedOn(studio.def, ev.data?.current ?? []);
@@ -360,12 +362,13 @@ function ForgePanel({ period, studios }: { period: Period; studios: Studio[] }) 
         <>
           <Field label="Measure">
             <select className={inputClass} value={key} onChange={(e) => setSeriesKey(e.target.value)}>
-              {keys.map((k) => <option key={k} value={k}>{measureOf(k)?.name ?? 'Retired measure'}{series.get(k)![0]!.context ? ` · ${series.get(k)![0]!.context}` : ''}</option>)}
+              {keys.map((k) => <option key={k} value={k}>{measureOf(k).name ?? 'Retired measure'}{measureOf(k).unit ? ` (${measureOf(k).unit})` : ''}{series.get(k)![0]!.context ? ` · ${series.get(k)![0]!.context}` : ''}</option>)}
             </select>
           </Field>
           {change ? (
             <p className="m-0">Your recorded {m?.name ?? 'measure'} went from {change.from.value} to {change.to.value} {m?.unit ?? ''} ({dateLabel(change.from.observedOn, false)} to {dateLabel(change.to.observedOn, false)}){change.from.context ? `, ${change.from.context}` : ''}.{m?.direction && m.direction !== 'none' ? ` ${m.direction === 'higher' ? 'Higher' : 'Lower'} is better for this measure.` : ''}</p>
           ) : <p className="m-0 text-text-muted">Fewer than two comparable observations in this period, so no change is shown.</p>}
+          {list.length === 0 && <p className="m-0 text-text-muted">No observations of this measure in this period.</p>}
           <ViewToggle table={table} onChange={setTable} label="Forge" />
           {table ? (
             <Table caption={`${m?.name ?? 'Measure'} observations`} head={['Date', 'Value', 'Unit', 'Context']} rows={list.map((o) => [dateLabel(o.observedOn), String(o.value), m?.unit ?? '', o.context || '—'])} />
