@@ -36,6 +36,8 @@ jobs:
       - run: pnpm build
       - run: pnpm --filter @euly/app exec playwright install --with-deps chromium
       - run: pnpm --filter @euly/app e2e
+        env:
+          DEBUG: pw:browser
   secrets:
     runs-on: ubuntu-latest
     steps:
