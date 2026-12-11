@@ -802,6 +802,18 @@ function readingStmts(itemId: string, i: Pick<Item, 'status' | 'progress'>, at: 
   return [{ sql: 'INSERT INTO athena_progress (id, item_id, observed_at, status, unit, value, total) VALUES (?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] as Array<string | number | null> }, outbox('athena_progress', id, f)];
 }
 
+/** A reading observation copied from the item row as committed, so history matches what was saved. */
+function committedReadingStmts(itemId: string, at: number): Stmt[] {
+  const id = newId();
+  return [
+    { sql: 'INSERT INTO athena_progress (id, item_id, observed_at, status, unit, value, total) SELECT ?, id, ?, status, progress_unit, progress_value, progress_total FROM athena_item WHERE id = ?', bind: [id, at, itemId] },
+    {
+      sql: "INSERT INTO outbox (op_id, hlc, tbl, row_id, fields, deleted) SELECT ?, ?, 'athena_progress', ?, json_object('item_id', item_id, 'observed_at', observed_at, 'status', status, 'unit', unit, 'value', value, 'total', total), 0 FROM athena_progress WHERE id = ?",
+      bind: [newId(), hlc.now(), id, id]
+    }
+  ];
+}
+
 export async function addItem(id: string, i: Omit<Item, 'id' | 'createdAt' | 'updatedAt'>): Promise<void> {
   const now = Date.now();
   const f = { ...itemFields(i), created_at: now, updated_at: now, deleted: 0 };
@@ -824,9 +836,13 @@ export type UpdateResult = { ok: true } | { ok: false; current: Item | null; fie
  * started from (module review H4). A stale draft from a second window, or an edit to a deleted
  * item, writes nothing (and no outbox change) and returns the current values for comparison.
  */
+const PROGRESS_KEYS = ['progress_unit', 'progress_value', 'progress_total'] as const;
 export async function updateItem(base: Item, after: Item): Promise<UpdateResult> {
   const a = itemFields(after), b = itemFields(base);
-  const keys = (Object.keys(a) as Array<keyof typeof a>).filter((k) => b[k] !== a[k]);
+  let keys = (Object.keys(a) as Array<keyof typeof a>).filter((k) => b[k] !== a[k]);
+  // Unit, current and total are one value (review: 80 of 50): written and guarded together, so
+  // two windows can't each change half of it.
+  if (keys.some((k) => (PROGRESS_KEYS as readonly string[]).includes(k))) keys = [...new Set([...keys, ...PROGRESS_KEYS])];
   if (!keys.length) return { ok: true };
   const f: Record<string, string | number | null> = Object.fromEntries(keys.map((k) => [k, a[k]]));
   f.updated_at = Date.now();
@@ -836,7 +852,7 @@ export async function updateItem(base: Item, after: Item): Promise<UpdateResult>
       bind: [...Object.values(f), after.id, ...keys.map((k) => b[k])] as Array<string | number | null>
     },
     outbox('athena_item', after.id, f),
-    ...(after.type !== 'quotation' && readingChanged(base, after) ? readingStmts(after.id, after, f.updated_at as number) : [])
+    ...(after.type !== 'quotation' && readingChanged(base, after) ? committedReadingStmts(after.id, f.updated_at as number) : [])
   ], true);
   if (applied) return { ok: true };
   const cur = (await db.select<ItemRow>('SELECT * FROM athena_item WHERE id = ? AND deleted = 0', [after.id]))[0];

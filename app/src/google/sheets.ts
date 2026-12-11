@@ -72,27 +72,86 @@ export async function readRowForWrite(spreadsheetId: string, sheetGid: number, r
 
 export type WriteOutcome = { ok: true; row: string[] } | { ok: false; reason: 'changed' | 'unconfirmed'; row: string[] };
 
+// Row identity. A Sheet row number is not stable: a sort or an inserted row moves the topic.
+// Euly tags the topic's row with hidden developer metadata (key euly.topic, value the topic id).
+// Google moves that tag with the row on sort, insert and delete, so the write and the read-back
+// both go to wherever the topic is now. Cells are never touched by the tag.
+const TOPIC_KEY = 'euly.topic';
+type MetaHit = { developerMetadata: { metadataId: number; location: { dimensionRange?: { sheetId: number; startIndex: number; endIndex: number } } } };
+
+async function findTagged(spreadsheetId: string, sheetGid: number, topicId: string, t: string): Promise<number[]> {
+  const r = await call<{ matchedDeveloperMetadata?: MetaHit[] }>(`${sheetsBase(spreadsheetId)}/developerMetadata:search`, t, {
+    dataFilters: [{ developerMetadataLookup: { metadataKey: TOPIC_KEY, metadataValue: topicId, locationType: 'ROW' } }]
+  });
+  return (r.matchedDeveloperMetadata ?? [])
+    .map((m) => m.developerMetadata.location.dimensionRange)
+    .filter((d): d is NonNullable<typeof d> => !!d && d.sheetId === sheetGid && d.endIndex - d.startIndex === 1)
+    .map((d) => d.startIndex + 1);
+}
+
+const sameTopic = (a: string[], b: string[]) => [REVIEW_COLS.ref, REVIEW_COLS.topic].every((c) => (a[c] ?? '').trim().toLowerCase() === (b[c] ?? '').trim().toLowerCase());
+
 /**
- * Write a confirmed plan. The row is read again first; if anything in A to H differs from the
- * preview, nothing is written and a fresh preview is needed. Afterwards the row is read back and
- * the update only counts as done if the Sheet shows it.
+ * Where the topic is now. Uses the tag if there is one; otherwise checks that the previewed row
+ * still holds the same topic and contents, then tags it. Two tags for one topic is an error.
  */
-export async function writeReview(spreadsheetId: string, sheetGid: number, plan: Extract<ReviewPlan, { ok: true }>): Promise<WriteOutcome> {
-  const before = await readRowForWrite(spreadsheetId, sheetGid, plan.row);
-  if (!sameSnapshot(plan.snapshot, before.row)) return { ok: false, reason: 'changed', row: before.row };
+async function locateRow(spreadsheetId: string, sheetGid: number, topicId: string, plan: Extract<ReviewPlan, { ok: true }>, t: string): Promise<{ row: number; read: RowRead } | { changed: RowRead }> {
+  const tagged = await findTagged(spreadsheetId, sheetGid, topicId, t);
+  if (tagged.length > 1) throw new Error('This topic is tagged on more than one row of the Sheet (a row was probably copied). Nothing was written. Refresh, then try again.');
+  if (tagged.length === 1) return { row: tagged[0]!, read: await readRowForWrite(spreadsheetId, sheetGid, tagged[0]!) };
+  const read = await readRowForWrite(spreadsheetId, sheetGid, plan.row);
+  if (!sameSnapshot(plan.snapshot, read.row)) return { changed: read };
+  await call(`${sheetsBase(spreadsheetId)}:batchUpdate`, t, {
+    requests: [{ createDeveloperMetadata: { developerMetadata: {
+      metadataKey: TOPIC_KEY, metadataValue: topicId, visibility: 'DOCUMENT',
+      location: { dimensionRange: { sheetId: sheetGid, dimension: 'ROWS', startIndex: plan.row - 1, endIndex: plan.row } }
+    } } }]
+  });
+  return { row: plan.row, read };
+}
+
+/**
+ * Write a confirmed plan to the topic's row, wherever it is now.
+ * 1. Locate the row by its tag, and read it: the topic (A, B) and every cell A to H must match
+ *    the preview, or nothing is written and a fresh preview is needed.
+ * 2. Write the two cells.
+ * 3. Locate and read again: success only if the same topic shows the new values.
+ * Google offers no conditional cell write, so a change made in the Sheet in the second or so
+ * between steps 1 and 2 can still be missed. If anything after the write is uncertain (an error,
+ * a lost response, a read-back that doesn't match), the outcome is 'unconfirmed', never a retry:
+ * the next preview re-reads the row, so a write that did land shows up as "already reviewed today".
+ */
+export async function writeReview(spreadsheetId: string, sheetGid: number, topicId: string, plan: Extract<ReviewPlan, { ok: true }>): Promise<WriteOutcome> {
   const t = await getToken(SHEETS_WRITE);
+  const at = await locateRow(spreadsheetId, sheetGid, topicId, plan, t);
+  if ('changed' in at) return { ok: false, reason: 'changed', row: at.changed.row };
+  const before = at.read;
+  if (!sameTopic(plan.snapshot, before.row) || !sameSnapshot(plan.snapshot, before.row)) return { ok: false, reason: 'changed', row: before.row };
   // Dates go in the Sheet's own style so its date format is kept: day/month/year for UK-style
   // locales, otherwise ISO, which every locale reads as a date.
   const dmy = /^(en_GB|en_IE|en_AU|en_NZ|en_IN|fr|de|es|it|pt|nl)/.test(before.locale);
   const value = (c: (typeof plan.changes)[number]) => (c.col === REVIEW_COLS.date && !dmy ? c.write : c.col === REVIEW_COLS.date ? c.after : c.write);
-  await call(`${sheetsBase(spreadsheetId)}/values:batchUpdate`, t, {
-    valueInputOption: 'USER_ENTERED',
-    data: plan.changes.map((c) => ({ range: `${quoteTab(before.title)}!${colLetter(c.col)}${plan.row}`, values: [[value(c)]] }))
-  });
-  const after = await readRowForWrite(spreadsheetId, sheetGid, plan.row);
-  const shows = plan.changes.every((c) => {
+  let writeError: unknown = null;
+  try {
+    await call(`${sheetsBase(spreadsheetId)}/values:batchUpdate`, t, {
+      valueInputOption: 'USER_ENTERED',
+      data: plan.changes.map((c) => ({ range: `${quoteTab(before.title)}!${colLetter(c.col)}${at.row}`, values: [[value(c)]] }))
+    });
+  } catch (e) { writeError = e; }
+  let after: RowRead;
+  try {
+    const now = await findTagged(spreadsheetId, sheetGid, topicId, t);
+    if (now.length !== 1) return { ok: false, reason: 'unconfirmed', row: [] };
+    after = await readRowForWrite(spreadsheetId, sheetGid, now[0]!);
+  } catch {
+    return { ok: false, reason: 'unconfirmed', row: [] };
+  }
+  const shows = sameTopic(plan.snapshot, after.row) && plan.changes.every((c) => {
     const got = (after.row[c.col] ?? '').trim();
     return c.col === REVIEW_COLS.date ? (parseUkDate(got) ?? got) === c.write : got === c.after;
   });
-  return shows ? { ok: true, row: after.row } : { ok: false, reason: 'unconfirmed', row: after.row };
+  if (shows) return { ok: true, row: after.row };
+  // Unchanged after a clear failure: nothing landed, so say what Google said.
+  if (writeError && sameSnapshot(plan.snapshot, after.row)) throw writeError;
+  return { ok: false, reason: 'unconfirmed', row: after.row };
 }

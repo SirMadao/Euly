@@ -249,19 +249,38 @@ function FileRow({ item }: { item: Item }) {
   );
 }
 
-const FIELD_LABEL: Record<string, string> = { type: 'Type', title: 'Title', author: 'Author', url: 'Web link', url_key: 'Web link', file_ref: 'iCloud file', status: 'Status', rating: 'Rating', progress_unit: 'Progress', progress_value: 'Progress', progress_total: 'Progress', tags: 'Tags', quote_text: 'Quotation', in_cockpit: 'Cockpit rotation' };
+const EDIT_FIELDS = ['type', 'title', 'author', 'url', 'fileRef', 'status', 'rating', 'progress', 'tags', 'quoteText', 'inCockpit'] as const;
+type EditField = (typeof EDIT_FIELDS)[number];
+const EDIT_LABEL: Record<EditField, string> = { type: 'Type', title: 'Title', author: 'Author', url: 'Web link', fileRef: 'iCloud file', status: 'Status', rating: 'Rating', progress: 'Progress', tags: 'Tags', quoteText: 'Quotation', inCockpit: 'Cockpit rotation' };
+const sameValue = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+const shown = (f: EditField, i: Item): string => {
+  const v = i[f];
+  if (f === 'progress') return progressText(i.progress) ?? 'none';
+  if (f === 'status') return STATUS_TEXT[i.status];
+  if (Array.isArray(v)) return v.join(', ') || 'none';
+  return v === null || v === '' ? 'none' : String(v);
+};
 
 function ItemEditor({ item, onDone }: { item: Item; onDone: () => void }) {
   // The values this draft started from: saving changes only the fields edited here, and only
-  // if another window hasn't changed them meanwhile.
+  // if another window hasn't changed them meanwhile. After a conflict the draft is rebased:
+  // fields Dan didn't touch take the other window's values, and each clash is his to decide.
   const [base, setBase] = useState(item);
   const [d, setD] = useState(item);
-  const [conflict, setConflict] = useState<string | null>(null);
-  const [raw, setRaw] = useState({ value: item.progress.value === null ? '' : item.progress.unit === 'time' ? formatTimestamp(item.progress.value) : String(item.progress.value), total: item.progress.total === null ? '' : item.progress.unit === 'time' ? formatTimestamp(item.progress.total) : String(item.progress.total) });
+  const [clashes, setClashes] = useState<Array<{ field: EditField; theirs: Item }>>([]);
+  const rawOf = (i: Item) => ({ value: i.progress.value === null ? '' : i.progress.unit === 'time' ? formatTimestamp(i.progress.value) : String(i.progress.value), total: i.progress.total === null ? '' : i.progress.unit === 'time' ? formatTimestamp(i.progress.total) : String(i.progress.total) });
+  const [raw, setRaw] = useState(rawOf(item));
   const [tags, setTags] = useState(item.tags.join(', '));
   const [err, setErr] = useState<string | null>(null);
   const units = UNITS_FOR[d.type];
   const num = (s: string, unit: ProgressUnit | null) => (s.trim() === '' ? null : unit === 'time' ? parseTimestamp(s) ?? NaN : Number(s));
+  const takeTheirs = (field: EditField, theirs: Item) => {
+    const next = { ...d, [field]: theirs[field] } as Item;
+    setD(next);
+    if (field === 'progress') setRaw(rawOf(theirs));
+    if (field === 'tags') setTags(theirs.tags.join(', '));
+    setClashes(clashes.filter((c) => c.field !== field));
+  };
   return (
     <form className="flex flex-col gap-[var(--space-md)]" onSubmit={async (e) => {
       e.preventDefault();
@@ -272,16 +291,37 @@ function ItemEditor({ item, onDone }: { item: Item; onDone: () => void }) {
       if (pe) return setErr(pe);
       if (d.url.trim() && !urlKey(d.url)) return setErr('Enter a full web link starting with https://.');
       try {
-        const r = await updateItem(base, { ...d, progress, tags: tags.split(',').map((t) => t.trim()).filter(Boolean) });
+        const mine: Item = { ...d, progress, tags: tags.split(',').map((t) => t.trim()).filter(Boolean) };
+        const r = await updateItem(base, mine);
         if (r.ok) return onDone();
         if (!r.current) return setErr('This item was deleted in another window. Your draft was not saved.');
-        const names = [...new Set(r.fields.map((f) => FIELD_LABEL[f] ?? f))];
-        setConflict(`Changed in another window: ${names.join(', ')}. Now: ${r.fields.includes('title') ? `title “${r.current.title}”` : names.join(', ')}. Your draft is kept; Save again to replace it with yours.`);
-        setBase(r.current);
+        const theirs = r.current;
+        const rebased = { ...theirs } as Item;
+        const found: Array<{ field: EditField; theirs: Item }> = [];
+        for (const f of EDIT_FIELDS) {
+          if (sameValue(mine[f], base[f])) continue; // untouched here: keep the newer value
+          (rebased as Record<string, unknown>)[f] = mine[f];
+          if (!sameValue(theirs[f], base[f]) && !sameValue(theirs[f], mine[f])) found.push({ field: f, theirs });
+        }
+        setErr(null);
+        setBase(theirs);
+        setD(rebased);
+        setRaw(rawOf(rebased));
+        setTags(rebased.tags.join(', '));
+        setClashes(found);
       } catch (x) { setErr((x as Error).message); }
     }}>
       {err && <Alert>{err}</Alert>}
-      {conflict && <Alert tone="warning">{conflict}</Alert>}
+      {clashes.length > 0 && (
+        <Alert tone="warning">
+          <span className="block">Another window changed {clashes.length === 1 ? 'a field' : 'fields'} you also edited. Other changes from that window are already in your draft. For each one below, keep yours or use theirs, then save.</span>
+          <ul className="m-0 pl-[var(--space-lg)]">
+            {clashes.map((c) => (
+              <li key={c.field}>{EDIT_LABEL[c.field]}: yours “{shown(c.field, d)}”, theirs “{shown(c.field, c.theirs)}” <Button variant="link" onClick={() => takeTheirs(c.field, c.theirs)}>Use theirs</Button></li>
+            ))}
+          </ul>
+        </Alert>
+      )}
       <div className="grid gap-[var(--space-md)] sm:grid-cols-2">
         <Field label="Title"><input className={inputClass} value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} /></Field>
         <Field label="Author or source"><input className={inputClass} value={d.author} onChange={(e) => setD({ ...d, author: e.target.value })} /></Field>

@@ -31,8 +31,11 @@ async function open(): Promise<{ integrity: string; migratedFrom: number; versio
     let quiet = true;
     console.error = (...a: unknown[]) => { if (!(quiet && /NoModificationAllowed/.test(a.map(String).join(' ')))) log(...a); };
     try {
-      sqlite3 = await sqlite3InitModule();
-      pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'euly', initialCapacity: 12 });
+      // Both handles are published only once the pool is installed, so a failed install (for
+      // example, a closing window still holding the files) is retried in full on this worker.
+      const s3 = await sqlite3InitModule();
+      pool = await s3.installOpfsSAHPoolVfs({ name: 'euly', initialCapacity: 12 });
+      sqlite3 = s3;
     } finally {
       quiet = false;
     }
@@ -169,6 +172,8 @@ async function loadCandidate(bytes: Uint8Array): Promise<{ ok: true; summary: Ba
       migrate(c, v);
       // Exercise every module's reads on the migrated copy.
       for (const t of schemaAt(SCHEMA_VERSION).keys()) c.selectValue(`SELECT count(*) FROM "${t}"`);
+      const problem = decodeProblems(c);
+      if (problem) return { ok: false, reason: `${problem} Your current data was not changed.` };
       const n = (sql: string) => (c.selectValue(sql) as number | null) ?? 0;
       const exportedAt = (c.selectValue("SELECT value FROM meta WHERE key = 'backup.exported_at'") as string | undefined) ?? null;
       const open = c.selectObject('SELECT id, mode, started_at FROM session WHERE ended_at IS NULL LIMIT 1') as { id: string; mode: string; started_at: number } | undefined;
@@ -204,6 +209,43 @@ async function loadCandidate(bytes: Uint8Array): Promise<{ ok: true; summary: Ba
   } catch (e) {
     return { ok: false, reason: `Could not read the file: ${(e as Error).message}` };
   }
+}
+
+/** Index names a freshly created database at the latest version has. */
+let expectedIndexes: Set<string> | null = null;
+function indexesAtLatest(): Set<string> {
+  if (expectedIndexes) return expectedIndexes;
+  const m = new sqlite3.oo1.DB(':memory:');
+  try {
+    migrate(m, 0);
+    expectedIndexes = new Set((m.selectValues("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_autoindex%'") as string[]));
+  } finally {
+    m.close();
+  }
+  return expectedIndexes;
+}
+
+/**
+ * Decode what the app's readers decode (review: restore validation). JSON columns must parse with
+ * the shape the readers expect, and every index the app relies on must exist after migration.
+ * Returns a sentence for Dan, or null when the copy reads cleanly.
+ */
+function decodeProblems(c: any): string | null {
+  const have = new Set(c.selectValues("SELECT name FROM sqlite_master WHERE type = 'index'") as string[]);
+  const missing = [...indexesAtLatest()].filter((i) => !have.has(i));
+  if (missing.length) return `This backup is missing database indexes (${missing.slice(0, 3).join(', ')}).`;
+  const bad = (sql: string) => (c.selectValue(sql) as number | null) ?? 0;
+  const checks: Array<[string, string]> = [
+    ["SELECT count(*) FROM studio_def WHERE NOT json_valid(definition) OR json_type(definition, '$.stages') IS NOT 'array' OR json_type(definition, '$.measures') IS NOT 'array'", 'a Forge studio definition'],
+    ["SELECT count(*) FROM athena_item WHERE NOT json_valid(tags) OR json_type(tags) IS NOT 'array'", 'an Athena item'],
+    ["SELECT count(*) FROM forge_page WHERE NOT json_valid(aliases) OR NOT json_valid(tags) OR json_type(aliases) IS NOT 'array' OR json_type(tags) IS NOT 'array'", 'a studio page'],
+    ["SELECT count(*) FROM academy_snapshot WHERE NOT json_valid(rows) OR json_type(rows) IS NOT 'array'", 'the Academy tracker copy'],
+    ["SELECT count(*) FROM academy_history WHERE NOT json_valid(topics) OR json_type(topics) IS NOT 'array'", 'Academy history'],
+    ["SELECT count(*) FROM session_review WHERE NOT json_valid(reasons) OR NOT json_valid(observed)", 'a session review'],
+    ["SELECT count(*) FROM meta WHERE key IN ('game.off', 'quest.kept', 'quotes.daily', 'observatory.terms') AND NOT json_valid(value)", 'a saved setting']
+  ];
+  for (const [sql, what] of checks) if (bad(sql)) return `This backup has unreadable data in ${what}.`;
+  return null;
 }
 
 async function inspect(bytes: Uint8Array) {
