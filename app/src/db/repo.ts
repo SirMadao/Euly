@@ -1,7 +1,8 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  focusLedger, Hlc, newId, totalXp, levelFor,
+  focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027,
+  type Exam,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
 import { db } from './client';
@@ -151,4 +152,58 @@ export async function listCaptures(): Promise<Capture[]> {
 
 export async function deleteCapture(id: string): Promise<void> {
   await db.tx([{ sql: 'UPDATE capture SET deleted = 1 WHERE id = ?', bind: [id] }, outbox('capture', id, { deleted: 1 }, true)]);
+}
+
+// ---------- academy ----------
+
+export type ExamRow = Exam & { updatedAt: number };
+
+/** Adds the summer 2027 papers once. Deleting one later keeps it deleted. */
+export async function seedExams(): Promise<void> {
+  const seeded = await db.select<{ value: string }>("SELECT value FROM meta WHERE key = 'exams-seeded'");
+  if (seeded.length) return;
+  const now = Date.now();
+  const stmts: Stmt[] = [{ sql: "INSERT OR IGNORE INTO meta (key, value) VALUES ('exams-seeded', '2027')", bind: [] }];
+  for (const e of EXAMS_2027) {
+    const f = { subject: e.subject, board: e.board, paper: e.paper, code: e.code, date: e.date, session: e.session, minutes: e.minutes, deleted: 0, updated_at: now };
+    stmts.push({ sql: 'INSERT OR IGNORE INTO exam (id, subject, board, paper, code, date, session, minutes, deleted, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [e.id, ...Object.values(f)] }, outbox('exam', e.id, f));
+  }
+  await db.tx(stmts);
+}
+
+export async function listExams(): Promise<ExamRow[]> {
+  const rows = await db.select<{ id: string; subject: string; board: string; paper: string; code: string; date: string; session: 'AM' | 'PM'; minutes: number; updated_at: number }>(
+    'SELECT id, subject, board, paper, code, date, session, minutes, updated_at FROM exam WHERE deleted = 0 ORDER BY date, session'
+  );
+  return rows.map(({ updated_at, ...r }) => ({ ...r, updatedAt: updated_at }));
+}
+
+export async function saveExam(e: Exam): Promise<void> {
+  const f = { subject: e.subject, board: e.board, paper: e.paper, code: e.code, date: e.date, session: e.session, minutes: e.minutes, deleted: 0, updated_at: Date.now() };
+  await db.tx([
+    { sql: 'INSERT INTO exam (id, subject, board, paper, code, date, session, minutes, deleted, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET subject = excluded.subject, board = excluded.board, paper = excluded.paper, code = excluded.code, date = excluded.date, session = excluded.session, minutes = excluded.minutes, deleted = 0, updated_at = excluded.updated_at', bind: [e.id, ...Object.values(f)] },
+    outbox('exam', e.id, f)
+  ]);
+}
+
+export async function deleteExam(id: string): Promise<void> {
+  await db.tx([{ sql: 'UPDATE exam SET deleted = 1, updated_at = ? WHERE id = ?', bind: [Date.now(), id] }, outbox('exam', id, { deleted: 1 }, true)]);
+}
+
+export type Snapshot = { subject: string; fetchedAt: number; rows: string[][] };
+
+/** Cached copy of a tracker tab. Derived from the Sheet, so it is not synced. */
+export async function saveSnapshots(snaps: Snapshot[]): Promise<void> {
+  await db.tx(snaps.map((s) => ({ sql: 'INSERT INTO academy_snapshot (subject, fetched_at, rows) VALUES (?, ?, ?) ON CONFLICT (subject) DO UPDATE SET fetched_at = excluded.fetched_at, rows = excluded.rows', bind: [s.subject, s.fetchedAt, JSON.stringify(s.rows)] })));
+}
+
+export async function listSnapshots(): Promise<Snapshot[]> {
+  return (await db.select<{ subject: string; fetched_at: number; rows: string }>('SELECT subject, fetched_at, rows FROM academy_snapshot')).map((r) => ({ subject: r.subject, fetchedAt: r.fetched_at, rows: JSON.parse(r.rows) }));
+}
+
+export async function getMeta(key: string): Promise<string | null> {
+  return (await db.select<{ value: string }>('SELECT value FROM meta WHERE key = ?', [key]))[0]?.value ?? null;
+}
+export async function setMeta(key: string, value: string): Promise<void> {
+  await db.tx([{ sql: 'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', bind: [key, value] }]);
 }

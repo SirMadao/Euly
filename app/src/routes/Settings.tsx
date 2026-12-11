@@ -3,6 +3,8 @@ import { db } from '../db/client';
 import type { BackupSummary } from '../db/protocol';
 import { useLive } from '../ui/hooks';
 import { Alert, Button, Panel } from '../ui/kit';
+import { getMeta, setMeta } from '../db/repo';
+import { signOut } from '../google/auth';
 import { applyTheme, getStyle, getTheme, type Style, type Theme } from '../ui/theme';
 
 const LAST_BACKUP = 'euly-last-backup';
@@ -132,9 +134,22 @@ export function Settings() {
           <li>Build: {import.meta.env.VITE_BUILD ?? 'dev'}</li>
         </ul>
       </Panel>
-      <Panel title="Google account" description="Sheets and Calendar connect in week 2.">
-        <p className="m-0 text-text-muted">Not connected.</p>
-      </Panel>
+      <GooglePanel />
     </div>
+  );
+}
+
+function GooglePanel() {
+  const sheet = useLive(() => getMeta('academy.sheet'));
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <Panel title="Google" description="Euly asks Google for read-only access to your Sheets when you refresh Academy. The sign-in lasts about an hour and is never saved.">
+      <p className="m-0 text-text-muted">Topic tracker: {sheet.data ? 'linked' : 'not linked'}</p>
+      <div className="flex flex-wrap gap-[var(--space-sm)]">
+        {sheet.data && <Button onClick={async () => { await setMeta('academy.sheet', ''); setMsg('Tracker unlinked. Your saved copy stays until you link a Sheet again.'); }}>Unlink tracker</Button>}
+        <Button onClick={() => { signOut(); setMsg('Signed out of Google in Euly.'); }}>Sign out of Google</Button>
+      </div>
+      {msg && <p role="status" className="m-0 text-text-muted">{msg}</p>}
+    </Panel>
   );
 }

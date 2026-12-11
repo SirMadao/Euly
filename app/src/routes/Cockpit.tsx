@@ -5,6 +5,9 @@ import { useLive, useNow } from '../ui/hooks';
 import { Button, LevelMeter, Panel, Swatch, activeCard } from '../ui/kit';
 import { clock, duration } from '../ui/format';
 import { readout, useSession } from './Sanctuary';
+import { useTracker } from './Academy';
+import { SUBJECT_TABS, countdown, londonDate, reviseNext } from '@euly/shared';
+import { listExams } from '../db/repo';
 
 export function Cockpit() {
   const now = useNow(1000);
@@ -59,9 +62,7 @@ export function Cockpit() {
           <p className="m-0 text-text-muted">Not connected yet.</p>
         </Panel>
         <div className="flex flex-col gap-[var(--space-xl)]">
-          <Panel title="Academy revision priorities" description="Arrives with the topic-tracker sync in week 2.">
-            <p className="m-0 text-text-muted">Not connected yet.</p>
-          </Panel>
+          <AcademyPriorities now={now} />
           <Panel title="Forge practice suggestions" description="Arrives with Forge in week 3.">
             <p className="m-0 text-text-muted">Not built yet.</p>
           </Panel>
@@ -110,3 +111,26 @@ function QuickCapture() {
   );
 }
 
+
+function AcademyPriorities({ now }: { now: number }) {
+  const today = londonDate(now);
+  const { parsed, sheetId, loaded } = useTracker();
+  const exams = useLive(listExams);
+  const topics = parsed.filter((p) => p.headerOk).flatMap((p) => p.topics);
+  const next = reviseNext(topics, today, 3);
+  const exam = exams.data?.find((e) => e.date >= today);
+  const fetchedAt = Math.max(0, ...parsed.map((p) => p.fetchedAt));
+  const title = (s: string) => SUBJECT_TABS.find((t) => t.key === s)?.title ?? s;
+  return (
+    <Panel title="Academy revision priorities" description={fetchedAt ? `From your tracker · last synced ${new Date(fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined} actions={<a href="#/academy" className="text-accent">Open Academy</a>}>
+      {exam && <p className="m-0"><span className="clock">{countdown(exam.date, today)}</span> <span className="text-text-muted">to {title(exam.subject)} {exam.paper}</span></p>}
+      {!loaded ? <p className="m-0 text-text-muted">Loading…</p> : !sheetId ? <p className="m-0 text-text-muted">Connect your tracker in Academy.</p> : next.length === 0 ? <p className="m-0 text-text-muted">No revision priorities.</p> : (
+        <ol className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">
+          {next.map((r) => (
+            <li key={r.topic.id}>{r.topic.name} <span className="text-text-muted text-[length:var(--size-caption)]">· {title(r.topic.subject)} · {r.reason}</span></li>
+          ))}
+        </ol>
+      )}
+    </Panel>
+  );
+}

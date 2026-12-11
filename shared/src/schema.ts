@@ -98,6 +98,29 @@ CREATE TABLE mutation (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 -- The XP rule changed (review H8); the ledger is derived and is rebuilt.
 DELETE FROM xp_ledger;
 `
+  },
+  {
+    // Academy (week 2): cached read-only Sheet snapshots and editable exam papers.
+    version: 3,
+    sql: `
+CREATE TABLE academy_snapshot (
+  subject TEXT PRIMARY KEY,
+  fetched_at INTEGER NOT NULL,
+  rows TEXT NOT NULL
+);
+CREATE TABLE exam (
+  id TEXT PRIMARY KEY,
+  subject TEXT NOT NULL,
+  board TEXT NOT NULL,
+  paper TEXT NOT NULL,
+  code TEXT NOT NULL DEFAULT '',
+  date TEXT NOT NULL CHECK (date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]'),
+  session TEXT NOT NULL DEFAULT 'PM' CHECK (session IN ('AM', 'PM')),
+  minutes INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+`
   }
 ];
 
