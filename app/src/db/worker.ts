@@ -264,6 +264,7 @@ function decodeProblems(c: any): string | null {
     ["SELECT count(*) FROM asc_mapping WHERE NOT json_valid(shares) OR json_type(shares) IS NOT 'object'", 'Ascension mappings'],
     ["SELECT count(*) FROM academy_snapshot WHERE NOT json_valid(rows) OR json_type(rows) IS NOT 'array'", 'the Academy tracker copy'],
     ["SELECT count(*) FROM academy_history WHERE NOT json_valid(topics) OR json_type(topics) IS NOT 'array'", 'Academy history'],
+    ["SELECT count(*) FROM rhythm_plan WHERE NOT json_valid(weekdays) OR json_type(weekdays) IS NOT 'array' OR NOT json_valid(steps) OR json_type(steps) IS NOT 'array'", 'Rhythm routines'],
     ["SELECT count(*) FROM session_review WHERE NOT json_valid(reasons) OR NOT json_valid(observed)", 'a session review'],
     ["SELECT count(*) FROM meta WHERE key IN ('game.off', 'quest.kept', 'quotes.daily', 'observatory.terms') AND NOT json_valid(value)", 'a saved setting']
   ];

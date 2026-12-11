@@ -13,6 +13,7 @@ import { Observatory, WeeklyReview } from './routes/Observatory';
 import { MissionControl } from './routes/Mission';
 import { Ascension } from './routes/Ascension';
 import { Chronos } from './routes/Chronos';
+import { Rhythm } from './routes/Rhythm';
 import { Gauge, GraduationCap, Telescope, Hammer, Inbox as InboxIcon, Library, Settings as SettingsIcon, Timer, type LucideIcon } from 'lucide-react';
 
 type Route = { id: string; title: string; heading: string; render: () => ReactNode; nav: boolean; icon: LucideIcon };
@@ -26,6 +27,7 @@ const ROUTES: Route[] = [
   { id: 'observatory', title: 'Observatory', heading: 'Observatory', render: () => <Observatory />, nav: true, icon: Telescope },
   { id: 'mission', title: 'Mission Control', heading: 'Mission Control', render: () => <MissionControl />, nav: false, icon: Gauge },
   { id: 'chronos', title: 'Chronos', heading: 'Chronos', render: () => <Chronos />, nav: false, icon: Gauge },
+  { id: 'rhythm', title: 'Rhythm', heading: 'Rhythm', render: () => <Rhythm />, nav: false, icon: Gauge },
   { id: 'ascension', title: 'Ascension', heading: 'Ascension', render: () => <Ascension />, nav: false, icon: Gauge },
   { id: 'odyssey', title: 'Odyssey', heading: 'Odyssey', render: () => <Odyssey />, nav: false, icon: Gauge },
   { id: 'review', title: 'Review session', heading: 'Review session', render: () => <ReviewSession />, nav: false, icon: Timer },
