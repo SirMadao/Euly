@@ -535,6 +535,47 @@ CREATE TABLE rhythm_rest (
   updated_at INTEGER NOT NULL
 );
 `
+  },
+  {
+    // Bushido (design/screens/bushido.md): principles, commitments and reflections in Dan's words.
+    // history and ref are JSON. Nothing here feeds XP, quests, streaks or Ascension.
+    version: 16,
+    sql: `
+CREATE TABLE bushido_principle (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  sentence TEXT NOT NULL DEFAULT '',
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE bushido_commitment (
+  id TEXT PRIMARY KEY,
+  action TEXT NOT NULL,
+  principle_id TEXT,
+  review_on TEXT,
+  ref TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  history TEXT NOT NULL DEFAULT '[]',
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE bushido_reflection (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  written_on TEXT NOT NULL,
+  commitment_id TEXT,
+  principle_id TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX bushido_reflection_on ON bushido_reflection (written_on);
+`
   }
 ];
 

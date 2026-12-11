@@ -1,7 +1,7 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  ROADMAPS, type RoutinePart, type RoutinePlan, type RoutineStep, type SleepEntry, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
+  type Principle, type Commitment, type CommitmentEvent, type CommitmentStatus, type RecordRef, type Reflection, ROADMAPS, type RoutinePart, type RoutinePlan, type RoutineStep, type SleepEntry, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, demonstrationHistory, type Demonstration, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
@@ -1624,4 +1624,90 @@ export async function checkDays(from: string): Promise<Map<string, Set<string>>>
     out.set(r.day, (out.get(r.day) ?? new Set()).add(`${r.routine_id}/${r.step_key}`));
   }
   return out;
+}
+
+// ---------- Bushido ----------
+// Nothing here calls recomputeXp: Bushido earns no XP, quest, streak or attribute growth.
+
+export async function listPrinciples(): Promise<Principle[]> {
+  return (await db.select<{ id: string; name: string; sentence: string; archived: number }>('SELECT id, name, sentence, archived FROM bushido_principle ORDER BY created_at'))
+    .map((r) => ({ id: r.id, name: r.name, sentence: r.sentence, archived: r.archived === 1 }));
+}
+export async function savePrinciple(p: Principle): Promise<void> {
+  const now = Date.now();
+  const f = { name: p.name.trim(), sentence: p.sentence.trim(), archived: p.archived ? 1 : 0, created_at: now, updated_at: now };
+  await db.tx([
+    { sql: 'INSERT INTO bushido_principle (id, name, sentence, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, sentence = excluded.sentence, archived = excluded.archived, updated_at = excluded.updated_at', bind: [p.id, ...Object.values(f)] },
+    outbox('bushido_principle', p.id, { name: f.name, sentence: f.sentence, archived: f.archived, updated_at: now })
+  ]);
+}
+
+type CommitmentRow = { id: string; action: string; principle_id: string | null; review_on: string | null; ref: string | null; status: CommitmentStatus; history: string; version: number; created_at: number };
+export async function listCommitments(): Promise<Commitment[]> {
+  return (await db.select<CommitmentRow>('SELECT id, action, principle_id, review_on, ref, status, history, version, created_at FROM bushido_commitment WHERE deleted = 0 ORDER BY created_at DESC'))
+    .map((r) => ({ id: r.id, action: r.action, principleId: r.principle_id, reviewOn: r.review_on, ref: r.ref ? (JSON.parse(r.ref) as RecordRef) : null, status: r.status, history: JSON.parse(r.history) as CommitmentEvent[], version: r.version, createdAt: r.created_at }));
+}
+export async function createCommitment(c: { id: string; action: string; principleId: string | null; reviewOn: string | null; ref: RecordRef | null }): Promise<void> {
+  const now = Date.now();
+  const f = { action: c.action.trim(), principle_id: c.principleId, review_on: c.reviewOn, ref: c.ref ? JSON.stringify(c.ref) : null, status: 'open', history: JSON.stringify([{ at: now, what: 'created', action: c.action.trim(), reviewOn: c.reviewOn }]), version: 1, created_at: now, updated_at: now, deleted: 0 };
+  // The id is made when the form opens, so a retried save creates one commitment.
+  await db.tx([{ sql: `INSERT OR IGNORE INTO bushido_commitment (id, ${Object.keys(f).join(', ')}) VALUES (?, ${Object.keys(f).map(() => '?').join(', ')})`, bind: [c.id, ...Object.values(f)] }, outbox('bushido_commitment', c.id, f)]);
+}
+/**
+ * Change a commitment, guarded on the version Dan saw: a retry or a second window applies once.
+ * Every change appends to its history, so earlier wording and dates stay visible.
+ */
+export async function updateCommitment(c: Commitment, change: { action?: string; principleId?: string | null; reviewOn?: string | null; ref?: RecordRef | null; status?: CommitmentStatus }, event: CommitmentEvent): Promise<boolean> {
+  const now = Date.now();
+  const f: Record<string, string | number | null> = { updated_at: now, version: c.version + 1, history: JSON.stringify([...c.history, event]) };
+  if (change.action !== undefined) f.action = change.action.trim();
+  if (change.principleId !== undefined) f.principle_id = change.principleId;
+  if (change.reviewOn !== undefined) f.review_on = change.reviewOn;
+  if (change.ref !== undefined) f.ref = change.ref ? JSON.stringify(change.ref) : null;
+  if (change.status !== undefined) f.status = change.status;
+  return db.tx([
+    { sql: `UPDATE bushido_commitment SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND version = ? AND deleted = 0`, bind: [...Object.values(f), c.id, c.version], must: true },
+    outbox('bushido_commitment', c.id, f)
+  ]);
+}
+export async function deleteCommitment(id: string): Promise<void> {
+  const now = Date.now();
+  await db.tx([{ sql: 'UPDATE bushido_commitment SET deleted = 1, updated_at = ? WHERE id = ?', bind: [now, id] }, outbox('bushido_commitment', id, { deleted: 1, updated_at: now }, true)]);
+}
+
+type ReflectionRow = { id: string; title: string; body: string; written_on: string; commitment_id: string | null; principle_id: string | null; version: number; updated_at: number };
+const toReflection = (r: ReflectionRow): Reflection => ({ id: r.id, title: r.title, body: r.body, writtenOn: r.written_on, commitmentId: r.commitment_id, principleId: r.principle_id, version: r.version, updatedAt: r.updated_at });
+export async function listReflections(): Promise<Reflection[]> {
+  return (await db.select<ReflectionRow>('SELECT id, title, body, written_on, commitment_id, principle_id, version, updated_at FROM bushido_reflection WHERE deleted = 0 ORDER BY written_on DESC, created_at DESC')).map(toReflection);
+}
+export async function getReflection(id: string): Promise<Reflection | null> {
+  const r = (await db.select<ReflectionRow>('SELECT id, title, body, written_on, commitment_id, principle_id, version, updated_at FROM bushido_reflection WHERE id = ? AND deleted = 0', [id]))[0];
+  return r ? toReflection(r) : null;
+}
+/**
+ * Save a reflection. A new one is created once (its id is made when the editor opens); an edit is
+ * guarded on the version it started from. Returns the newer saved text when another window saved
+ * first, so both can be compared before either replaces the other.
+ */
+export async function saveReflection(r: Omit<Reflection, 'version' | 'updatedAt'>, baseVersion: number | null): Promise<{ ok: true } | { ok: false; newer: Reflection }> {
+  const now = Date.now();
+  const f = { title: r.title.trim(), body: r.body, written_on: r.writtenOn, commitment_id: r.commitmentId, principle_id: r.principleId };
+  const ok = baseVersion === null
+    ? await db.tx([{ sql: `INSERT INTO bushido_reflection (id, title, body, written_on, commitment_id, principle_id, version, created_at, updated_at, deleted) SELECT ?, ?, ?, ?, ?, ?, 1, ?, ?, 0 WHERE NOT EXISTS (SELECT 1 FROM bushido_reflection WHERE id = ?)`, bind: [r.id, ...Object.values(f), now, now, r.id], must: true }, outbox('bushido_reflection', r.id, { ...f, version: 1, created_at: now, updated_at: now, deleted: 0 })])
+    : await db.tx([{ sql: 'UPDATE bushido_reflection SET title = ?, body = ?, written_on = ?, commitment_id = ?, principle_id = ?, version = ?, updated_at = ? WHERE id = ? AND version = ? AND deleted = 0', bind: [...Object.values(f), baseVersion + 1, now, r.id, baseVersion], must: true }, outbox('bushido_reflection', r.id, { ...f, version: baseVersion + 1, updated_at: now })]);
+  if (ok) return { ok: true };
+  const newer = await getReflection(r.id);
+  // A create retried after it landed: same text, nothing to compare.
+  if (newer && baseVersion === null && newer.body === r.body && newer.title === f.title) return { ok: true };
+  return newer ? { ok: false, newer } : { ok: true };
+}
+export async function deleteReflection(id: string): Promise<void> {
+  const now = Date.now();
+  await db.tx([{ sql: 'UPDATE bushido_reflection SET deleted = 1, updated_at = ? WHERE id = ?', bind: [now, id] }, outbox('bushido_reflection', id, { deleted: 1, updated_at: now }, true)]);
+}
+/** Forge pages Dan can link to, and whether a linked one still exists. */
+export async function linkablePages(): Promise<Array<{ id: string; title: string; studioId: string; studioName: string }>> {
+  return db.select<{ id: string; title: string; studioId: string; studioName: string }>(
+    'SELECT p.id, p.title, p.studio_id AS studioId, s.name AS studioName FROM forge_page p JOIN studio s ON s.id = p.studio_id WHERE p.retired = 0 AND s.deleted = 0 ORDER BY s.name, p.title'
+  );
 }

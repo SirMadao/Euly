@@ -20,3 +20,4 @@ export * from './ascension';
 export * from './chronos';
 export * from './shapes';
 export * from './rhythm';
+export * from './bushido';

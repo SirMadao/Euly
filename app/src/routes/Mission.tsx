@@ -116,6 +116,7 @@ export function MissionControl() {
   if (goal) return <GoalView goal={goal} milestones={(milestones.data ?? []).filter((m) => m.goalId === goal.id)} results={results.data} now={now} />;
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
+      <p className="m-0 flex flex-wrap gap-[var(--space-md)]"><a href="#/bushido">Bushido · principles, commitments and reflections</a><a href="#/chronos">Chronos</a></p>
       <TopThree now={now} goals={goals.data ?? []} milestones={milestones.data ?? []} results={results.data} />
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <Goals goals={goals.data} milestones={milestones.data ?? []} results={results.data} />
