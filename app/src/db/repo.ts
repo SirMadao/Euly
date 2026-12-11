@@ -745,8 +745,23 @@ export async function updateItem(base: Item, after: Item): Promise<UpdateResult>
   return { ok: false, current, fields: c ? keys.filter((k) => c[k] !== b[k]) : [] };
 }
 
-export async function deleteItem(id: string): Promise<void> {
-  await db.tx([{ sql: 'UPDATE athena_item SET deleted = 1, updated_at = ? WHERE id = ?', bind: [Date.now(), id] }, outbox('athena_item', id, { deleted: 1 }, true)]);
+/**
+ * Delete an item and, in the same transaction, retire everything that points at it: studio and
+ * subject links, collection and reading-list places, and quote collection memberships of the item and its highlights. Nothing
+ * is left behind to show as "Unavailable" elsewhere (module review, Athena delete).
+ */
+export async function deleteItem(id: string): Promise<boolean> {
+  const now = Date.now();
+  const [links, members, quoteMembers] = await Promise.all([
+    db.select<{ id: string }>('SELECT id FROM athena_link WHERE item_id = ? AND deleted = 0', [id]),
+    db.select<{ id: string }>('SELECT id FROM athena_member WHERE item_id = ? AND deleted = 0', [id]),
+    db.select<{ id: string }>('SELECT id FROM quote_member WHERE deleted = 0 AND (quote_id = ? OR quote_id IN (SELECT id FROM athena_note WHERE item_id = ?))', [id, id])
+  ]);
+  const retire = (tbl: string, rows: Array<{ id: string }>): Stmt[] => rows.flatMap((r) => [{ sql: `UPDATE ${tbl} SET deleted = 1 WHERE id = ?`, bind: [r.id] }, outbox(tbl, r.id, { deleted: 1 }, true)]);
+  return db.tx([
+    { sql: 'UPDATE athena_item SET deleted = 1, updated_at = ? WHERE id = ? AND deleted = 0', bind: [now, id] }, outbox('athena_item', id, { deleted: 1, updated_at: now }, true),
+    ...retire('athena_link', links), ...retire('athena_member', members), ...retire('quote_member', quoteMembers)
+  ], true);
 }
 
 type NoteRow = { id: string; item_id: string; kind: 'note' | 'highlight'; text: string; excerpt: string; locator: string; seconds: number | null; in_quotes: number; in_cockpit: number; created_at: number };
@@ -771,7 +786,10 @@ export async function deleteNote(id: string): Promise<void> {
 }
 
 export async function listLinks(): Promise<Link[]> {
-  return (await db.select<{ id: string; item_id: string; target_type: 'studio' | 'subject'; target_id: string; label: string }>('SELECT id, item_id, target_type, target_id, label FROM athena_link WHERE deleted = 0 ORDER BY created_at'))
+  // A link whose item was deleted (a tombstone restored from a backup, or a delete from before
+  // links were retired with it) is hidden. A link whose item isn't on this device at all is kept,
+  // so it can be unlinked.
+  return (await db.select<{ id: string; item_id: string; target_type: 'studio' | 'subject'; target_id: string; label: string }>('SELECT l.id, l.item_id, l.target_type, l.target_id, l.label FROM athena_link l LEFT JOIN athena_item i ON i.id = l.item_id WHERE l.deleted = 0 AND coalesce(i.deleted, 0) = 0 ORDER BY l.created_at'))
     .map((r) => ({ id: r.id, itemId: r.item_id, targetType: r.target_type, targetId: r.target_id, label: r.label }));
 }
 /** One relationship per item and target: the id is derived, so a retried link is a no-op. */
