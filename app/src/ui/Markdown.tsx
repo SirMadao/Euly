@@ -1,69 +1,92 @@
 // A small, safe Markdown renderer for studio pages: builds React elements (never HTML strings).
-// Supports headings, lists, blockquotes and Obsidian callouts, fenced code, paragraphs, **bold**,
-// *italic*, `code`, http(s) links, [[wikilinks]], ![[athena:id|Title]] embeds and #tags.
-import { Fragment, type ReactNode } from 'react';
-import { athenaId, linkLabel, parseLinks, type WikiLink } from '@euly/shared';
+// Supports headings, lists with checkboxes, blockquotes and Obsidian callouts, fenced code,
+// paragraphs, **bold**, *italic*, `code`, http(s) links, [[wikilinks]] and ![[athena:id|Title]] embeds.
+//
+// With `onEdit`, it behaves like Obsidian's live preview: click a block to edit its Markdown in
+// place (saved when focus leaves, Escape cancels), tick checkboxes directly, and add text at the end.
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { parseLinks, sameTitle, type WikiLink } from '@euly/shared';
 
 export type MdContext = {
   link: (l: WikiLink, key: string) => ReactNode;
   embed: (l: WikiLink, key: string) => ReactNode;
-  tag: (t: string, key: string) => ReactNode;
 };
 
-type Block =
-  | { k: 'h'; level: number; text: string; line: number }
+type Item = { text: string; line: number; checked: boolean | null };
+type Block = { start: number; end: number } & (
+  | { k: 'h'; level: number; text: string }
   | { k: 'p'; text: string }
-  | { k: 'ul' | 'ol'; items: string[] }
+  | { k: 'ul' | 'ol'; items: Item[] }
   | { k: 'quote'; title: string | null; lines: string[] }
   | { k: 'code'; text: string }
-  | { k: 'embed'; text: string };
+  | { k: 'embed'; text: string }
+);
+
+const LIST = /^\s*([-*+]|\d+[.)])(?:\s+(.*))?$/;
+const splitLines = (src: string) => src.replace(/\r\n/g, '\n').split('\n');
 
 export function blocks(src: string): Block[] {
-  const lines = src.replace(/\r\n/g, '\n').split('\n');
+  const lines = splitLines(src);
   const out: Block[] = [];
   let i = 0;
   while (i < lines.length) {
+    const start = i;
     const line = lines[i]!;
     if (/^\s*```/.test(line)) {
       const buf: string[] = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i]!)) buf.push(lines[i++]!);
-      i++;
-      out.push({ k: 'code', text: buf.join('\n') });
+      i = Math.min(i + 1, lines.length);
+      out.push({ k: 'code', text: buf.join('\n'), start, end: i });
       continue;
     }
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (h) { out.push({ k: 'h', level: h[1]!.length, text: h[2]!, line: i }); i++; continue; }
-    if (/^\s*!\[\[[^\]]+\]\]\s*$/.test(line)) { out.push({ k: 'embed', text: line.trim() }); i++; continue; }
+    if (h) { i++; out.push({ k: 'h', level: h[1]!.length, text: h[2]!, start, end: i }); continue; }
+    if (/^\s*!\[\[[^\]]+\]\]\s*$/.test(line)) { i++; out.push({ k: 'embed', text: line.trim(), start, end: i }); continue; }
     if (/^\s*>/.test(line)) {
       const buf: string[] = [];
       while (i < lines.length && /^\s*>/.test(lines[i]!)) buf.push(lines[i++]!.replace(/^\s*>\s?/, ''));
       const c = /^\[!(\w+)\][-+]?\s*(.*)$/.exec(buf[0] ?? '');
-      out.push({ k: 'quote', title: c ? c[2] || c[1]!.charAt(0).toUpperCase() + c[1]!.slice(1) : null, lines: c ? buf.slice(1) : buf });
+      out.push({ k: 'quote', title: c ? c[2] || c[1]!.charAt(0).toUpperCase() + c[1]!.slice(1) : null, lines: c ? buf.slice(1) : buf, start, end: i });
       continue;
     }
-    const li = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    const li = LIST.exec(line);
     if (li) {
       const ordered = /\d/.test(li[1]!);
-      const items: string[] = [];
+      const items: Item[] = [];
       while (i < lines.length) {
-        const m = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]!);
+        const m = LIST.exec(lines[i]!);
         if (!m || /\d/.test(m[1]!) !== ordered) break;
-        items.push(m[2]!.replace(/^\[( |x)\]\s*/i, (_, x: string) => (x === ' ' ? '☐ ' : '☑ ')));
+        const body = m[2] ?? '';
+        const cb = /^\[( |x|X)\]\s*/.exec(body);
+        items.push({ text: cb ? body.slice(cb[0].length) : body, line: i, checked: cb ? cb[1] !== ' ' : null });
         i++;
       }
-      out.push({ k: ordered ? 'ol' : 'ul', items });
+      out.push({ k: ordered ? 'ol' : 'ul', items, start, end: i });
       continue;
     }
     if (!line.trim()) { i++; continue; }
     const buf: string[] = [];
     while (i < lines.length && lines[i]!.trim() && !/^(#{1,6}\s|\s*>|\s*([-*+]|\d+[.)])\s|\s*```)/.test(lines[i]!)) buf.push(lines[i++]!);
-    out.push({ k: 'p', text: buf.join('\n') });
+    out.push({ k: 'p', text: buf.join('\n'), start, end: i });
   }
   return out;
 }
 
-const INLINE = /(!?\[\[[^[\]\n]+?\]\])|(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s)]+)|((?:^|(?<=[\s(]))#[A-Za-z][\w/-]*)/g;
+/** Toggle the checkbox on one line of the source; everything else is kept byte for byte. */
+export function toggleCheckbox(src: string, line: number): string {
+  const lines = splitLines(src);
+  lines[line] = lines[line]!.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[( |x|X)\]/, (_, pre: string, x: string) => `${pre}[${x === ' ' ? 'x' : ' '}]`);
+  return lines.join('\n');
+}
+/** Replace lines [start, end) with `text`. */
+export function replaceLines(src: string, start: number, end: number, text: string): string {
+  const lines = splitLines(src);
+  return [...lines.slice(0, start), ...(text === '' ? [] : text.split('\n')), ...lines.slice(end)].join('\n');
+}
+
+// Obsidian tag links (#[[chess]]) are dropped; plain #tags stay as ordinary text.
+const INLINE = /(#\[\[[^[\]\n]+?\]\])|(!?\[\[[^[\]\n]+?\]\])|(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*|_[^_\s][^_]*_)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))|(https?:\/\/[^\s)]+)/g;
 
 export function inline(text: string, ctx: MdContext, kp: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -71,13 +94,13 @@ export function inline(text: string, ctx: MdContext, kp: string): ReactNode[] {
   for (const m of text.matchAll(INLINE)) {
     if (m.index! > last) out.push(text.slice(last, m.index));
     const k = `${kp}-${n++}`;
-    if (m[1]) { const l = parseLinks(m[1])[0]!; out.push(l.embed ? ctx.embed(l, k) : ctx.link(l, k)); }
-    else if (m[2]) out.push(<code key={k}>{m[2].slice(1, -1)}</code>);
-    else if (m[3]) out.push(<strong key={k}>{inline(m[3].slice(2, -2), ctx, k)}</strong>);
-    else if (m[4]) out.push(<em key={k}>{inline(m[4].slice(1, -1), ctx, k)}</em>);
-    else if (m[5]) out.push(<a key={k} href={m[6]} target="_blank" rel="noreferrer">{/^\[([^\]]+)\]/.exec(m[5])![1]}</a>);
-    else if (m[7]) out.push(<a key={k} href={m[7]} target="_blank" rel="noreferrer">{m[7]}</a>);
-    else if (m[8]) out.push(ctx.tag(m[8].slice(1).toLowerCase(), k));
+    if (m[1]) { /* tag link: not shown */ }
+    else if (m[2]) { const l = parseLinks(m[2])[0]!; out.push(l.embed ? ctx.embed(l, k) : ctx.link(l, k)); }
+    else if (m[3]) out.push(<code key={k}>{m[3].slice(1, -1)}</code>);
+    else if (m[4]) out.push(<strong key={k}>{inline(m[4].slice(2, -2), ctx, k)}</strong>);
+    else if (m[5]) out.push(<em key={k}>{inline(m[5].slice(1, -1), ctx, k)}</em>);
+    else if (m[6]) out.push(<a key={k} href={m[7]} target="_blank" rel="noreferrer">{/^\[([^\]]+)\]/.exec(m[6])![1]}</a>);
+    else if (m[8]) out.push(<a key={k} href={m[8]} target="_blank" rel="noreferrer">{m[8]}</a>);
     last = m.index! + m[0].length;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -85,34 +108,112 @@ export function inline(text: string, ctx: MdContext, kp: string): ReactNode[] {
 }
 
 const withBreaks = (text: string, ctx: MdContext, kp: string) => text.split('\n').map((l, i) => <Fragment key={i}>{i > 0 && <br />}{inline(l, ctx, `${kp}-${i}`)}</Fragment>);
+const plain = (s: string) => s.replace(/#\[\[[^\]]+\]\]/g, '').trim().replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, t: string, a?: string) => a ?? t).replace(/[*_`]/g, '');
 
-export function Markdown({ source, ctx }: { source: string; ctx: MdContext }) {
+function renderBlock(b: Block, ctx: MdContext, k: string, onToggle?: (line: number) => void): ReactNode {
+  switch (b.k) {
+    case 'h': {
+      const H = (`h${Math.min(6, b.level + 2)}`) as 'h3';
+      return <H className="m-0">{inline(b.text, ctx, k)}</H>;
+    }
+    case 'p': return <p className="m-0">{withBreaks(b.text, ctx, k)}</p>;
+    case 'ul': case 'ol': {
+      const L = b.k;
+      const tasks = b.items.some((it) => it.checked !== null);
+      return (
+        <L className={`m-0 flex flex-col gap-[var(--space-xs)] ${tasks ? 'list-none pl-0' : 'pl-[var(--space-lg)]'}`}>
+          {b.items.map((it, j) => (
+            <li key={j}>
+              {it.checked === null ? inline(it.text, ctx, `${k}-${j}`) : (
+                <label className="inline-flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)] cursor-pointer" style={{ textDecoration: it.checked ? 'line-through' : undefined, color: it.checked ? 'var(--text-muted)' : undefined }}>
+                  <input type="checkbox" className="h-5 w-5" checked={it.checked} disabled={!onToggle} onChange={() => onToggle?.(it.line)} aria-label={plain(it.text)} />
+                  <span>{inline(it.text, ctx, `${k}-${j}`)}</span>
+                </label>
+              )}
+            </li>
+          ))}
+        </L>
+      );
+    }
+    case 'code': return <pre className="m-0 p-[var(--space-md)] rounded-control bg-surface-raised overflow-x-auto"><code>{b.text}</code></pre>;
+    case 'embed': return ctx.embed(parseLinks(b.text)[0]!, k);
+    case 'quote':
+      return (
+        <blockquote className="m-0 rounded-control bg-surface-raised p-[var(--space-md)] flex flex-col gap-[var(--space-xs)]" style={{ borderLeft: '3px solid var(--accent)' }}>
+          {b.title && <p className="m-0 font-[number:var(--weight-medium)]">{inline(b.title, ctx, `${k}t`)}</p>}
+          {b.lines.length > 0 && <p className="m-0">{withBreaks(b.lines.join('\n'), ctx, k)}</p>}
+        </blockquote>
+      );
+  }
+}
+
+const INTERACTIVE = 'a, button, input, textarea, select, label, summary';
+
+export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: string; ctx: MdContext; onEdit?: (body: string) => void; title?: string }) {
+  // Show an edit at once while it saves; the saved text replaces it when the page reloads.
+  const [optimistic, setOptimistic] = useState<string | null>(null);
+  useEffect(() => setOptimistic(null), [saved]);
+  const source = optimistic ?? saved;
+  const onEdit = save ? (body: string) => { setOptimistic(body); save(body); } : undefined;
+  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [draft, setDraft] = useState('');
+  let list = blocks(source);
+  // A note that starts with its own title (# Caro-Kann Defence) doesn't repeat it under the page heading.
+  const first = list[0];
+  const hidden = title && first?.k === 'h' && first.level === 1 && sameTitle(first.text, title) ? first : null;
+  if (hidden) list = list.slice(1);
+  const lines = splitLines(source);
+
+  const open = (i: number | 'new') => {
+    setDraft(i === 'new' ? '' : lines.slice(list[i]!.start, list[i]!.end).join('\n'));
+    setEditing(i);
+  };
+  const commit = () => {
+    if (editing === null || !onEdit) return;
+    let next = source;
+    if (editing === 'new') { if (draft.trim()) next = `${source.replace(/\s+$/, '')}${source.trim() ? '\n\n' : ''}${draft}\n`; }
+    else { const b = list[editing]!; next = replaceLines(source, b.start, b.end, draft); }
+    setEditing(null);
+    if (next !== source) onEdit(next);
+  };
+  const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Escape') { e.preventDefault(); setEditing(null); }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commit(); }
+  };
+  const click = (i: number) => (e: MouseEvent) => { if (onEdit && !(e.target as HTMLElement).closest(INTERACTIVE)) open(i); };
+
   return (
     <div className="md flex flex-col gap-[var(--space-md)]">
-      {blocks(source).map((b, i) => {
-        const k = `b${i}`;
-        switch (b.k) {
-          case 'h': {
-            const H = (`h${Math.min(6, b.level + 2)}`) as 'h3';
-            return <H key={k} className="m-0">{inline(b.text, ctx, k)}</H>;
-          }
-          case 'p': return <p key={k} className="m-0">{withBreaks(b.text, ctx, k)}</p>;
-          case 'ul': return <ul key={k} className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">{b.items.map((t, j) => <li key={j}>{inline(t, ctx, `${k}-${j}`)}</li>)}</ul>;
-          case 'ol': return <ol key={k} className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">{b.items.map((t, j) => <li key={j}>{inline(t, ctx, `${k}-${j}`)}</li>)}</ol>;
-          case 'code': return <pre key={k} className="m-0 p-[var(--space-md)] rounded-control bg-surface-raised overflow-x-auto"><code>{b.text}</code></pre>;
-          case 'embed': return <Fragment key={k}>{ctx.embed(parseLinks(b.text)[0]!, k)}</Fragment>;
-          case 'quote':
-            return (
-              <blockquote key={k} className="m-0 rounded-control bg-surface-raised p-[var(--space-md)] flex flex-col gap-[var(--space-xs)]" style={{ borderLeft: 'var(--layout-stroke, 3px) solid var(--accent)' }}>
-                {b.title && <p className="m-0 font-[number:var(--weight-medium)]">{inline(b.title, ctx, `${k}t`)}</p>}
-                {b.lines.length > 0 && <p className="m-0">{withBreaks(b.lines.join('\n'), ctx, k)}</p>}
-              </blockquote>
-            );
-        }
-      })}
+      {list.map((b, i) => (editing === i ? (
+        <BlockEditor key={`e${i}`} value={draft} onChange={setDraft} onBlur={commit} onKeyDown={keys} />
+      ) : (
+        <div key={`b${i}`} onClick={click(i)} className={onEdit ? 'md-block' : undefined}
+          {...(onEdit ? { tabIndex: 0, onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); open(i); } } } : {})}>
+          {renderBlock(b, ctx, `b${i}`, onEdit ? (line) => onEdit(toggleCheckbox(source, line)) : undefined)}
+        </div>
+      )))}
+      {onEdit && (editing === 'new' ? (
+        <BlockEditor value={draft} onChange={setDraft} onBlur={commit} onKeyDown={keys} />
+      ) : (
+        <button type="button" className="md-add" onClick={() => open('new')}>{list.length ? 'Click to add text' : 'This page is empty. Click to write.'}</button>
+      ))}
     </div>
   );
 }
 
-/** Plain-text label of an embed that isn't an Athena item (attachments, plugin embeds). */
-export const embedText = (l: WikiLink) => (athenaId(l) ? null : linkLabel(l));
+function BlockEditor({ value, onChange, onBlur, onKeyDown }: { value: string; onChange: (v: string) => void; onBlur: () => void; onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const t = ref.current!;
+    t.focus();
+    t.setSelectionRange(t.value.length, t.value.length);
+  }, []);
+  useEffect(() => { const t = ref.current!; t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }, [value]);
+  return (
+    <textarea ref={ref} aria-label="Edit text (Markdown). Click away to save, Escape to cancel." value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} onKeyDown={onKeyDown}
+      className="w-full rounded-control border border-accent bg-canvas text-text p-[var(--space-sm)] font-mono text-[length:var(--size-body)] resize-none" />
+  );
+}
+
+/** Label of an embed that isn't an Athena item (attachments, plugin embeds). */
+export const embedText = (l: WikiLink) => (l.target.startsWith('athena:') ? null : l.alias ?? l.target);

@@ -56,3 +56,11 @@ a { color: var(--accent); }
 .wikilink, .md a { display: inline-block; min-height: var(--layout-target); line-height: var(--layout-target); }
 .md blockquote { forced-color-adjust: auto; }
 dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+/* Live preview editing (studio pages): a block shows it can be edited; "Click to add text" is a quiet target. */
+.md-block { border-radius: var(--radius-control); cursor: text; margin: 0 calc(-1 * var(--space-xs)); padding: 0 var(--space-xs); }
+.md-block:hover { background: var(--surface-raised); }
+.md-add { display: flex; align-items: center; min-height: var(--layout-target); background: transparent; border: 1px dashed var(--border); border-radius: var(--radius-control); color: var(--text-muted); padding: 0 var(--space-md); cursor: text; font: inherit; text-align: left; }
+.md-add:hover { color: var(--text); border-color: var(--text-muted); }
+.md h3 { font-size: var(--size-section); font-weight: var(--weight-semibold); }
+.md h4 { font-size: calc(var(--size-body) * 1.15); font-weight: var(--weight-semibold); }
+.md h5, .md h6 { font-size: var(--size-body); font-weight: var(--weight-semibold); }

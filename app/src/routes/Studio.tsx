@@ -253,12 +253,12 @@ function FindPage({ studio, pages, sections, onPick }: { studio: Studio; pages: 
   const [q, setQ] = useState('');
   const t = q.trim().toLowerCase().replace(/^#/, '');
   const results = t
-    ? pages.filter((p) => p.title.toLowerCase().includes(t) || p.aliases.some((a) => a.toLowerCase().includes(t)) || pageTags(p).some((x) => x.includes(t))).slice(0, 30)
+    ? pages.filter((p) => p.title.toLowerCase().includes(t) || p.aliases.some((a) => a.toLowerCase().includes(t))).slice(0, 30)
     : recent(studio.id).map((id) => pages.find((p) => p.id === id)).filter((p): p is Page => !!p);
   const open = (p: Page) => { onPick(); go(studioHref(studio.id, `page:${p.id}`)); };
   return (
     <div className="flex flex-col gap-[var(--space-sm)]">
-      <Field label="Search titles, aliases and tags">
+      <Field label="Search page titles">
         <input className={inputClass} value={q} autoFocus onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) { e.preventDefault(); open(results[0]); } }} />
       </Field>
       <p role="status" className="m-0 text-text-muted text-[length:var(--size-caption)]">{t ? `${results.length} match${results.length === 1 ? '' : 'es'}` : 'Recent pages'}</p>
@@ -297,6 +297,14 @@ function PageView({ studio, page, pages, sections, from }: { studio: Studio; pag
   const back = useMemo(() => backlinks(page.id, pages), [page.id, pages]);
   const section = sections.find((s) => s.key === page.section);
   const ctx = useMdContext(studio, page, pages, items.data ?? null);
+  const [clash, setClash] = useState<{ mine: string } | null>(null);
+  const [saveErr, setSaveErr] = useState<string | null>(null);
+  // Live editing saves one block at a time against the version on screen (guarded, as in the editor).
+  async function saveBody(body: string) {
+    setSaveErr(null);
+    const r = await savePage(page, { title: page.title, section: page.section, type: page.type, aliases: page.aliases, tags: page.tags, body });
+    if (!r.ok) { if (r.current) setClash({ mine: body }); else setSaveErr(r.reason); }
+  }
 
   if (editing) return <PageEditor studio={studio} page={page} pages={pages} sections={sections} items={items.data ?? []} onDone={() => setEditing(false)} />;
   return (
@@ -308,17 +316,28 @@ function PageView({ studio, page, pages, sections, from }: { studio: Studio; pag
           {page.aliases.length > 0 && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Also called {page.aliases.join(', ')}</p>}
         </div>
         <div className="flex flex-wrap gap-[var(--space-sm)]">
-          <Button onClick={() => setEditing(true)}>Edit page</Button>
+          <Button onClick={() => setEditing(true)}>Page details</Button>
           {page.type !== 'daily' && <Button onClick={() => setRetiring(true)}>Retire page</Button>}
         </div>
       </header>
       {retiring && <RetirePage page={page} pages={pages} back={back} onCancel={() => setRetiring(false)} onDone={() => go(studioHref(studio.id, `section:${page.section}`))} />}
       {page.type === 'daily' && page.day && <DailySessions studio={studio} day={page.day} />}
       {page.type === 'roadmap' && <DefinitionRoadmap studio={studio} />}
-      {page.body.trim() ? <Markdown source={page.body} ctx={ctx} /> : <p className="m-0 text-text-muted">This page is empty. Choose Edit page to write.</p>}
-      {pageTags(page).length > 0 && (
-        <p className="m-0 flex flex-wrap gap-[var(--space-sm)]"><span className="text-text-muted">Tags</span>{pageTags(page).map((t) => <a key={t} href={studioHref(studio.id, `tag:${t}`)} className="inline-flex items-center min-h-[var(--layout-target)]">#{t}</a>)}</p>
+      <Markdown key={clash ? "clash" : "live"} source={page.body} ctx={ctx} title={page.title} onEdit={saveBody} />
+      {clash && (
+        <Panel title="This page changed in another window">
+          <p className="m-0">Your edit wasn't saved over it. Choose which text to keep.</p>
+          <div className="grid gap-[var(--space-md)] md:grid-cols-2">
+            <div><p className="m-0 font-[number:var(--weight-medium)]">Your edit</p><pre className="whitespace-pre-wrap m-0">{clash.mine}</pre></div>
+            <div><p className="m-0 font-[number:var(--weight-medium)]">Saved version</p><pre className="whitespace-pre-wrap m-0">{page.body}</pre></div>
+          </div>
+          <div className="flex flex-wrap gap-[var(--space-sm)]">
+            <Button variant="primary" onClick={() => { const mine = clash.mine; setClash(null); void saveBody(mine); }}>Keep my edit</Button>
+            <Button onClick={() => setClash(null)}>Keep the saved version</Button>
+          </div>
+        </Panel>
       )}
+      {saveErr && <Alert>{saveErr}</Alert>}
       <Panel title="Linked from">
         {back.length === 0 ? <p className="m-0 text-text-muted">No backlinks yet.</p> : (
           <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
@@ -355,8 +374,7 @@ function useMdContext(studio: Studio, page: Page, pages: Page[], items: Item[] |
         </span>
       );
     },
-    embed: (l, key) => <Embed key={key} link={l} items={items} />,
-    tag: (t, key) => <a key={key} href={studioHref(studio.id, `tag:${t}`)}>#{t}</a>
+    embed: (l, key) => <Embed key={key} link={l} items={items} />
   };
 }
 
@@ -538,8 +556,7 @@ function PageEditor({ studio, page, pages, sections, items, onDone }: { studio: 
   }
   const ctx: MdContext = {
     link: (l, k) => { const r = resolveTarget(l.target, pages); return r.kind === 'page' ? <span key={k} className="text-accent">{linkLabel(l)}</span> : <span key={k} className="text-text-muted underline decoration-dotted">{linkLabel(l)} (no page)</span>; },
-    embed: (l, k) => <Embed key={k} link={l} items={items} />,
-    tag: (t, k) => <span key={k} className="text-accent">#{t}</span>
+    embed: (l, k) => <Embed key={k} link={l} items={items} />
   };
 
   return (
@@ -551,7 +568,6 @@ function PageEditor({ studio, page, pages, sections, items, onDone }: { studio: 
       <SectionAndType sections={sections} section={d.section} type={d.type} onSection={(k) => setD({ ...d, section: k })} onType={(t) => setD({ ...d, type: t })} />
       <div className="grid gap-[var(--space-md)] sm:grid-cols-2">
         <Field label="Aliases (comma separated)"><input className={inputClass} value={d.aliases} onChange={(e) => setD({ ...d, aliases: e.target.value })} /></Field>
-        <Field label="Tags (comma separated)"><input className={inputClass} value={d.tags} onChange={(e) => setD({ ...d, tags: e.target.value })} /></Field>
       </div>
       <div role="tablist" aria-label="Editor" className="flex gap-[var(--space-sm)]">
         {(['edit', 'preview'] as const).map((t) => <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control border cursor-pointer text-text ${tab === t ? 'border-accent bg-surface-raised' : 'border-border bg-transparent'}`}>{t === 'edit' ? 'Edit' : 'Preview'}</button>)}
@@ -565,7 +581,7 @@ function PageEditor({ studio, page, pages, sections, items, onDone }: { studio: 
               onChange={(e) => { setD({ ...d, body: e.target.value }); setCaret(e.target.selectionStart); }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)} />
           </Field>
-          <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Type [[ to link a page in this studio. [[Page|your words]] keeps your wording; #tag adds a tag.</p>
+          <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Type [[ to link a page in this studio. [[Page|your words]] keeps your wording.</p>
           {typing && (
             <div aria-label="Link suggestions" role="group" className="flex flex-wrap gap-[var(--space-sm)]">
               {suggestions.length === 0 ? <span className="text-text-muted">No page matches “{typing[1]}”. Saving keeps it as a link with no page yet.</span> : suggestions.map((p) => (
