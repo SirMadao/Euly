@@ -61,3 +61,7 @@ test('if Edge needs permission again, a one-click notice saves the backup', asyn
   await expect(page.getByText(/Weekly backup saved: euly-backup-/)).toBeVisible();
   expect(await backupFiles(page)).toHaveLength(1);
 });
+
+test.afterEach(async ({ page }, info) => {
+  if (info.status !== info.expectedStatus && !page.isClosed()) console.log('[page text]', (await page.locator('main').innerText().catch(() => '')).slice(0, 1500));
+});

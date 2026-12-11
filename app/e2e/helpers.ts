@@ -21,10 +21,15 @@ export async function activity(page: Page, name: string) {
 
 /** A real directory inside the origin's private file system, standing in for the folder picker. */
 export const FOLDER_STUB = `
+  console.log('[stub]', location.href, typeof FileSystemHandle, typeof FileSystemDirectoryHandle, typeof navigator.storage?.getDirectory, isSecureContext);
   window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Euly backups', { create: true });
-  const q = FileSystemHandle.prototype.queryPermission;
-  FileSystemHandle.prototype.queryPermission = async function (d) { return localStorage.getItem('test-permission') || (q ? q.call(this, d) : 'granted'); };
-  FileSystemHandle.prototype.requestPermission = async function () { localStorage.removeItem('test-permission'); return 'granted'; };
+  const base = self.FileSystemHandle ? FileSystemHandle.prototype
+    : self.FileSystemDirectoryHandle ? Object.getPrototypeOf(FileSystemDirectoryHandle.prototype) : null;
+  if (base) {
+    const q = base.queryPermission;
+    base.queryPermission = async function (d) { return localStorage.getItem('test-permission') || (q ? q.call(this, d) : 'granted'); };
+    base.requestPermission = async function () { localStorage.removeItem('test-permission'); return 'granted'; };
+  }
 `;
 export const backupFiles = (page: Page) => page.evaluate(async () => {
   const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Euly backups', { create: true });
