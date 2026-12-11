@@ -11,6 +11,7 @@ import { gameOn, listExams, listStudios, studioEvidence } from '../db/repo';
 import { displayAuthor, eligibleQuotes, londonParts, pickDaily, practiceSuggestions } from '@euly/shared';
 import { getDailyPick, getMeta, listAllQuotes, listQuoteCollections, setDailyPick } from '../db/repo';
 import { FAVOURITES_COCKPIT } from './Quotes';
+import { CalendarPanel } from './CalendarPanel';
 
 export function Cockpit() {
   const now = useNow(1000);
@@ -67,9 +68,7 @@ export function Cockpit() {
             <p className="m-0 text-text-muted">Level unavailable</p>
           )}
         </Panel>
-        <Panel title="Calendar" description="Connects to Google Calendar in week 2.">
-          <p className="m-0 text-text-muted">Not connected yet.</p>
-        </Panel>
+        <CalendarPanel now={now} />
         <div className="flex flex-col gap-[var(--space-xl)]">
           <AcademyPriorities now={now} />
           <ForgeSuggestions />

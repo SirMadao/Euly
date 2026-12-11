@@ -1,3 +1,4 @@
+import { CAL_CACHE, CAL_SELECTED } from './CalendarPanel';
 import { duration } from '../ui/format';
 import { useEffect, useState } from 'react';
 import { db } from '../db/client';
@@ -153,12 +154,14 @@ export function Settings() {
 
 function GooglePanel() {
   const sheet = useLive(() => getMeta('academy.sheet'));
+  const cal = useLive(() => getMeta(CAL_SELECTED));
   const [msg, setMsg] = useState<string | null>(null);
   return (
-    <Panel title="Google" description="Euly asks Google for read-only access to your Sheets when you refresh Academy. The sign-in lasts about an hour and is never saved.">
+    <Panel title="Google" description="Euly asks Google for read-only access to your Sheets when you refresh Academy, and to your Calendar when you connect it in Cockpit. Each sign-in lasts about an hour and is never saved; today's agenda is kept on this PC.">
       <p className="m-0 text-text-muted">Topic tracker: {sheet.data ? 'linked' : 'not linked'}</p>
       <div className="flex flex-wrap gap-[var(--space-sm)]">
         {sheet.data && <Button onClick={async () => { await setMeta('academy.sheet', ''); setMsg('Tracker unlinked. Your saved copy stays until you link a Sheet again.'); }}>Unlink tracker</Button>}
+        {cal.data && <Button onClick={async () => { await setMeta(CAL_SELECTED, ''); await setMeta(CAL_CACHE, ''); setMsg('Calendar disconnected and its saved agenda removed from this PC.'); }}>Disconnect Calendar</Button>}
         <Button onClick={() => { signOut(); setMsg('Signed out of Google in Euly.'); }}>Sign out of Google</Button>
       </div>
       {msg && <p role="status" className="m-0 text-text-muted">{msg}</p>}

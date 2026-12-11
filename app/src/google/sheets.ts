@@ -9,13 +9,19 @@ export const spreadsheetIdFrom = (input: string): string | null => {
 };
 
 /** Turns a Google API error into a message that says what to do. Google's own text is kept. */
-export function explainGoogleError(status: number, body: { error?: { message?: string; status?: string; details?: Array<{ reason?: string; metadata?: Record<string, string> }> } } | null): string {
+export function explainGoogleError(status: number, body: { error?: { message?: string; status?: string; details?: Array<{ reason?: string; metadata?: Record<string, string> }> } } | null, api: 'sheets' | 'calendar' = 'sheets'): string {
   const e = body?.error;
   const reasons = (e?.details ?? []).map((d) => d.reason ?? '');
   const google = e?.message ? ` Google said: "${e.message}"` : '';
   if (reasons.includes('SERVICE_DISABLED') || reasons.includes('accessNotConfigured') || /has not been used|is disabled/i.test(e?.message ?? '')) {
     const project = e?.details?.find((d) => d.metadata?.consumer)?.metadata?.consumer?.replace('projects/', '');
-    return `The Google Sheets API is turned off in your Google Cloud project. Open console.cloud.google.com/apis/library/sheets.googleapis.com${project ? `?project=${project}` : ''}, click Enable, wait a minute, then try again.`;
+    const [name, host] = api === 'calendar' ? ['Google Calendar API', 'calendar-json.googleapis.com'] : ['Google Sheets API', 'sheets.googleapis.com'];
+    return `The ${name} is turned off in your Google Cloud project. Open console.cloud.google.com/apis/library/${host}${project ? `?project=${project}` : ''}, click Enable, wait a minute, then try again.`;
+  }
+  if (api === 'calendar') {
+    if (status === 401) return `Google sign-in expired. Press Refresh again.${google}`;
+    if (status === 403) return `Google refused access. Choose the Google account with your calendar and tick the Calendar permission.${google}`;
+    return `Google Calendar error ${status}.${google}`;
   }
   if (status === 401) return `Google sign-in expired. Press Read my Sheet again.${google}`;
   if (status === 403) return `Google refused access. Make sure you chose the Google account that owns the Sheet, and ticked the Sheets permission.${google}`;
