@@ -67,6 +67,33 @@ type IntervalRow = { id: string; session_id: string; activity_id: string; kind: 
 const toSession = (r: SessionRow): Session => ({ id: r.id, activityId: r.activity_id, mode: r.mode, focusMs: r.focus_ms, breakMs: r.break_ms, startedAt: r.started_at, endedAt: r.ended_at });
 const toInterval = (r: IntervalRow): Interval => ({ id: r.id, sessionId: r.session_id, activityId: r.activity_id, kind: r.kind, phase: r.phase, block: r.block, scheduled: r.scheduled === 1, startAt: r.start_at, endAt: r.end_at, deadlineAt: r.deadline_at });
 
+/** What depends on an activity: recorded sessions (history and XP) and live studios. */
+export async function activityUse(id: string): Promise<{ sessions: number; studios: string[] }> {
+  const [n] = await db.select<{ n: number }>('SELECT count(*) AS n FROM session WHERE activity_id = ?', [id]);
+  const studios = (await db.select<{ name: string }>('SELECT name FROM studio WHERE activity_id = ? AND deleted = 0', [id])).map((r) => r.name);
+  return { sessions: n?.n ?? 0, studios };
+}
+
+/**
+ * Delete an activity that has never been used. The guard re-checks inside the transaction, so a
+ * session started in another window meanwhile keeps the activity (returns false: archive instead).
+ */
+export async function deleteActivity(id: string): Promise<boolean> {
+  return db.tx([
+    {
+      sql: 'DELETE FROM activity WHERE id = ? AND NOT EXISTS (SELECT 1 FROM session WHERE activity_id = ?) AND NOT EXISTS (SELECT 1 FROM studio WHERE activity_id = ? AND deleted = 0)',
+      bind: [id, id, id]
+    },
+    outbox('activity', id, {}, true)
+  ], true);
+}
+
+/** Archive hides an activity from Sanctuary and pickers; its sessions, totals and XP stay. */
+export async function setActivityArchived(id: string, archived: boolean): Promise<void> {
+  const now = Date.now();
+  await db.tx([{ sql: 'UPDATE activity SET archived = ?, updated_at = ? WHERE id = ?', bind: [archived ? 1 : 0, now, id] }, outbox('activity', id, { archived: archived ? 1 : 0, updated_at: now })]);
+}
+
 export async function openSession(): Promise<{ session: Session | null; intervals: Interval[] }> {
   const rows = await db.select<SessionRow>('SELECT * FROM session WHERE ended_at IS NULL LIMIT 1');
   if (!rows[0]) return { session: null, intervals: [] };
@@ -423,6 +450,19 @@ export async function createStudio(id: string, name: string, template: string, d
     ...(seedPages ? starterStmts(id, template, []) : sectionStmts(id, spaceFor(template).sections))
   );
   await db.tx(stmts);
+}
+
+/**
+ * Delete a studio: it leaves Forge with its pages, sections and evidence, and Athena links to it
+ * are retired. Its practice activity and recorded sessions stay (archive the activity separately).
+ */
+export async function deleteStudio(id: string): Promise<boolean> {
+  const now = Date.now();
+  const links = await db.select<{ id: string }>("SELECT id FROM athena_link WHERE target_type = 'studio' AND target_id = ? AND deleted = 0", [id]);
+  return db.tx([
+    { sql: 'UPDATE studio SET deleted = 1, updated_at = ? WHERE id = ? AND deleted = 0', bind: [now, id] }, outbox('studio', id, { deleted: 1, updated_at: now }, true),
+    ...links.flatMap((l) => [{ sql: 'UPDATE athena_link SET deleted = 1 WHERE id = ?', bind: [l.id] }, outbox('athena_link', l.id, { deleted: 1 }, true)])
+  ], true);
 }
 
 export async function listMeasurements(studioId: string): Promise<Measurement[]> {
