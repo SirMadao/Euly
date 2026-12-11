@@ -52,6 +52,10 @@ function Root() {
       <div className="p-[var(--space-xl)] flex flex-col gap-[var(--space-lg)] max-w-3xl">
         <h1>Euly can't open its data</h1>
         <p>{status.damaged ? 'The database failed its safety check, so Euly will not write to it. Restore your latest backup below.' : status.error}</p>
+        {/* A fix may already be waiting: offer the new version here too, not only inside the app. */}
+        {triggerUpdate && (
+          <p className="flex flex-wrap items-center gap-[var(--space-sm)]">A new version of Euly is ready and may fix this. <button type="button" className="min-h-[var(--layout-target)] px-[var(--space-lg)] rounded-control border border-accent bg-accent text-on-accent cursor-pointer" onClick={() => triggerUpdate?.()}>Update now</button></p>
+        )}
         <Settings />
       </div>
     );

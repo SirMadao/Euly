@@ -34,7 +34,16 @@ async function open(): Promise<{ integrity: string; migratedFrom: number; versio
       // Both handles are published only once the pool is installed, so a failed install (for
       // example, a closing window still holding the files) is retried in full on this worker.
       const s3 = await sqlite3InitModule();
-      pool = await s3.installOpfsSAHPoolVfs({ name: 'euly', initialCapacity: 12 });
+      const p = await s3.installOpfsSAHPoolVfs({ name: 'euly', initialCapacity: 12 });
+      // Every database, journal and kept copy takes one slot of the pool. Older versions kept a
+      // copy before every upgrade and never removed it, so the pool filled up and the next
+      // upgrade could not open its journal (SQLITE_CANTOPEN, 2026-12-11). Drop all but the two
+      // newest pre-upgrade copies, then make sure there is always room to spare.
+      const copies = (p.getFileNames() as string[]).filter((n) => /^\/pre-migration-v\d+\.db$/.test(n))
+        .sort((a, b) => Number(/\d+/.exec(b)![0]) - Number(/\d+/.exec(a)![0]));
+      for (const old of copies.slice(2)) p.unlink(old);
+      await p.reserveMinimumCapacity(Math.max(24, p.getFileCount() + 8));
+      pool = p;
       sqlite3 = s3;
     } finally {
       quiet = false;
@@ -51,7 +60,8 @@ async function open(): Promise<{ integrity: string; migratedFrom: number; versio
     const from = d.selectValue('PRAGMA user_version') as number;
     const pending = MIGRATIONS.filter((m) => m.version > from);
     if (pending.length && from > 0) {
-      // Keep a copy of the database before every migration.
+      // Keep a copy of the database before every migration (the two newest are kept).
+      await pool.reserveMinimumCapacity(pool.getFileCount() + 8);
       await pool.importDb(`/pre-migration-v${from}.db`, pool.exportFile(DB));
     }
     migrate(d, from);
