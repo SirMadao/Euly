@@ -33,7 +33,8 @@ export type LeaderRequest =
   | { op: 'open' }
   | { op: 'export'; at: number }
   | { op: 'inspect'; bytes: Uint8Array }
-  | { op: 'import'; bytes: Uint8Array };
+  | { op: 'import'; bytes: Uint8Array }
+  | { op: 'rescue' };
 
 export type DbRequest = SharedRequest | LeaderRequest;
 

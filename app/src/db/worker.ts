@@ -64,7 +64,15 @@ async function open(): Promise<{ integrity: string; migratedFrom: number; versio
       await pool.reserveMinimumCapacity(pool.getFileCount() + 8);
       await pool.importDb(`/pre-migration-v${from}.db`, pool.exportFile(DB));
     }
-    migrate(d, from);
+    try {
+      migrate(d, from);
+    } catch (e) {
+      // Out of file slots for the journal: each migration rolls back on failure, so add room and
+      // try once more from wherever it stopped.
+      if (!/CANTOPEN/.test((e as Error).message)) throw e;
+      await pool.reserveMinimumCapacity(pool.getFileCount() + 16);
+      migrate(d, d.selectValue('PRAGMA user_version') as number);
+    }
     db = d;
     return { integrity: check, migratedFrom: from, version: version() };
   } catch (e) {
@@ -370,6 +378,9 @@ async function handle(req: DbRequest): Promise<unknown> {
       return inspect(req.bytes);
     case 'import':
       return importDb(req.bytes);
+    case 'rescue':
+      if (!pool) throw new Error('Euly’s storage could not be opened at all.');
+      return { bytes: (pool.getFileNames() as string[]).includes(DB) ? pool.exportFile(DB) : null, files: pool.getFileNames(), count: pool.getFileCount(), capacity: pool.getCapacity() };
     case 'info':
       return { integrity: integrity(requireDb()), version: version(), files: pool.getFileNames() };
   }
