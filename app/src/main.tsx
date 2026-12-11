@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { App } from './App';
 import { ready, startDb, type OpenStatus } from './db/client';
 import { startAutoBackup } from './files/backup';
+import { cleanImportedQuotes } from './db/repo';
 import { applyTheme } from './ui/theme';
 import { Settings } from './routes/Settings';
 import './styles/app.css';
@@ -11,7 +12,11 @@ import './styles/app.css';
 applyTheme();
 startDb();
 // The weekly backup starts once the database has opened cleanly.
-void ready.then((s) => { if (s.ok) startAutoBackup(); });
+void ready.then((s) => {
+  if (!s.ok) return;
+  startAutoBackup();
+  void cleanImportedQuotes().catch(() => undefined); // retried on the next start
+});
 void navigator.storage?.persist?.();
 
 let triggerUpdate: (() => void) | null = null;

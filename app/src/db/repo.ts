@@ -5,7 +5,7 @@ import {
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
-  observeTopics, readingChanged, type AcademyObservation, type TopicObs, type ReadingObs,
+  observeTopics, readingChanged, cleanQuoteText, type AcademyObservation, type TopicObs, type ReadingObs,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
 import { db } from './client';
@@ -983,6 +983,26 @@ function newQuoteStmts(id: string, q: NewQuote, now: number): Stmt[] {
     ...metaStmts(id, { favourite: q.favourite ? 1 : 0, cockpit: q.cockpit ?? 'follow', source_title: q.sourceTitle.trim(), locator: q.locator.trim(), source_item_id: q.sourceItemId }),
     ...q.collections.flatMap((c) => memberStmts(c, id, true))
   ];
+}
+/**
+ * One-time tidy of quotations imported before the importer stripped a nested "> " marker and
+ * wrapping quotation marks (Dan, 2026-12-11). Only the quotation text changes.
+ */
+export async function cleanImportedQuotes(): Promise<number> {
+  if (await getMeta('quotes.cleaned.v1')) return 0;
+  const rows = await db.select<{ id: string; quote_text: string }>("SELECT id, quote_text FROM athena_item WHERE type = 'quotation' AND deleted = 0");
+  const now = Date.now();
+  const stmts: Stmt[] = rows.flatMap((r) => {
+    const text = cleanQuoteText(r.quote_text);
+    if (!text || text === r.quote_text) return [];
+    return [
+      { sql: 'UPDATE athena_item SET quote_text = ?, updated_at = ? WHERE id = ? AND quote_text = ?', bind: [text, now, r.id, r.quote_text] },
+      outbox('athena_item', r.id, { quote_text: text, updated_at: now })
+    ];
+  });
+  stmts.push({ sql: "INSERT OR IGNORE INTO meta (key, value) VALUES ('quotes.cleaned.v1', '1')", bind: [] });
+  await db.tx(stmts);
+  return (stmts.length - 1) / 2;
 }
 /** Saves a new quote exactly as typed (punctuation and line breaks kept) with its collections, in one transaction. */
 export async function addQuote(id: string, q: NewQuote): Promise<void> {
