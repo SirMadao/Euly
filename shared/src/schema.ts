@@ -234,6 +234,22 @@ CREATE TABLE athena_member (
   deleted INTEGER NOT NULL DEFAULT 0
 );
 `
+  },
+  {
+    // Session review: a long or 04:00-crossing stopwatch, or one with contradictory clock
+    // readings, is saved on Finish with its original observations; XP waits for a decision.
+    version: 6,
+    sql: `
+CREATE TABLE session_review (
+  session_id TEXT PRIMARY KEY REFERENCES session (id),
+  reasons TEXT NOT NULL,
+  observed TEXT NOT NULL,
+  decision TEXT CHECK (decision IN ('kept', 'trimmed', 'corrected')),
+  decided_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX session_review_pending ON session_review (session_id) WHERE decision IS NULL;
+`
   }
 ];
 

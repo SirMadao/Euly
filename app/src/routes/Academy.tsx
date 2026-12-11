@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  SUBJECT_TABS, STATUS_LABEL, countdown, coverage, daysSince, focusSpans, focusTotals, learningDayStart, londonDate,
-  nextLearningDayStart, parseTab, rank, reviseNext, statusOf, newId, type Exam, type Status, type Topic
+  SUBJECT_TABS, STATUS_LABEL, FOCUS_WINDOW_DAYS, ageLine, checkReasons, countdown, coverage, daysBetween, daysSince, focusSpans, focusTotals, hasMapping,
+  learningDayKey, learningDayStart, londonDate, nextLearningDayStart, parseTab, rank, reviseNext, scopeToPaper, score, scoreSentence, statusOf, newId,
+  type Exam, type Ranked, type Status, type Topic
 } from '@euly/shared';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { deleteExam, getMeta, listActivities, listExams, listSnapshots, saveExam, saveSnapshots, seedExams, sessionsBetween, setMeta, type Activity } from '../db/repo';
@@ -25,22 +26,36 @@ export const activityFor = (acts: Activity[] | undefined, subject: string) => {
   return acts?.find((a) => a.kind === 'study' && a.name.trim().toLowerCase() === title) ?? null;
 };
 
+type Teaching = Record<string, 'taught' | 'not'>;
+const TEACHING_KEY = 'academy.teaching';
+async function setTeaching(all: Teaching, id: string, v: 'taught' | 'not') {
+  await setMeta(TEACHING_KEY, JSON.stringify({ ...all, [id]: v }));
+}
+
 /** Parsed tracker from the local snapshot, shared with Cockpit. */
 export function useTracker() {
   const snaps = useLive(listSnapshots);
   const sheet = useLive(() => getMeta('academy.sheet'));
-  const taughtRaw = useLive(() => getMeta('academy.taught'));
+  const teachingRaw = useLive(async () => (await getMeta(TEACHING_KEY)) ?? (await getMeta('academy.taught')));
   const parsed = useMemo(() => (snaps.data ?? []).map((s) => ({ ...s, ...parseTab(s.subject, s.rows) })), [snaps.data]);
-  // Topics Dan has marked as taught in class: only these can take the never-reviewed slot.
-  const taught = useMemo(() => new Set<string>(taughtRaw.data ? (JSON.parse(taughtRaw.data) as string[]) : []), [taughtRaw.data]);
-  return { parsed, taught, sheetId: sheet.data ?? null, loaded: snaps.data !== undefined && sheet.data !== undefined };
+  // Local teaching status per topic identity (never written to the Sheet). Only Taught topics
+  // can take the reserved discovery slot. Older versions stored a plain list of taught ids.
+  const teaching = useMemo((): Teaching => {
+    if (!teachingRaw.data) return {};
+    const v = JSON.parse(teachingRaw.data) as Teaching | string[];
+    return Array.isArray(v) ? Object.fromEntries(v.map((id) => [id, 'taught' as const])) : v;
+  }, [teachingRaw.data]);
+  const taught = useMemo(() => new Set(Object.keys(teaching).filter((k) => teaching[k] === 'taught')), [teaching]);
+  return { parsed, taught, teaching, sheetId: sheet.data ?? null, loaded: snaps.data !== undefined && sheet.data !== undefined };
 }
 
 export function Academy() {
   const now = useNow(60000);
   const today = londonDate(now);
-  const { parsed, taught, sheetId, loaded } = useTracker();
+  const { parsed, taught, teaching, sheetId, loaded } = useTracker();
   const acts = useLive(() => listActivities());
+  const exams = useLive(listExams);
+  const [scopes, setScopes] = useState<Record<string, string | null>>({});
   const dayStart = learningDayStart(now);
   const todays = useLive(() => sessionsBetween(dayStart, nextLearningDayStart(dayStart)), [dayStart]);
   const [subject, setSubject] = useState(SUBJECT_TABS[1]!.key);
@@ -75,17 +90,26 @@ export function Academy() {
 
   if (!loaded) return <p className="text-text-muted">Loading…</p>;
   if (!sheetId) return <ConnectTracker />;
-  if (open) return <TopicDetail topic={open} taught={taught} today={today} sheetId={sheetId} sheetGid={tab.sheetId} subjectTitle={`${tab.title} / ${tab.board}`} onBack={() => setOpen(null)} />;
+  if (open) return <TopicDetail topic={open} teaching={teaching} today={today} fetchedAt={snap?.fetchedAt ?? 0} sheetId={sheetId} sheetGid={tab.sheetId} subjectTitle={`${tab.title} / ${tab.board}`} onBack={() => setOpen(null)} />;
 
   const fetchedAt = snap?.fetchedAt ?? Math.max(0, ...parsed.map((p) => p.fetchedAt));
-  const list = topics.filter((t) => filter === 'all' || statusOf(t, today) === filter);
-  const next = reviseNext(topics, today, 5, undefined, taught);
+  // Paper scope: filters candidates to confirmed mappings before ranking; the formula is unchanged.
+  const papers = (exams.data ?? []).filter((e) => e.subject === subject && e.date >= today);
+  const scopeId = scopes[subject] ?? null;
+  const scopeExam = papers.find((e) => e.id === scopeId) ?? null;
+  const scoped = scopeExam ? scopeToPaper(topics, scopeExam.id) : null;
+  const pool = scoped ? scoped.topics : topics;
+  const list = pool.filter((t) => filter === 'all' || statusOf(t, today) === filter);
+  const next = reviseNext(pool, today, 5, undefined, taught, learningDayKey(now));
+  const toCheck = (snap?.topics ?? []).filter((t) => statusOf(t, today) === 'check');
+  const soon = papers.find((e) => hasMapping(e.id) && daysBetween(today, e.date) <= FOCUS_WINDOW_DAYS && e.id !== scopeId);
+  const scopeLabel = scopeExam ? `${scopeExam.paper} / ${scopeExam.code} · ${longDate(scopeExam.date)}` : 'All papers';
 
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
         <p role="status" className="m-0 text-text-muted">
-          {sync.busy ? 'Reading your Sheet…' : fetchedAt ? `Saved copy · last synced ${when(fetchedAt)}` : 'Not synced yet'}
+          {sync.busy ? 'Reading your Sheet…' : fetchedAt ? `Sheet data as at ${when(fetchedAt)} · Age calculated for ${longDate(today)}` : 'Not synced yet'}
         </p>
         <Button icon={<RefreshCw aria-hidden className="icon icon-sm" />} disabled={sync.busy} onClick={refresh}>{fetchedAt ? 'Refresh' : 'Read my Sheet'}</Button>
       </div>
@@ -115,6 +139,25 @@ export function Academy() {
         </div>
       )}
 
+      {snap?.headerOk && papers.length > 0 && (
+        <div className="flex flex-col gap-[var(--space-xs)]">
+          <div role="radiogroup" aria-label="Paper scope" className="flex flex-wrap items-center gap-[var(--space-md)]">
+            <span className="text-text-muted">Paper scope:</span>
+            <label className="flex items-center gap-[var(--space-xs)] cursor-pointer">
+              <input type="radio" name="scope" checked={!scopeExam} onChange={() => setScopes({ ...scopes, [subject]: null })} />All papers
+            </label>
+            {papers.map((e) => (
+              <label key={e.id} className={`flex items-center gap-[var(--space-xs)] ${hasMapping(e.id) ? 'cursor-pointer' : 'text-text-muted'}`}>
+                <input type="radio" name="scope" disabled={!hasMapping(e.id)} checked={scopeExam?.id === e.id} onChange={() => setScopes({ ...scopes, [subject]: e.id })} />
+                {e.paper} / {new Date(e.date + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}{!hasMapping(e.id) && ' · Topic mapping unavailable'}
+              </label>
+            ))}
+          </div>
+          {soon && <Button variant="link" className="self-start" onClick={() => setScopes({ ...scopes, [subject]: soon.id })}>Focus on {soon.paper} · {longDate(soon.date)}</Button>}
+          {scoped && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">{scoped.topics.length} topics mapped to this paper{scoped.unmapped ? ` · ${scoped.unmapped} unmapped topics are in All papers only` : ''}. <Button variant="link" onClick={() => setScopes({ ...scopes, [subject]: null })}>Clear scope</Button></p>}
+        </div>
+      )}
+
       {!snap ? (
         <Panel title={`${tab.title} / ${tab.board}`}><p className="m-0 text-text-muted">No saved copy of this tab yet. Choose “Read my Sheet”.</p></Panel>
       ) : !snap.headerOk ? (
@@ -125,7 +168,7 @@ export function Academy() {
             <Panel title={`${tab.title} / ${tab.board}${strand ? ` · ${strand}` : ''}`}>
               <div className="flex flex-wrap gap-[var(--space-xl)]">
                 <div>
-                  <p className="m-0 text-text-muted">Coverage{strand ? ' (whole subject)' : ''}</p>
+                  <p className="m-0 text-text-muted">Coverage{strand || scopeExam ? ' · Whole subject' : ''}</p>
                   <p className="m-0 clock text-[length:var(--size-page)]">{cov!.reviewed} <span className="text-[length:var(--size-body)] text-text-muted">of {cov!.total} reviewed</span></p>
                   {cov!.provisional && <p className="m-0 text-warning text-[length:var(--size-caption)]">Provisional: {cov!.total} imported · {cov!.expected} expected{cov!.unresolved ? ` · ${cov!.unresolved} to check` : ''}</p>}
                 </div>
@@ -139,17 +182,12 @@ export function Academy() {
             <ExamPanel subject={subject} today={today} />
           </div>
           <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-            <Panel title="Revise next" description="Days since review + 3 × (difficulty − 1). One place is kept for a never-reviewed topic you have marked as taught.">
-              {next.length === 0 ? <p className="m-0 text-text-muted">No revision priorities.</p> : (
-                <ol className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-sm)]">
-                  {next.map((r) => (
-                    <li key={r.topic.id}>
-                      <button type="button" className="text-left bg-transparent border-0 p-0 text-text cursor-pointer hover:underline" onClick={() => setOpen(r.topic)}>
-                        <span className="text-text-muted">{r.topic.ref}</span> {r.topic.name}
-                      </button>
-                      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">{r.reason}</p>
-                    </li>
-                  ))}
+            <Panel title={`Revise next / ${scopeLabel}`} description="Days since review + 3 × (difficulty − 1). Difficulty 1 is strongest, 5 weakest.">
+              {next.length === 0 ? (
+                <p className="m-0 text-text-muted">{scoped ? <>No eligible topics for this paper. <Button variant="link" onClick={() => setScopes({ ...scopes, [subject]: null })}>Clear scope</Button></> : 'No revision priorities.'}</p>
+              ) : (
+                <ol className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
+                  {next.map((r) => <RankedCard key={r.topic.id} r={r} today={today} onOpen={() => setOpen(r.topic)} />)}
                 </ol>
               )}
             </Panel>
@@ -166,12 +204,47 @@ export function Academy() {
               {snap.warnings.length > 0 && <p className="m-0 text-warning text-[length:var(--size-caption)]">{snap.warnings.join(' ')}</p>}
             </Panel>
           </div>
+          {toCheck.length > 0 && (
+            <Panel title="Records to check" description="These rows are left out of Revise next until they are fixed in the Sheet.">
+              <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
+                {toCheck.map((t) => (
+                  <li key={t.id} className="flex flex-wrap gap-x-[var(--space-md)] items-baseline">
+                    <Button variant="link" onClick={() => setOpen(t)}>{t.ref} {t.name}</Button>
+                    <span style={{ color: 'var(--warning)' }}>Check Sheet record</span>
+                    <span className="text-text-muted">{checkReasons(t, today).join(' ')}</span>
+                    <a href={sheetLink(sheetId, tab.sheetId, t.row)} target="_blank" rel="noreferrer">Open row {t.row}</a>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          )}
         </>
       )}
       <p className="m-0 text-text-muted text-[length:var(--size-caption)]">
         Euly reads your tracker but doesn't change it yet. To record a review, use the Sheet. <a href={sheetLink(sheetId, tab.sheetId)} target="_blank" rel="noreferrer">Open {tab.tab} in Google Sheets</a>
       </p>
     </div>
+  );
+}
+
+/** A Revise next card: the score's inputs are always shown beside it. */
+export function RankedCard({ r, today, onOpen }: { r: Ranked; today: string; onOpen?: () => void }) {
+  const name = <><span className="text-text-muted">{r.topic.ref}</span> {r.topic.name}</>;
+  return (
+    <li className="rounded-control border border-border p-[var(--space-sm)] flex flex-col gap-[var(--space-xs)]">
+      <div className="flex items-baseline gap-[var(--space-md)]">
+        {onOpen ? <button type="button" className="flex-1 text-left bg-transparent border-0 p-0 text-text cursor-pointer hover:underline" onClick={onOpen}>{name}</button> : <span className="flex-1">{name}</span>}
+        <span className={r.score === null ? 'text-text-muted text-[length:var(--size-caption)]' : 'clock'}>{r.score === null ? 'Reserved discovery' : `Score ${r.score}`}</span>
+      </div>
+      {r.score === null ? (
+        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Never reviewed · Taught · Days: no prior review · Difficulty: {r.topic.difficulty ? `${r.topic.difficulty}/5` : 'unrated'} · Reserved slot · unscored</p>
+      ) : (
+        <>
+          <p className="m-0 text-text-muted text-[length:var(--size-caption)]">{scoreSentence(r.topic, today)}</p>
+          <p className="m-0 text-[length:var(--size-caption)]">{ageLine(r.topic, today)}</p>
+        </>
+      )}
+    </li>
   );
 }
 
@@ -204,40 +277,54 @@ function TopicList({ topics, today, onOpen }: { topics: Topic[]; today: string; 
 
 function StatusText({ status, days }: { status: Status; days: number | null }) {
   const tone = status === 'overdue' ? 'var(--danger)' : status === 'stale' ? 'var(--warning)' : status === 'check' ? 'var(--warning)' : 'var(--text-muted)';
-  const text = status === 'recent' || status === 'stale' || status === 'overdue' ? `${STATUS_LABEL[status]} · ${days}d` : STATUS_LABEL[status];
+  const text = status === 'overdue' && days === 28 ? 'Due for review · 28d' : status === 'recent' || status === 'stale' || status === 'overdue' ? `${STATUS_LABEL[status]} · ${days}d` : STATUS_LABEL[status];
   return <span className="text-[length:var(--size-caption)] shrink-0" style={{ color: tone }}>{text}</span>;
 }
 
-function TopicDetail({ topic: t, taught, today, sheetId, sheetGid, subjectTitle, onBack }: { topic: Topic; taught: ReadonlySet<string>; today: string; sheetId: string; sheetGid: number; subjectTitle: string; onBack: () => void }) {
+function TopicDetail({ topic: t, teaching, today, fetchedAt, sheetId, sheetGid, subjectTitle, onBack }: { topic: Topic; teaching: Teaching; today: string; fetchedAt: number; sheetId: string; sheetGid: number; subjectTitle: string; onBack: () => void }) {
   const st = statusOf(t, today);
-  const [r] = rank([t], today);
+  const sc = score(t, today);
+  const reasons = st === 'check' ? checkReasons(t, today) : [];
+  const teach = teaching[t.id];
+  const [saved, setSaved] = useState<string | null>(null);
   const row = (k: string, v: string) => (<><dt className="text-text-muted">{k}</dt><dd className="m-0">{v}</dd></>);
+  const diffText = t.difficulty === null ? 'Difficulty unrated (+0)' : `Difficulty ${t.difficulty}/5 (+${3 * (t.difficulty - 1)})`;
   return (
     <div className="flex flex-col gap-[var(--space-lg)]">
       <Button variant="link" className="self-start" onClick={onBack}>Back to {subjectTitle}</Button>
       <Panel title={`${t.ref} ${t.name}`} description={[...new Set([subjectTitle, t.strand, t.section].filter(Boolean))].join(' · ')}>
+        <p className="m-0" style={st === 'check' ? { color: 'var(--warning)' } : undefined}>{ageLine(t, today)}</p>
+        {reasons.length > 0 && <Alert tone="warning">Check Sheet record: {reasons.join(' ')} It is left out of Revise next and coverage counts it as unresolved.</Alert>}
         <dl className="grid grid-cols-[max-content_1fr] gap-x-[var(--space-lg)] gap-y-[var(--space-xs)] m-0">
-          {row('Status', STATUS_LABEL[st])}
           {row('Last reviewed', t.lastReviewed ? longDate(t.lastReviewed) : t.reviews === 0 ? 'Never' : 'Unknown')}
-          {row('Days since (calendar days)', daysSince(t, today)?.toString() ?? 'Unknown')}
-          {row('Difficulty (1 strongest, 5 weakest)', t.difficulty?.toString() ?? 'Unknown')}
+          {row('Days since (calendar days)', st === 'date-unknown' ? `Unknown${t.sheetDaysSince !== null ? ` (Sheet shows ${t.sheetDaysSince} as at ${when(fetchedAt)})` : ''}` : daysSince(t, today)?.toString() ?? (t.reviews === 0 ? 'No prior review' : 'Unknown'))}
+          {row('Difficulty (1 strongest, 5 weakest)', diffText)}
           {row('Reviews', t.reviews?.toString() ?? 'Unknown')}
           {row('Progress', t.progress || '—')}
-          {row('Priority score', r ? `${r.score} (${r.reason})` : '—')}
+          {row('Priority score', sc !== null ? scoreSentence(t, today)! : st === 'never' ? 'Unscored (never reviewed)' : st === 'date-unknown' ? 'Not scored: review date unknown' : 'Not scored')}
+          {row('Source', `${subjectTitle} · row ${t.row}${t.ref ? ` · spec ref ${t.ref}` : ''} · synced ${when(fetchedAt)}`)}
         </dl>
         <div>
           <p className="m-0 text-text-muted">Notes</p>
           <p className="m-0 whitespace-pre-wrap">{t.notes || 'No notes.'}</p>
         </div>
-        {st === 'check' && <Alert tone="warning">Check this row in the Sheet: {t.problems.length ? t.problems.join(' ') : t.lastReviewed && daysSince(t, today)! < 0 ? 'The review date is in the future.' : 'The review date, count and Days Since disagree.'}</Alert>}
         {st === 'never' && (
-          <label className="flex items-center gap-[var(--space-xs)]">
-            <input type="checkbox" checked={taught.has(t.id)} onChange={async (e) => { const next = new Set(taught); if (e.target.checked) next.add(t.id); else next.delete(t.id); await setMeta('academy.taught', JSON.stringify([...next])); }} />
-            Taught in class, so it can be suggested as a never-reviewed topic
-          </label>
+          <fieldset className="border-0 p-0 m-0 flex flex-col gap-[var(--space-xs)]">
+            <legend>Has this topic been taught?</legend>
+            {!teach && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Teaching status unknown. Choose Taught to let it take the reserved discovery slot.</p>}
+            <div role="radiogroup" className="flex gap-[var(--space-lg)]">
+              {(['taught', 'not'] as const).map((v) => (
+                <label key={v} className="flex items-center gap-[var(--space-xs)] cursor-pointer">
+                  <input type="radio" name="teaching" checked={teach === v} onChange={async () => { await setTeaching(teaching, t.id, v); setSaved(v === 'taught' ? 'Saved on this device: taught.' : 'Saved on this device: not yet taught. It stays in Never reviewed.'); }} />
+                  {v === 'taught' ? 'Taught' : 'Not yet taught'}
+                </label>
+              ))}
+            </div>
+            {saved && <p role="status" className="m-0 text-text-muted text-[length:var(--size-caption)]">{saved}</p>}
+          </fieldset>
         )}
         <a className="inline-flex items-center gap-[var(--space-xs)]" href={sheetLink(sheetId, sheetGid, t.row)} target="_blank" rel="noreferrer">
-          <ExternalLink aria-hidden className="icon icon-sm" />Open row {t.row} in Google Sheets to mark it reviewed
+          <ExternalLink aria-hidden className="icon icon-sm" />Open {subjectTitle} row {t.row} ({t.name}) in Google Sheets{st === 'check' ? ' to fix it' : ' to mark it reviewed'}
         </a>
       </Panel>
     </div>

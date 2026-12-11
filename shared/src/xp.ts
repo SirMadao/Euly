@@ -77,9 +77,10 @@ export function levelFor(xp: number): { level: number; intoLevel: number; needed
  * Which focus time is settled and may earn XP (progression review H2): a stopwatch only
  * after Finish; a countdown up to its deadline; Pomodoro focus blocks once they end.
  * Open stopwatch time stays provisional, so an unattended timer can't fill daily caps.
+ * A finished session awaiting review stays provisional until Dan keeps or trims it.
  */
-export function settledIntervals(sessions: Array<{ id: string; mode: string; endedAt: number | null }>, intervals: Interval[], now: number): Interval[] {
-  const open = new Set(sessions.filter((s) => s.endedAt === null && s.mode === 'stopwatch').map((s) => s.id));
+export function settledIntervals(sessions: Array<{ id: string; mode: string; endedAt: number | null }>, intervals: Interval[], now: number, pendingReview: ReadonlySet<string> = new Set()): Interval[] {
+  const open = new Set(sessions.filter((s) => (s.endedAt === null && s.mode === 'stopwatch') || pendingReview.has(s.id)).map((s) => s.id));
   return intervals.flatMap((i) => {
     if (open.has(i.sessionId)) return [];
     if (i.endAt !== null) return [i];

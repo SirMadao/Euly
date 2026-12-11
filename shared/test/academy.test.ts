@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXAMS_2027, coverage, countdown, parseTab, parseUkDate, rank, reviseNext, score, statusOf } from '../src/academy';
+import { EXAMS_2027, ageLine, checkReasons, coverage, countdown, parseTab, parseUkDate, rank, reviseNext, score, scopeToPaper, scoreSentence, statusOf } from '../src/academy';
 
 // Synthetic rows shaped like the tracker (no real data).
 const rows = (body: string[][]) => [
@@ -121,5 +121,56 @@ describe('progression review: Academy', () => {
     const [t] = parseTab('maths', rows([topic('A', '27/3/27', '2')])).topics;
     expect(score(t!, '2027-03-27')).toBe(3);
     expect(score(t!, '2027-03-28')).toBe(4);
+  });
+});
+
+describe('academy edge states (design/screens/academy-edge-states.md)', () => {
+  const t = (body: string[][]) => parseTab('further-maths', rows([['Core Pure'], ...body])).topics;
+  it('worked score sentences and age lines', () => {
+    const [a, b, c, d] = t([
+      ['A', 'A', '14/11/26', '', '5', '1'], // 27 days, diff 5 -> 39
+      ['B', 'B', '13/11/26', '', '1', '1'], // 28 days, diff 1 -> 28
+      ['C', 'C', '12/11/26', '', '2', '1'], // 29 days
+      ['D', 'D', '21/11/26', '', '', '1']   // 20 days, unrated
+    ]);
+    expect(scoreSentence(a!, TODAY)).toBe('27 days since review + 3 × (difficulty 5 − 1) = 39');
+    expect(scoreSentence(b!, TODAY)).toBe('28 days since review + 3 × (difficulty 1 − 1) = 28');
+    expect(scoreSentence(d!, TODAY)).toBe('20 days + difficulty unrated (+0) = 20');
+    expect(ageLine(a!, TODAY)).toBe('Stale · 27 days since review');
+    expect(ageLine(b!, TODAY)).toBe('Due for review · 28 days since review');
+    expect(ageLine(c!, TODAY)).toBe('Overdue by 1 day · 29 days since review');
+    expect(statusOf(b!, TODAY)).toBe('overdue');
+    expect(rank([a!, b!], TODAY).map((r) => r.topic.name)).toEqual(['A', 'B']);
+  });
+  it('check reasons state the conflicting values', () => {
+    const [f, z, m] = t([['F', 'F', '12/12/26', '', '2', '1'], ['Z', 'Z', '', '4', '', '0'], ['M', 'M', '', '', '', '']]);
+    expect(checkReasons(f!, TODAY)).toEqual(["Last reviewed 12 Dec; today's date is 11 Dec."]);
+    expect(checkReasons(z!, TODAY)).toEqual(['0 reviews, but Days Since shows 4.']);
+    expect(statusOf(m!, TODAY)).toBe('check');
+    expect(checkReasons(m!, TODAY)[0]).toMatch(/Review history missing/);
+  });
+  it('identical duplicates are ignored; conflicting duplicates are both flagged and counted once', () => {
+    const same = t([['R', 'Topic', '1/12/26', '', '2', '1'], ['R', 'Topic', '1/12/26', '', '2', '1']]);
+    expect(same).toHaveLength(1);
+    const diff = t([['R', 'Topic', '1/12/26', '', '2', '1'], ['R', 'Topic', '5/12/26', '', '3', '2']]);
+    expect(diff.map((x) => statusOf(x, TODAY))).toEqual(['check', 'check']);
+    expect(diff[0]!.problems[0]).toMatch(/row 8/);
+    expect(diff[1]!.problems[0]).toMatch(/row 7/);
+    expect(coverage(diff, 1, TODAY)).toMatchObject({ total: 1, unresolved: 1 });
+    expect(reviseNext(diff, TODAY)).toEqual([]);
+  });
+  it('discovery rotates in identity order by learning day and ignores row order', () => {
+    const body = [['N1', 'N1', '', '', '', '0'], ['N2', 'N2', '', '', '', '0'], ['N3', 'N3', '', '', '', '0']];
+    const one = t(body), two = t([...body].reverse());
+    const taught = new Set(one.map((x) => x.id));
+    for (const key of ['2026-12-11', '2026-12-12', '2026-12-13']) {
+      expect(reviseNext(one, TODAY, 3, undefined, taught, key)[0]!.topic.id).toBe(reviseNext(two, TODAY, 3, undefined, taught, key)[0]!.topic.id);
+    }
+    expect(reviseNext(one, TODAY, 3, undefined, taught)).toHaveLength(1);
+    expect(reviseNext(one, TODAY, 3, undefined, taught)[0]!.reason).toMatch(/Reserved slot · unscored/);
+  });
+  it('paper scope uses confirmed mappings only', () => {
+    expect(scopeToPaper(tab.topics, 'fm-fm1')!.topics.map((x) => x.name)).toEqual(['Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Beta']);
+    expect(scopeToPaper(tab.topics, 'ma-p1')).toBeNull();
   });
 });

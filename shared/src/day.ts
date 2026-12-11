@@ -12,9 +12,9 @@ export function londonParts(ms: number): { y: number; mo: number; d: number; h: 
   return { y: p.year!, mo: p.month!, d: p.day!, h: p.hour!, mi: p.minute!, s: p.second! };
 }
 
-/** The instant at which London's wall clock reads y-mo-d h:00. Unambiguous for 04:00 (UK clocks change at 01:00/02:00). */
-export function londonInstant(y: number, mo: number, d: number, h: number): number {
-  const wall = Date.UTC(y, mo - 1, d, h);
+/** The instant at which London's wall clock reads y-mo-d h:mi. Unambiguous for 04:00 (UK clocks change at 01:00/02:00). */
+export function londonInstant(y: number, mo: number, d: number, h: number, mi = 0): number {
+  const wall = Date.UTC(y, mo - 1, d, h, mi);
   let guess = wall;
   for (let k = 0; k < 3; k++) {
     const p = londonParts(guess);

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { focusSpans, focusTotals, learningDayStart, nextLearningDayStart, newId } from '@euly/shared';
-import { listActivities, recomputeXp, saveCapture, sessionsBetween, xpStatus } from '../db/repo';
+import { listActivities, openSession, provisionalXp, recomputeXp, saveCapture, sessionsBetween, xpStatus } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Button, LevelMeter, Panel, Swatch, activeCard } from '../ui/kit';
 import { clock, duration } from '../ui/format';
-import { readout, useSession } from './Sanctuary';
+import { PendingReviews, readout, useSession } from './Sanctuary';
 import { useTracker } from './Academy';
-import { SUBJECT_TABS, countdown, londonDate, reviseNext } from '@euly/shared';
+import { SUBJECT_TABS, ageLine, countdown, learningDayKey, londonDate, reviseNext } from '@euly/shared';
 import { gameOn, listEvidence, listExams, listStudios } from '../db/repo';
 import { londonParts, practiceSuggestions, quoteOfDay } from '@euly/shared';
 import { listQuotes } from './Athena';
@@ -43,6 +43,7 @@ export function Cockpit() {
         {dateLabel}
         {londonParts(now).h < 4 && <> · Learning day · resets at 04:00</>}
       </p>
+      <PendingReviews />
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <Panel title={running ? current?.name ?? 'Session' : 'No active session'} style={state.kind === 'focusing' && current ? activeCard(current.colour) : undefined} actions={<a href="#/sanctuary" className="text-accent">{running ? 'Open Sanctuary' : 'Choose an activity'}</a>}>
           {running && (
@@ -50,6 +51,7 @@ export function Cockpit() {
               <p className="m-0 text-text-muted flex items-center gap-[var(--space-sm)]">{current && <Swatch colour={current.colour} />}{session!.mode[0]!.toUpperCase() + session!.mode.slice(1)} · {r.phase}</p>
               <div className="clock text-[length:var(--size-clock-compact)] leading-none" role="timer" aria-label={`${r.phase} clock`}>{clock(r.clock)}</div>
               {r.sub && <p className="m-0 text-text-muted clock">{r.sub}</p>}
+              {game.data !== false && <Provisional key={session!.id} minute={minute} paused={state.kind !== 'focusing'} />}
             </>
           )}
         </Panel>
@@ -75,6 +77,20 @@ export function Cockpit() {
       <DailyQuote dayStart={dayStart} />
       <QuickCapture />
     </div>
+  );
+}
+
+/** "+N if finished now": an estimate only; the level meter shows settled XP. Recomputed each minute, frozen on breaks. */
+function Provisional({ minute, paused }: { minute: number; paused: boolean }) {
+  const live = useLive(async () => {
+    const o = await openSession();
+    return o.session ? provisionalXp(o.session, o.intervals) : null;
+  }, [paused ? -1 : minute]);
+  if (!live.data) return null;
+  return (
+    <p className="m-0 text-text-muted">
+      Provisional session XP · {live.data.capped ? '+0 · daily limit reached' : `+${live.data.xp} if finished now`}
+    </p>
   );
 }
 
@@ -122,17 +138,17 @@ function AcademyPriorities({ now }: { now: number }) {
   const { parsed, taught, sheetId, loaded } = useTracker();
   const exams = useLive(listExams);
   const topics = parsed.filter((p) => p.headerOk).flatMap((p) => p.topics);
-  const next = reviseNext(topics, today, 3, undefined, taught);
+  const next = reviseNext(topics, today, 3, undefined, taught, learningDayKey(now));
   const exam = exams.data?.find((e) => e.date >= today);
   const fetchedAt = Math.max(0, ...parsed.map((p) => p.fetchedAt));
   const title = (s: string) => SUBJECT_TABS.find((t) => t.key === s)?.title ?? s;
   return (
-    <Panel title="Academy revision priorities" description={fetchedAt ? `From your tracker · last synced ${new Date(fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined} actions={<a href="#/academy" className="text-accent">Open Academy</a>}>
+    <Panel title="Academy revision priorities · All papers" description={fetchedAt ? `From your tracker · last synced ${new Date(fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined} actions={<a href="#/academy" className="text-accent">Open Academy</a>}>
       {exam && <p className="m-0"><span className="clock">{countdown(exam.date, today)}</span> <span className="text-text-muted">to {title(exam.subject)} {exam.paper}</span></p>}
       {!loaded ? <p className="m-0 text-text-muted">Loading…</p> : !sheetId ? <p className="m-0 text-text-muted">Connect your tracker in Academy.</p> : next.length === 0 ? <p className="m-0 text-text-muted">No revision priorities.</p> : (
         <ol className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">
           {next.map((r) => (
-            <li key={r.topic.id}>{r.topic.name} <span className="text-text-muted text-[length:var(--size-caption)]">· {title(r.topic.subject)} · {r.reason}</span></li>
+            <li key={r.topic.id}>{r.topic.name} <span className="text-text-muted text-[length:var(--size-caption)]">· {title(r.topic.subject)} · {r.score === null ? 'Never reviewed · Taught · Reserved slot · unscored' : `${ageLine(r.topic, today)} · Score ${r.score}`}</span></li>
           ))}
         </ol>
       )}

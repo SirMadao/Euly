@@ -8,3 +8,4 @@ export * from './academy';
 export * from './forge';
 export * from './athena';
 export * from './odyssey';
+export * from './review';
