@@ -121,6 +121,55 @@ CREATE TABLE exam (
   updated_at INTEGER NOT NULL
 );
 `
+  },
+  {
+    // Forge: data-defined studios. Definitions are versioned so old evidence keeps its criteria.
+    version: 4,
+    sql: `
+CREATE TABLE studio (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  template TEXT NOT NULL,
+  activity_id TEXT REFERENCES activity (id),
+  def_version INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE studio_def (
+  studio_id TEXT NOT NULL REFERENCES studio (id),
+  version INTEGER NOT NULL,
+  definition TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (studio_id, version)
+);
+CREATE TABLE forge_measurement (
+  id TEXT PRIMARY KEY,
+  studio_id TEXT NOT NULL REFERENCES studio (id),
+  def_version INTEGER NOT NULL,
+  measure_key TEXT NOT NULL,
+  value REAL NOT NULL,
+  context TEXT NOT NULL DEFAULT '',
+  observed_on TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE forge_evidence (
+  id TEXT PRIMARY KEY,
+  studio_id TEXT NOT NULL REFERENCES studio (id),
+  def_version INTEGER NOT NULL,
+  skill_key TEXT NOT NULL,
+  criterion_key TEXT NOT NULL,
+  observed_on TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  reference TEXT NOT NULL DEFAULT '',
+  self_assessed INTEGER NOT NULL DEFAULT 1,
+  measurement_id TEXT REFERENCES forge_measurement (id),
+  value REAL,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+`
   }
 ];
 
