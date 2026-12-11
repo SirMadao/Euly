@@ -96,6 +96,8 @@ export const db = {
     if (r.accepted) notifyChanged();
     return r;
   },
+  /** Works even when the database could not be opened: the raw file and what the storage pool holds. */
+  rescue: () => call<{ bytes: Uint8Array | null; files: string[]; count: number; capacity: number }>({ op: 'rescue' }),
   info: () => call<{ integrity: string; version: number; files: string[] }>({ op: 'info' }),
   onChange(f: () => void) {
     changeListeners.add(f);
