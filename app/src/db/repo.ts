@@ -4,7 +4,7 @@ import {
   focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
-  type Exam, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
+  type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
 import { db } from './client';
@@ -809,6 +809,136 @@ export async function swapMembers(a: { memberId: string; position: number }, b: 
     { sql: 'UPDATE athena_member SET position = ? WHERE id = ?', bind: [a.position, b.memberId] }, outbox('athena_member', b.memberId, { position: a.position })
   ]);
 }
+
+// ---------- quotes ----------
+
+type QuoteMetaRow = { quote_id: string; favourite: number; cockpit: CockpitMode; source_title: string; locator: string; source_item_id: string | null };
+
+export async function listQuoteCollections(): Promise<QuoteCollection[]> {
+  return (await db.select<{ id: string; name: string; emoji: string; cockpit: number; position: number }>('SELECT id, name, emoji, cockpit, position FROM quote_collection WHERE deleted = 0 ORDER BY position, name'))
+    .map((r) => ({ ...r, cockpit: r.cockpit === 1 }));
+}
+/** The starter themes, once. Ids are derived, so two windows seeding at once write the same rows. */
+export async function seedQuoteCollections(): Promise<void> {
+  if (await getMeta('quotes.seeded')) return;
+  const now = Date.now();
+  const stmts: Stmt[] = STARTER_COLLECTIONS.flatMap((c, i) => {
+    const id = derivedId('quote-collection', c.name);
+    const f = { name: c.name, emoji: c.emoji, position: i + 1, cockpit: 0, created_at: now, deleted: 0 };
+    return [{ sql: 'INSERT OR IGNORE INTO quote_collection (id, name, emoji, position, cockpit, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('quote_collection', id, f)];
+  });
+  stmts.push({ sql: "INSERT OR IGNORE INTO meta (key, value) VALUES ('quotes.seeded', '1')", bind: [] });
+  await db.tx(stmts);
+}
+function collectionStmts(id: string, name: string, emoji: string, position: number): Stmt[] {
+  const f = { name: name.trim(), emoji: emoji.trim(), position, cockpit: 0, created_at: Date.now(), deleted: 0 };
+  return [{ sql: 'INSERT OR IGNORE INTO quote_collection (id, name, emoji, position, cockpit, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('quote_collection', id, f)];
+}
+async function nextCollectionPosition(): Promise<number> {
+  return ((await db.select<{ n: number }>('SELECT coalesce(max(position), 0) + 1 AS n FROM quote_collection'))[0]!).n;
+}
+export async function addQuoteCollection(name: string, emoji: string): Promise<string> {
+  const id = newId();
+  await db.tx(collectionStmts(id, name, emoji, await nextCollectionPosition()));
+  return id;
+}
+export async function updateQuoteCollection(id: string, f: Partial<{ name: string; emoji: string; cockpit: boolean }>): Promise<void> {
+  const v: Record<string, string | number> = {};
+  if (f.name !== undefined) v.name = f.name.trim();
+  if (f.emoji !== undefined) v.emoji = f.emoji.trim();
+  if (f.cockpit !== undefined) v.cockpit = f.cockpit ? 1 : 0;
+  await db.tx([{ sql: `UPDATE quote_collection SET ${Object.keys(v).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, bind: [...Object.values(v), id] }, outbox('quote_collection', id, v)]);
+}
+/** Removes the collection and its memberships; every quote stays in All quotes. */
+export async function deleteQuoteCollection(id: string): Promise<void> {
+  const members = await db.select<{ id: string }>('SELECT id FROM quote_member WHERE collection_id = ? AND deleted = 0', [id]);
+  await db.tx([
+    { sql: 'UPDATE quote_collection SET deleted = 1 WHERE id = ?', bind: [id] }, outbox('quote_collection', id, { deleted: 1 }, true),
+    ...members.flatMap((m) => [{ sql: 'UPDATE quote_member SET deleted = 1 WHERE id = ?', bind: [m.id] }, outbox('quote_member', m.id, { deleted: 1 }, true)])
+  ]);
+}
+
+/** Quotation items and highlights saved to Quotes, with their collections and state. */
+export async function listAllQuotes(): Promise<Quote[]> {
+  const [items, notes, metas, members] = await Promise.all([
+    listItems(), listNotes(),
+    db.select<QuoteMetaRow>('SELECT quote_id, favourite, cockpit, source_title, locator, source_item_id FROM quote_meta'),
+    db.select<{ collection_id: string; quote_id: string }>('SELECT m.collection_id, m.quote_id FROM quote_member m JOIN quote_collection c ON c.id = m.collection_id AND c.deleted = 0 WHERE m.deleted = 0')
+  ]);
+  const meta = new Map(metas.map((m) => [m.quote_id, m]));
+  const byItem = new Map(items.map((i) => [i.id, i]));
+  const cols = (id: string) => members.filter((m) => m.quote_id === id).map((m) => m.collection_id);
+  const base = (id: string) => { const m = meta.get(id); return { favourite: m?.favourite === 1, cockpit: m?.cockpit ?? 'follow', sourceItemId: m?.source_item_id ?? null, collections: cols(id) } as const; };
+  return [
+    ...items.filter((i) => i.type === 'quotation' && i.quoteText.trim()).map((i): Quote => ({ id: i.id, kind: 'item', itemId: i.id, text: i.quoteText, author: i.author, sourceTitle: meta.get(i.id)?.source_title ?? '', locator: meta.get(i.id)?.locator ?? '', url: i.url, createdAt: i.createdAt, ...base(i.id) })),
+    ...notes.filter((n) => n.inQuotes && byItem.has(n.itemId)).map((n): Quote => {
+      const it = byItem.get(n.itemId)!;
+      return { id: n.id, kind: 'note', itemId: it.id, text: n.excerpt, author: it.author, sourceTitle: it.title, locator: n.seconds !== null ? formatTimestamp(n.seconds) : n.locator, url: it.url, createdAt: n.createdAt, ...base(n.id), sourceItemId: it.id };
+    })
+  ].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function metaStmts(quoteId: string, f: Partial<{ favourite: number; cockpit: CockpitMode; source_title: string; locator: string; source_item_id: string | null }>): Stmt[] {
+  const v = { ...f, updated_at: Date.now() };
+  const cols = Object.keys(v);
+  return [
+    { sql: `INSERT INTO quote_meta (quote_id, ${cols.join(', ')}) VALUES (?, ${cols.map(() => '?').join(', ')}) ON CONFLICT (quote_id) DO UPDATE SET ${cols.map((k) => `${k} = excluded.${k}`).join(', ')}`, bind: [quoteId, ...Object.values(v)] as Array<string | number | null> },
+    outbox('quote_meta', quoteId, v)
+  ];
+}
+export const setFavourite = (quoteId: string, on: boolean) => db.tx(metaStmts(quoteId, { favourite: on ? 1 : 0 })).then(() => undefined);
+export const setQuoteCockpit = (quoteId: string, mode: CockpitMode) => db.tx(metaStmts(quoteId, { cockpit: mode })).then(() => undefined);
+
+function memberStmts(collectionId: string, quoteId: string, on: boolean): Stmt[] {
+  const id = derivedId('quote-member', collectionId, quoteId);
+  if (!on) return [{ sql: 'UPDATE quote_member SET deleted = 1 WHERE id = ?', bind: [id] }, outbox('quote_member', id, { deleted: 1 }, true)];
+  const f = { collection_id: collectionId, quote_id: quoteId, created_at: Date.now(), deleted: 0 };
+  return [{ sql: 'INSERT INTO quote_member (id, collection_id, quote_id, created_at, deleted) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET deleted = 0', bind: [id, ...Object.values(f)] }, outbox('quote_member', id, f)];
+}
+export const setMembership = (collectionId: string, quoteId: string, on: boolean) => db.tx(memberStmts(collectionId, quoteId, on)).then(() => undefined);
+
+export type NewQuote = { title: string; text: string; author: string; sourceTitle: string; url: string; locator: string; sourceItemId: string | null; collections: string[]; favourite: boolean; cockpit?: CockpitMode };
+function newQuoteStmts(id: string, q: NewQuote, now: number): Stmt[] {
+  const f = { ...itemFields({ type: 'quotation', title: q.title, author: q.author, url: q.url, fileRef: '', status: 'finished', rating: null, progress: { unit: null, value: null, total: null }, tags: [], quoteText: q.text, inCockpit: false }), created_at: now, updated_at: now, deleted: 0 };
+  return [
+    { sql: `INSERT OR IGNORE INTO athena_item (id, ${Object.keys(f).join(', ')}) VALUES (?, ${Object.keys(f).map(() => '?').join(', ')})`, bind: [id, ...Object.values(f)] as Array<string | number | null> }, outbox('athena_item', id, f),
+    ...metaStmts(id, { favourite: q.favourite ? 1 : 0, cockpit: q.cockpit ?? 'follow', source_title: q.sourceTitle.trim(), locator: q.locator.trim(), source_item_id: q.sourceItemId }),
+    ...q.collections.flatMap((c) => memberStmts(c, id, true))
+  ];
+}
+/** Saves a new quote exactly as typed (punctuation and line breaks kept) with its collections, in one transaction. */
+export async function addQuote(id: string, q: NewQuote): Promise<void> {
+  await db.tx(newQuoteStmts(id, q, Date.now()));
+}
+export async function addQuoteMemberships(quoteId: string, collections: string[], favourite: boolean): Promise<void> {
+  await db.tx([...collections.flatMap((c) => memberStmts(c, quoteId, true)), ...(favourite ? metaStmts(quoteId, { favourite: 1 }) : [])]);
+}
+
+/** Apply a reviewed quotes import: create collections, new quotes, and memberships/stars on matches, as one batch. */
+export async function applyQuoteImport(newCollections: Array<{ key: string; name: string; emoji: string }>, quotes: Array<{ existingId: string | null; q: NewQuote }>): Promise<void> {
+  const now = Date.now();
+  let pos = await nextCollectionPosition();
+  const ids = new Map<string, string>();
+  const stmts: Stmt[] = [];
+  for (const c of newCollections) {
+    const id = derivedId('quote-collection', c.name);
+    ids.set(c.key, id);
+    stmts.push(...collectionStmts(id, c.name, c.emoji, pos++));
+    stmts.push({ sql: 'UPDATE quote_collection SET deleted = 0 WHERE id = ?', bind: [id] });
+  }
+  for (const { existingId, q } of quotes) {
+    const collections = q.collections.map((k) => ids.get(k) ?? k);
+    if (existingId) stmts.push(...collections.flatMap((c) => memberStmts(c, existingId, true)), ...(q.favourite ? metaStmts(existingId, { favourite: 1 }) : []));
+    else stmts.push(...newQuoteStmts(derivedId('quote-import', normText(q.author), normText(q.text), normText(q.sourceTitle)), { ...q, collections }, now));
+  }
+  await db.tx(stmts);
+}
+
+export async function getDailyPick(): Promise<DailyPick | null> {
+  const v = await getMeta('quotes.daily');
+  return v ? (JSON.parse(v) as DailyPick) : null;
+}
+export const setDailyPick = (p: DailyPick) => setMeta('quotes.daily', JSON.stringify(p));
 
 // ---------- odyssey ----------
 

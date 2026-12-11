@@ -308,6 +308,42 @@ CREATE TABLE forge_page (
 CREATE UNIQUE INDEX forge_page_title ON forge_page (studio_id, lower(title)) WHERE retired = 0;
 CREATE INDEX forge_page_studio ON forge_page (studio_id, section_key) WHERE retired = 0;
 `
+  },
+  {
+    // Athena quotes: themed collections with emoji, memberships (a quote can be in several),
+    // and per-quote state (Favourite star, Cockpit mode, source details). A quote's id is its
+    // Quotation item id or its saved highlight's note id. Earlier Cockpit opt-ins become Always include.
+    version: 9,
+    sql: `
+CREATE TABLE quote_collection (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  emoji TEXT NOT NULL DEFAULT '',
+  position REAL NOT NULL,
+  cockpit INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE quote_member (
+  id TEXT PRIMARY KEY,
+  collection_id TEXT NOT NULL REFERENCES quote_collection (id),
+  quote_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX quote_member_quote ON quote_member (quote_id) WHERE deleted = 0;
+CREATE TABLE quote_meta (
+  quote_id TEXT PRIMARY KEY,
+  favourite INTEGER NOT NULL DEFAULT 0,
+  cockpit TEXT NOT NULL DEFAULT 'follow' CHECK (cockpit IN ('follow', 'always', 'exclude')),
+  source_title TEXT NOT NULL DEFAULT '',
+  locator TEXT NOT NULL DEFAULT '',
+  source_item_id TEXT,
+  updated_at INTEGER NOT NULL
+);
+INSERT INTO quote_meta (quote_id, cockpit, updated_at) SELECT id, 'always', updated_at FROM athena_item WHERE in_cockpit = 1 AND deleted = 0;
+INSERT OR IGNORE INTO quote_meta (quote_id, cockpit, updated_at) SELECT id, 'always', updated_at FROM athena_note WHERE in_cockpit = 1 AND in_quotes = 1 AND deleted = 0;
+`
   }
 ];
 
