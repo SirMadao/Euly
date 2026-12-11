@@ -83,10 +83,10 @@ async function findTagged(spreadsheetId: string, sheetGid: number, topicId: stri
   const r = await call<{ matchedDeveloperMetadata?: MetaHit[] }>(`${sheetsBase(spreadsheetId)}/developerMetadata:search`, t, {
     dataFilters: [{ developerMetadataLookup: { metadataKey: TOPIC_KEY, metadataValue: topicId, locationType: 'ROW' } }]
   });
-  return (r.matchedDeveloperMetadata ?? [])
-    .map((m) => m.developerMetadata.location.dimensionRange)
-    .filter((d): d is NonNullable<typeof d> => !!d && d.sheetId === sheetGid && d.endIndex - d.startIndex === 1)
-    .map((d) => d.startIndex + 1);
+  const hits = (r.matchedDeveloperMetadata ?? []).map((m) => m.developerMetadata.location.dimensionRange);
+  // A tag anywhere else (another tab, several rows) makes the binding ambiguous: report it as two.
+  if (hits.some((d) => !d || d.sheetId !== sheetGid || d.endIndex - d.startIndex !== 1)) return [-1, -1];
+  return hits.map((d) => d!.startIndex + 1);
 }
 
 const sameTopic = (a: string[], b: string[]) => [REVIEW_COLS.ref, REVIEW_COLS.topic].every((c) => (a[c] ?? '').trim().toLowerCase() === (b[c] ?? '').trim().toLowerCase());
@@ -101,13 +101,22 @@ async function locateRow(spreadsheetId: string, sheetGid: number, topicId: strin
   if (tagged.length === 1) return { row: tagged[0]!, read: await readRowForWrite(spreadsheetId, sheetGid, tagged[0]!) };
   const read = await readRowForWrite(spreadsheetId, sheetGid, plan.row);
   if (!sameSnapshot(plan.snapshot, read.row)) return { changed: read };
-  await call(`${sheetsBase(spreadsheetId)}:batchUpdate`, t, {
+  const made = await call<{ replies?: Array<{ createDeveloperMetadata?: { developerMetadata?: { metadataId: number } } }> }>(`${sheetsBase(spreadsheetId)}:batchUpdate`, t, {
     requests: [{ createDeveloperMetadata: { developerMetadata: {
       metadataKey: TOPIC_KEY, metadataValue: topicId, visibility: 'DOCUMENT',
       location: { dimensionRange: { sheetId: sheetGid, dimension: 'ROWS', startIndex: plan.row - 1, endIndex: plan.row } }
     } } }]
   });
-  return { row: plan.row, read };
+  // The tag was placed by row number, so a sort in between could have tagged another topic.
+  // Read through the tag again; if it is not the previewed topic, take the tag off and stop.
+  const now = await findTagged(spreadsheetId, sheetGid, topicId, t);
+  const check = now.length === 1 ? await readRowForWrite(spreadsheetId, sheetGid, now[0]!) : null;
+  if (!check || !sameSnapshot(plan.snapshot, check.row)) {
+    const id = made.replies?.[0]?.createDeveloperMetadata?.developerMetadata?.metadataId;
+    if (id !== undefined) await call(`${sheetsBase(spreadsheetId)}:batchUpdate`, t, { requests: [{ deleteDeveloperMetadata: { dataFilter: { developerMetadataLookup: { metadataId: id } } } }] }).catch(() => undefined);
+    return { changed: check ?? read };
+  }
+  return { row: now[0]!, read: check };
 }
 
 /**
@@ -131,11 +140,16 @@ export async function writeReview(spreadsheetId: string, sheetGid: number, topic
   // locales, otherwise ISO, which every locale reads as a date.
   const dmy = /^(en_GB|en_IE|en_AU|en_NZ|en_IN|fr|de|es|it|pt|nl)/.test(before.locale);
   const value = (c: (typeof plan.changes)[number]) => (c.col === REVIEW_COLS.date && !dmy ? c.write : c.col === REVIEW_COLS.date ? c.after : c.write);
+  // The write is addressed to the tag, not to a row number: Google resolves the tagged row at the
+  // moment it applies the write, so a sort or inserted row after the check cannot move it onto
+  // another topic. Null cells are skipped by the API, so only the planned cells are sent.
+  const cells: Array<string | null> = Array.from({ length: Math.max(...plan.changes.map((c) => c.col)) + 1 }, () => null);
+  for (const c of plan.changes) cells[c.col] = value(c);
   let writeError: unknown = null;
   try {
-    await call(`${sheetsBase(spreadsheetId)}/values:batchUpdate`, t, {
+    await call(`${sheetsBase(spreadsheetId)}/values:batchUpdateByDataFilter`, t, {
       valueInputOption: 'USER_ENTERED',
-      data: plan.changes.map((c) => ({ range: `${quoteTab(before.title)}!${colLetter(c.col)}${at.row}`, values: [[value(c)]] }))
+      data: [{ dataFilter: { developerMetadataLookup: { metadataKey: TOPIC_KEY, metadataValue: topicId, locationType: 'ROW' } }, majorDimension: 'ROWS', values: [cells] }]
     });
   } catch (e) { writeError = e; }
   let after: RowRead;

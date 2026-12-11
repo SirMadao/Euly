@@ -265,7 +265,7 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
   // What was opened for editing: the page text at that moment and the block's own lines. If the
   // page changes underneath (another window), the edit goes back to the same block only when that
   // block is still there, unchanged and unique; otherwise Dan's text is kept and he chooses.
-  const [editing, setEditing] = useState<{ base: string; at: number | 'new'; original: string } | null>(null);
+  const [editing, setEditing] = useState<{ base: string; at: number | 'new'; original: string; unique: boolean } | null>(null);
   const [draft, setDraft] = useState('');
   let list = blocks(source);
   // A note that starts with its own title (# Caro-Kann Defence) doesn't repeat it under the page heading.
@@ -277,12 +277,16 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
   // Where the open edit belongs in the page as it is now: a block index, 'new', or -1 if it can't be placed.
   const where: number | 'new' | -1 | null = !editing ? null : editing.at === 'new' ? 'new'
     : editing.base === source ? editing.at
+    // Relocated only when the block was unique in the page as it was opened and is unique now:
+    // with an identical twin, a changed first copy could send the edit to the other one.
+    : !editing.unique ? -1
     : (() => { const hits = list.map((_, i) => i).filter((i) => textOf(i) === editing.original); return hits.length === 1 ? hits[0]! : -1; })();
 
   const open = (i: number | 'new') => {
     const original = i === 'new' ? '' : textOf(i);
     setDraft(original);
-    setEditing({ base: source, at: i, original });
+    const unique = i === 'new' || list.filter((_, j) => textOf(j) === original).length === 1;
+    setEditing({ base: source, at: i, original, unique });
   };
   const commit = () => {
     if (!editing || !onEdit || where === -1) return;
@@ -307,7 +311,7 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
     <div className="md flex flex-col gap-[var(--space-md)]">
       {where === -1 && (
         <div role="alert" className="rounded-control border border-warning p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
-          <p className="m-0">This page changed in another window and the text you were editing is no longer there as it was. Your text is kept here.</p>
+          <p className="m-0">This page changed in another window, so Euly can’t be sure which block your edit belongs to. Your text is kept here: add it at the end, or copy it into the right place yourself.</p>
           <BlockEditor value={draft} onChange={setDraft} onBlur={() => {}} onKeyDown={keys} />
           <div className="flex flex-wrap gap-[var(--space-sm)]">
             <button type="button" className="md-add" onClick={addAtEnd}>Add my text at the end of the page</button>
