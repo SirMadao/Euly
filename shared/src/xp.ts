@@ -63,6 +63,7 @@ export function totalXp(ledger: LedgerEntry[]): number {
 export const xpToAdvance = (level: number): number => Math.round(120 * Math.pow(level, 1.35));
 
 export function levelFor(xp: number): { level: number; intoLevel: number; needed: number } {
+  if (!Number.isFinite(xp) || xp < 0) throw new RangeError(`Invalid XP total: ${xp}`);
   let level = 1;
   let rest = xp;
   while (rest >= xpToAdvance(level)) {
@@ -70,4 +71,19 @@ export function levelFor(xp: number): { level: number; intoLevel: number; needed
     level++;
   }
   return { level, intoLevel: rest, needed: xpToAdvance(level) };
+}
+
+/**
+ * Which focus time is settled and may earn XP (progression review H2): a stopwatch only
+ * after Finish; a countdown up to its deadline; Pomodoro focus blocks once they end.
+ * Open stopwatch time stays provisional, so an unattended timer can't fill daily caps.
+ */
+export function settledIntervals(sessions: Array<{ id: string; mode: string; endedAt: number | null }>, intervals: Interval[], now: number): Interval[] {
+  const open = new Set(sessions.filter((s) => s.endedAt === null && s.mode === 'stopwatch').map((s) => s.id));
+  return intervals.flatMap((i) => {
+    if (open.has(i.sessionId)) return [];
+    if (i.endAt !== null) return [i];
+    if (i.deadlineAt !== null && i.deadlineAt <= now) return [{ ...i, endAt: i.deadlineAt }];
+    return [];
+  });
 }

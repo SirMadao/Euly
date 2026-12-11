@@ -2,7 +2,7 @@
 // so sync can be added later without migrating data.
 import {
   focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
-  clipOff, skillStatuses, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
+  clipOff, settledIntervals, skillStatuses, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
@@ -114,20 +114,35 @@ export async function applySessionOps(ops: Op[]): Promise<boolean> {
 
 // ---------- XP ----------
 
-export async function recomputeXp(): Promise<void> {
+let rebuild: Promise<void> = Promise.resolve();
+/**
+ * Rebuilds the derived XP ledger. Only settled time counts (see settledIntervals), time
+ * while gamification was off is removed, and the result is published only if no fact or
+ * setting changed since it was read, so an older rebuild can never overwrite a newer one.
+ */
+export function recomputeXp(): Promise<void> {
+  rebuild = rebuild.then(recomputeOnce, recomputeOnce);
+  return rebuild;
+}
+async function recomputeOnce(): Promise<void> {
   const now = Date.now();
-  // Time while gamification was off earns nothing, even after it is turned back on.
-  const intervals = clipOff((await db.select<IntervalRow>("SELECT * FROM interval WHERE phase = 'focus'")).map(toInterval), await gamePeriods(), now);
+  const [{ rev, game }] = (await db.select<{ rev: number; game: string }>("SELECT (SELECT coalesce(max(rowid), 0) FROM outbox) AS rev, coalesce((SELECT value FROM meta WHERE key = 'game.off'), '') AS game")) as [{ rev: number; game: string }];
+  const sessions = (await db.select<SessionRow>('SELECT * FROM session')).map(toSession);
+  const focus = (await db.select<IntervalRow>("SELECT * FROM interval WHERE phase = 'focus'")).map(toInterval);
+  const intervals = clipOff(settledIntervals(sessions, focus, now), game ? (JSON.parse(game) as OffPeriod[]) : [], now);
   const ledger = focusLedger(intervals, now);
   await db.tx([
+    {
+      sql: "INSERT INTO meta (key, value) SELECT 'xp.rev', ? WHERE (SELECT coalesce(max(rowid), 0) FROM outbox) = ? AND coalesce((SELECT value FROM meta WHERE key = 'game.off'), '') = ? ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      bind: [`${rev}:${now}`, rev, game]
+    },
     { sql: 'DELETE FROM xp_ledger' },
     ...ledger.map((e) => ({
       sql: 'INSERT OR REPLACE INTO xp_ledger (id, rule_id, rule_version, source_id, period, units) VALUES (?, ?, ?, ?, ?, ?)',
       bind: [e.id, e.ruleId, e.ruleVersion, e.sourceId, e.period, e.units]
     }))
-  ]);
+  ], true);
 }
-
 export async function xpStatus(): Promise<{ xp: number; level: number; intoLevel: number; needed: number }> {
   const rows = await db.select<{ id: string; rule_id: string; rule_version: number; source_id: string; period: string; units: number }>('SELECT * FROM xp_ledger');
   const ledger: LedgerEntry[] = rows.map((r) => ({ id: r.id, ruleId: r.rule_id, ruleVersion: r.rule_version, sourceId: r.source_id, period: r.period, units: r.units }));

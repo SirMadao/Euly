@@ -2,7 +2,7 @@
 // Nothing here awards XP on its own: XP comes only from the focus-time rule.
 import { DAILY_FULL_MIN, DAILY_HALF_MIN, FOCUS_RULE, dailyFocusXp, levelFor, type LedgerEntry } from './xp';
 import { allocate, focusSpans, type Interval } from './session';
-import { learningDayKey, learningDayStart, nextLearningDayStart } from './day';
+import { learningDayKey, learningDayStart, londonParts, nextLearningDayStart } from './day';
 
 export type CapLabel = 'None applied' | 'Reduced rate' | 'Daily limit reached';
 export type Award = {
@@ -101,7 +101,8 @@ export function achievements(intervals: Interval[], demonstratedOn: string[], no
 /** Monday 04:00 that starts the week containing `ms`. */
 export function weekStart(ms: number): number {
   let d = learningDayStart(ms);
-  while (new Date(d).getDay() !== 1) d = learningDayStart(d - 1);
+  const dow = (ms: number) => { const p = londonParts(ms); return new Date(Date.UTC(p.y, p.mo - 1, p.d)).getUTCDay(); };
+  while (dow(d) !== 1) d = learningDayStart(d - 1);
   return d;
 }
 export const weekEnd = (start: number) => { let e = start; for (let i = 0; i < 7; i++) e = nextLearningDayStart(e); return e; };

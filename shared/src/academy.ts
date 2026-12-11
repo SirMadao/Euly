@@ -107,67 +107,83 @@ export type Status = 'never' | 'recent' | 'stale' | 'overdue' | 'date-unknown' |
 /** Whole days between two YYYY-MM-DD dates. */
 export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
 
-/** Days since review: calculated from the date (as of `today`), falling back to the Sheet's own column. */
+/** Calendar days since the review (London dates, not learning days). Negative for a future date. */
 export function daysSince(t: Topic, today: string): number | null {
-  if (t.lastReviewed) return Math.max(0, daysBetween(t.lastReviewed, today));
-  return t.sheetDaysSince;
+  return t.lastReviewed ? daysBetween(t.lastReviewed, today) : null;
 }
 
+/** Classifies a tracker row once; every list, score and coverage figure uses this. */
 export function statusOf(t: Topic, today: string, rules: Rules = DEFAULT_RULES): Status {
   if (t.problems.length) return 'check';
-  if (!t.lastReviewed && (t.reviews === 0 || t.reviews === null)) return t.reviews === 0 ? 'never' : 'check';
-  if (!t.lastReviewed) return 'date-unknown';
-  const d = daysSince(t, today)!;
-  return d >= rules.overdueDays ? 'overdue' : d >= rules.staleDays ? 'stale' : 'recent';
+  if (t.lastReviewed) {
+    const d = daysBetween(t.lastReviewed, today);
+    if (d < 0) return 'check'; // a review dated in the future
+    return d >= rules.overdueDays ? 'overdue' : d >= rules.staleDays ? 'stale' : 'recent';
+  }
+  if (t.reviews === 0) return t.sheetDaysSince === null ? 'never' : 'check'; // Days Since claims a review the date doesn't show
+  if (t.reviews !== null && t.reviews > 0) return 'date-unknown';
+  return 'check';
 }
 
 export const STATUS_LABEL: Record<Status, string> = {
-  never: 'Never reviewed', recent: 'Recent', stale: 'Stale', overdue: 'Overdue', 'date-unknown': 'Review date unknown', check: 'Check Sheet record'
+  never: 'Never reviewed', recent: 'Recent', stale: 'Stale', overdue: 'Overdue', 'date-unknown': 'Reviewed, date unknown', check: 'Check Sheet record'
 };
 
 export type Ranked = { topic: Topic; status: Status; score: number | null; reason: string };
+const SCORED: Status[] = ['recent', 'stale', 'overdue'];
 
+/** Days since review + weight x (difficulty - 1). A blank difficulty scores on age alone. */
 export function score(t: Topic, today: string, rules: Rules = DEFAULT_RULES): number | null {
-  const d = daysSince(t, today);
-  if (d === null || !t.lastReviewed) return null;
-  return d + rules.difficultyWeight * ((t.difficulty ?? 1) - 1);
+  if (!SCORED.includes(statusOf(t, today, rules))) return null;
+  return daysSince(t, today)! + rules.difficultyWeight * ((t.difficulty ?? 1) - 1);
 }
 
 function reasonFor(t: Topic, status: Status, today: string, rules: Rules): string {
   if (status === 'never') return 'Never reviewed';
   const d = daysSince(t, today)!;
   const parts: string[] = [];
-  if (status === 'overdue') parts.push(`Overdue by ${d - rules.overdueDays} day${d - rules.overdueDays === 1 ? '' : 's'}`);
+  if (status === 'overdue') parts.push(d === rules.overdueDays ? `Due for review · ${d} days since review` : `Overdue by ${d - rules.overdueDays} day${d - rules.overdueDays === 1 ? '' : 's'}`);
   else parts.push(`${d} day${d === 1 ? '' : 's'} since review`);
-  if (t.difficulty !== null && t.difficulty > 1) parts.push(`difficulty ${t.difficulty}/5`);
+  if (t.difficulty === null) parts.push('difficulty unrated');
+  else if (t.difficulty > 1) parts.push(`difficulty ${t.difficulty}/5`);
   return parts.join(' · ');
 }
 
-/** All reviewed topics, highest score first; ties by sheet order, then id. */
+const subjectOrder = (k: string) => { const i = SUBJECT_TABS.findIndex((s) => s.key === k); return i < 0 ? 99 : i; };
+
+/** Reviewed topics, highest score first; ties go to the older review, then subject and Sheet order. */
 export function rank(topics: Topic[], today: string, rules: Rules = DEFAULT_RULES): Ranked[] {
   return topics
     .map((topic) => ({ topic, status: statusOf(topic, today, rules), score: score(topic, today, rules) }))
-    .filter((r) => r.score !== null && (r.status === 'recent' || r.status === 'stale' || r.status === 'overdue'))
-    .sort((a, b) => b.score! - a.score! || a.topic.subject.localeCompare(b.topic.subject) || a.topic.row - b.topic.row || a.topic.id.localeCompare(b.topic.id))
+    .filter((r) => r.score !== null)
+    .sort((a, b) => b.score! - a.score! || daysSince(b.topic, today)! - daysSince(a.topic, today)! || subjectOrder(a.topic.subject) - subjectOrder(b.topic.subject) || a.topic.row - b.topic.row || a.topic.id.localeCompare(b.topic.id))
     .map((r) => ({ ...r, reason: reasonFor(r.topic, r.status, today, rules) }));
 }
 
-/** "Revise next": the top (n - 1) ranked topics plus one slot reserved for the first never-reviewed topic. */
-export function reviseNext(topics: Topic[], today: string, n = 3, rules: Rules = DEFAULT_RULES): Ranked[] {
-  const never = topics.filter((t) => statusOf(t, today, rules) === 'never').sort((a, b) => a.row - b.row)[0];
-  const ranked = rank(topics, today, rules);
-  const take = never ? n - 1 : n;
-  const out = ranked.slice(0, take);
-  if (never) out.push({ topic: never, status: 'never', score: null, reason: 'Never reviewed' });
+const hash = (s: string) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+
+/**
+ * "Revise next": up to n entries. One place is kept for a never-reviewed topic that Dan has
+ * marked as taught; which one rotates by day but stays steady within the day.
+ */
+export function reviseNext(topics: Topic[], today: string, n = 3, rules: Rules = DEFAULT_RULES, taught: ReadonlySet<string> = new Set()): Ranked[] {
+  if (n <= 0) return [];
+  const pool = topics
+    .filter((t) => taught.has(t.id) && statusOf(t, today, rules) === 'never')
+    .sort((a, b) => subjectOrder(a.subject) - subjectOrder(b.subject) || a.row - b.row || a.id.localeCompare(b.id));
+  const never = pool.length ? pool[hash(today) % pool.length]! : null;
+  const out = rank(topics, today, rules).slice(0, never ? n - 1 : n);
+  if (never) out.push({ topic: never, status: 'never', score: null, reason: 'Never reviewed · taught' });
   return out;
 }
 
 export type Coverage = { reviewed: number; total: number; unresolved: number; expected: number; provisional: boolean };
-export function coverage(topics: Topic[], expected: number): Coverage {
+export function coverage(topics: Topic[], expected: number, today: string): Coverage {
   let reviewed = 0, unresolved = 0;
   for (const t of topics) {
-    if (t.problems.length) unresolved++;
-    else if (t.lastReviewed || (t.reviews ?? 0) > 0) reviewed++;
+    const st = statusOf(t, today);
+    if (st === 'check') unresolved++;
+    else if (st !== 'never') reviewed++;
   }
   return { reviewed, total: topics.length, unresolved, expected, provisional: topics.length !== expected || unresolved > 0 };
 }

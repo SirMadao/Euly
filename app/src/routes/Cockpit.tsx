@@ -8,7 +8,7 @@ import { readout, useSession } from './Sanctuary';
 import { useTracker } from './Academy';
 import { SUBJECT_TABS, countdown, londonDate, reviseNext } from '@euly/shared';
 import { gameOn, listEvidence, listExams, listStudios } from '../db/repo';
-import { practiceSuggestions, quoteOfDay } from '@euly/shared';
+import { londonParts, practiceSuggestions, quoteOfDay } from '@euly/shared';
 import { listQuotes } from './Athena';
 
 export function Cockpit() {
@@ -41,7 +41,7 @@ export function Cockpit() {
     <div className="flex flex-col gap-[var(--space-xl)]">
       <p className="m-0 text-text-muted">
         {dateLabel}
-        {new Date(now).getHours() < 4 && <> · Learning day · resets at 04:00</>}
+        {londonParts(now).h < 4 && <> · Learning day · resets at 04:00</>}
       </p>
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <Panel title={running ? current?.name ?? 'Session' : 'No active session'} style={state.kind === 'focusing' && current ? activeCard(current.colour) : undefined} actions={<a href="#/sanctuary" className="text-accent">{running ? 'Open Sanctuary' : 'Choose an activity'}</a>}>
@@ -119,10 +119,10 @@ function QuickCapture() {
 
 function AcademyPriorities({ now }: { now: number }) {
   const today = londonDate(now);
-  const { parsed, sheetId, loaded } = useTracker();
+  const { parsed, taught, sheetId, loaded } = useTracker();
   const exams = useLive(listExams);
   const topics = parsed.filter((p) => p.headerOk).flatMap((p) => p.topics);
-  const next = reviseNext(topics, today, 3);
+  const next = reviseNext(topics, today, 3, undefined, taught);
   const exam = exams.data?.find((e) => e.date >= today);
   const fetchedAt = Math.max(0, ...parsed.map((p) => p.fetchedAt));
   const title = (s: string) => SUBJECT_TABS.find((t) => t.key === s)?.title ?? s;

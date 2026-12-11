@@ -22,7 +22,7 @@ describe('odyssey', () => {
   });
 
   it('clips intervals to periods when gamification was on', () => {
-    const t = new Date(2026, 11, 10, 9).getTime();
+    const t = Date.UTC(2026, 11, 10, 9);
     const out = clipOff([iv('x', t, t + 60 * MIN)], [{ from: t + 10 * MIN, to: t + 20 * MIN }], t + 2 * 60 * MIN);
     expect(out.map((i) => [(i.startAt - t) / MIN, (i.endAt! - t) / MIN])).toEqual([[0, 10], [20, 60]]);
     expect(clipOff([iv('y', t, null)], [{ from: t + 5 * MIN, to: null }], t + 30 * MIN).map((i) => (i.endAt! - t) / MIN)).toEqual([5]);
@@ -33,7 +33,7 @@ describe('odyssey', () => {
   });
 
   it('unlocks time achievements only past thresholds, with overlaps counted once', () => {
-    const t = new Date(2026, 11, 10, 9).getTime();
+    const t = Date.UTC(2026, 11, 10, 9);
     const ivs = [iv('a', t, t + 6 * 3600000), iv('b', t, t + 6 * 3600000)];
     const a = achievements(ivs, [], t + 7 * 3600000);
     expect(a.find((x) => x.key === 'first-session')!.unlockedOn).toBe('2026-12-10');
@@ -42,8 +42,8 @@ describe('odyssey', () => {
   });
 
   it('weeks start on Monday 04:00', () => {
-    const thu = new Date(2026, 11, 10, 12).getTime();
-    expect(new Date(weekStart(thu)).toString()).toContain('Mon Dec 07 2026 04:00');
-    expect(new Date(weekStart(new Date(2026, 11, 7, 3).getTime())).toString()).toContain('Mon Nov 30 2026 04:00');
+    const thu = Date.UTC(2026, 11, 10, 12);
+    expect(new Date(weekStart(thu)).toISOString()).toBe('2026-12-07T04:00:00.000Z');
+    expect(new Date(weekStart(Date.UTC(2026, 11, 7, 3))).toISOString()).toBe('2026-11-30T04:00:00.000Z');
   });
 });

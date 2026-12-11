@@ -29,14 +29,17 @@ export const activityFor = (acts: Activity[] | undefined, subject: string) => {
 export function useTracker() {
   const snaps = useLive(listSnapshots);
   const sheet = useLive(() => getMeta('academy.sheet'));
+  const taughtRaw = useLive(() => getMeta('academy.taught'));
   const parsed = useMemo(() => (snaps.data ?? []).map((s) => ({ ...s, ...parseTab(s.subject, s.rows) })), [snaps.data]);
-  return { parsed, sheetId: sheet.data ?? null, loaded: snaps.data !== undefined && sheet.data !== undefined };
+  // Topics Dan has marked as taught in class: only these can take the never-reviewed slot.
+  const taught = useMemo(() => new Set<string>(taughtRaw.data ? (JSON.parse(taughtRaw.data) as string[]) : []), [taughtRaw.data]);
+  return { parsed, taught, sheetId: sheet.data ?? null, loaded: snaps.data !== undefined && sheet.data !== undefined };
 }
 
 export function Academy() {
   const now = useNow(60000);
   const today = londonDate(now);
-  const { parsed, sheetId, loaded } = useTracker();
+  const { parsed, taught, sheetId, loaded } = useTracker();
   const acts = useLive(() => listActivities());
   const dayStart = learningDayStart(now);
   const todays = useLive(() => sessionsBetween(dayStart, nextLearningDayStart(dayStart)), [dayStart]);
@@ -49,7 +52,7 @@ export function Academy() {
   const tab = SUBJECT_TABS.find((s) => s.key === subject)!;
   const snap = parsed.find((p) => p.subject === subject);
   const topics = (snap?.topics ?? []).filter((t) => !strand || t.strand === strand);
-  const cov = snap ? coverage(snap.topics, tab.expected) : null;
+  const cov = snap ? coverage(snap.topics, tab.expected, today) : null;
   const act = activityFor(acts.data, subject);
   const studyMs = useMemo(() => {
     if (!todays.data || !act) return null;
@@ -72,11 +75,11 @@ export function Academy() {
 
   if (!loaded) return <p className="text-text-muted">Loading…</p>;
   if (!sheetId) return <ConnectTracker />;
-  if (open) return <TopicDetail topic={open} today={today} sheetId={sheetId} sheetGid={tab.sheetId} subjectTitle={`${tab.title} / ${tab.board}`} onBack={() => setOpen(null)} />;
+  if (open) return <TopicDetail topic={open} taught={taught} today={today} sheetId={sheetId} sheetGid={tab.sheetId} subjectTitle={`${tab.title} / ${tab.board}`} onBack={() => setOpen(null)} />;
 
   const fetchedAt = snap?.fetchedAt ?? Math.max(0, ...parsed.map((p) => p.fetchedAt));
   const list = topics.filter((t) => filter === 'all' || statusOf(t, today) === filter);
-  const next = reviseNext(topics, today, 5);
+  const next = reviseNext(topics, today, 5, undefined, taught);
 
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
@@ -136,7 +139,7 @@ export function Academy() {
             <ExamPanel subject={subject} today={today} />
           </div>
           <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-            <Panel title="Revise next" description="Days since review + 3 × (difficulty − 1). One place is kept for a never-reviewed topic.">
+            <Panel title="Revise next" description="Days since review + 3 × (difficulty − 1). One place is kept for a never-reviewed topic you have marked as taught.">
               {next.length === 0 ? <p className="m-0 text-text-muted">No revision priorities.</p> : (
                 <ol className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-sm)]">
                   {next.map((r) => (
@@ -205,7 +208,7 @@ function StatusText({ status, days }: { status: Status; days: number | null }) {
   return <span className="text-[length:var(--size-caption)] shrink-0" style={{ color: tone }}>{text}</span>;
 }
 
-function TopicDetail({ topic: t, today, sheetId, sheetGid, subjectTitle, onBack }: { topic: Topic; today: string; sheetId: string; sheetGid: number; subjectTitle: string; onBack: () => void }) {
+function TopicDetail({ topic: t, taught, today, sheetId, sheetGid, subjectTitle, onBack }: { topic: Topic; taught: ReadonlySet<string>; today: string; sheetId: string; sheetGid: number; subjectTitle: string; onBack: () => void }) {
   const st = statusOf(t, today);
   const [r] = rank([t], today);
   const row = (k: string, v: string) => (<><dt className="text-text-muted">{k}</dt><dd className="m-0">{v}</dd></>);
@@ -216,7 +219,7 @@ function TopicDetail({ topic: t, today, sheetId, sheetGid, subjectTitle, onBack 
         <dl className="grid grid-cols-[max-content_1fr] gap-x-[var(--space-lg)] gap-y-[var(--space-xs)] m-0">
           {row('Status', STATUS_LABEL[st])}
           {row('Last reviewed', t.lastReviewed ? longDate(t.lastReviewed) : t.reviews === 0 ? 'Never' : 'Unknown')}
-          {row('Days since', daysSince(t, today)?.toString() ?? 'Unknown')}
+          {row('Days since (calendar days)', daysSince(t, today)?.toString() ?? 'Unknown')}
           {row('Difficulty (1 strongest, 5 weakest)', t.difficulty?.toString() ?? 'Unknown')}
           {row('Reviews', t.reviews?.toString() ?? 'Unknown')}
           {row('Progress', t.progress || '—')}
@@ -226,7 +229,13 @@ function TopicDetail({ topic: t, today, sheetId, sheetGid, subjectTitle, onBack 
           <p className="m-0 text-text-muted">Notes</p>
           <p className="m-0 whitespace-pre-wrap">{t.notes || 'No notes.'}</p>
         </div>
-        {t.problems.length > 0 && <Alert tone="warning">Check this row in the Sheet: {t.problems.join(' ')}</Alert>}
+        {st === 'check' && <Alert tone="warning">Check this row in the Sheet: {t.problems.length ? t.problems.join(' ') : t.lastReviewed && daysSince(t, today)! < 0 ? 'The review date is in the future.' : 'The review date, count and Days Since disagree.'}</Alert>}
+        {st === 'never' && (
+          <label className="flex items-center gap-[var(--space-xs)]">
+            <input type="checkbox" checked={taught.has(t.id)} onChange={async (e) => { const next = new Set(taught); if (e.target.checked) next.add(t.id); else next.delete(t.id); await setMeta('academy.taught', JSON.stringify([...next])); }} />
+            Taught in class, so it can be suggested as a never-reviewed topic
+          </label>
+        )}
         <a className="inline-flex items-center gap-[var(--space-xs)]" href={sheetLink(sheetId, sheetGid, t.row)} target="_blank" rel="noreferrer">
           <ExternalLink aria-hidden className="icon icon-sm" />Open row {t.row} in Google Sheets to mark it reviewed
         </a>

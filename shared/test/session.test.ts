@@ -5,7 +5,7 @@ import {
 } from '../src';
 
 const MIN = 60000;
-const t0 = new Date(2026, 11, 10, 9, 0, 0).getTime(); // 09:00 local
+const t0 = Date.UTC(2026, 11, 10, 9, 0, 0); // 09:00 London (GMT in December)
 
 function run(opsList: ReturnType<typeof start>) {
   return applyOps({} as Session, [], opsList);
@@ -13,14 +13,14 @@ function run(opsList: ReturnType<typeof start>) {
 
 describe('learning day', () => {
   it('starts at 04:00 and belongs to the previous date before 04:00', () => {
-    expect(learningDayKey(new Date(2026, 11, 10, 3, 59).getTime())).toBe('2026-12-09');
-    expect(learningDayKey(new Date(2026, 11, 10, 4, 0).getTime())).toBe('2026-12-10');
-    expect(learningDayKey(new Date(2026, 11, 11, 0, 30).getTime())).toBe('2026-12-10');
+    expect(learningDayKey(Date.UTC(2026, 11, 10, 3, 59))).toBe('2026-12-09');
+    expect(learningDayKey(Date.UTC(2026, 11, 10, 4, 0))).toBe('2026-12-10');
+    expect(learningDayKey(Date.UTC(2026, 11, 11, 0, 30))).toBe('2026-12-10');
   });
   it('spans exactly to the next 04:00', () => {
     const s = learningDayStart(t0);
-    expect(new Date(s).getHours()).toBe(4);
-    expect(new Date(nextLearningDayStart(s)).getDate()).toBe(11);
+    expect(new Date(s).getUTCHours()).toBe(4);
+    expect(new Date(nextLearningDayStart(s)).getUTCDate()).toBe(11);
   });
 });
 
@@ -44,7 +44,7 @@ describe('stopwatch', () => {
   });
 
   it('splits a session across the 04:00 boundary without changing its length', () => {
-    const begin = new Date(2026, 11, 11, 3, 50).getTime();
+    const begin = Date.UTC(2026, 11, 11, 3, 50);
     let { session, intervals } = run(start('maths', 'study', 'stopwatch', begin));
     ({ session, intervals } = applyOps(session, intervals, finish(session, intervals, begin + 20 * MIN)));
     const day1 = learningDayStart(begin);
@@ -141,7 +141,7 @@ describe('credited-time allocation (review H8)', () => {
   });
 
   it('handles an overlap that straddles 04:00', () => {
-    const s = new Date(2026, 11, 11, 3, 40).getTime();
+    const s = Date.UTC(2026, 11, 11, 3, 40);
     const ivs = [mk('a', 's1', 'maths', 'study', s, s + 40 * MIN), mk('b', 's2', 'piano', 'practice', s + 10 * MIN, s + 30 * MIN)];
     const d1 = learningDayStart(s);
     const d2 = nextLearningDayStart(d1);
