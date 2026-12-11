@@ -2,79 +2,91 @@
 
 ## Purpose
 
-Let Dan look back at what he has done and see how it contributes to a longer story. A level summarises recorded activity under Euly's XP rules. Skill assessments belong to their source, such as the competency evidence in Forge. Place this line beside the profile: **“Your level records activity. It says nothing about your worth.”**
+Give Dan one place to answer “What level am I, what earned it, and where can I check?” The profile and XP history read the same settled ledger. A level describes recorded activity. Forge holds demonstrations of skill, Academy holds subject progress, and Ascension explains how activity contributes to attributes.
 
 ## Layout (ASCII wireframe)
 
 ```text
-Cockpit / Odyssey                      [XP history]  [Game settings]
-+-----------------------------------+-------------------------------+
-| Dan                    [Level 6]  | Attribute XP                  |
-| Title: [earned title]             | Intellect                [XP] |
-| Lifetime XP               [XP]    | Mathematics              [XP] |
-| This level    [earned / needed]   | Computer Science         [XP] |
-| [XP bar]                          | Discipline               [XP] |
-| [Profile explanation]             | Creativity               [XP] |
-+-----------------------------------+-------------------------------+
-| Daily quests                      | Weekly quests                 |
-| [Action and criterion]     1 of 2 | [Action and criterion] 2 of 3 |
-| [Qualifying source]               | [Qualifying sources]          |
-| Rest days cost no XP. There is no streak to maintain.             |
-+-----------------------------------+-------------------------------+
-| Campaigns                         | Exam bosses                   |
-| The Scholar / [chapter]           | [Paper name] / [date]         |
-| The Return  / [chapter]           | [Preparation]  [Open Academy] |
-+-----------------------------------+-------------------------------+
-| Achievements                      | Hall of fame                  |
-| [Name] / Rare / [unlock date]     | [Date] / [milestone]  [View]  |
-+-----------------------------------+-------------------------------+
+Cockpit / Odyssey                              [Game settings]
+Dan · Level 2                         Lifetime XP         170
+[XP bar]   50 of 306 XP towards level 3     [How levels work]
+[XP history]                          [View attribute growth]
+
+Recent XP                              Daily and weekly quests
++10 XP  Sanctuary · Maths              Finish a credited session
++10 XP  Quest · Daily session          1 of 1 · Award recorded
+[View calculation]                     [See qualifying session]
+
+Practice streak · optional             Achievements
+3 active days · rest days preserved    First step · Common · [date]
+[View days] [Hide streak]               [View evidence]
+
+[Campaigns]        [Exam bosses]        [Hall of fame]
 ```
 
-Enter from the Cockpit level Metric. Keep the core-five rail unchanged. At layout.wide use the paired Panels shown above. At compact widths use profile, attributes, daily quests, weekly quests, campaigns, exam bosses, achievements and hall of fame in that order. Place Game settings next to XP history near the top at both sizes. Examples illustrate structure; real values come from confirmed activity.
+Illustrative profile: 170 lifetime XP clears the first 120-XP threshold and leaves 50 XP in level 2. Enter from Cockpit’s level Metric. At layout.wide use paired Panels with the profile first. Below layout.wide stack profile, ledger, quests, optional streak, achievements and other Odyssey records. Put Settings and XP history near the top in both layouts. Selecting a source or quest opens history with that filter and a return path.
 
 ## Components (map to shadcn/ui names where possible)
 
-| Existing shell component | Odyssey use |
+| Existing shell component | Use |
 | --- | --- |
-| App frame, Action | Cockpit remains the current workspace. Open XP history, inspect evidence, open Academy and reach the gamification setting through named links. |
-| Panel, Metric | Profile uses the shell Badge and Progress primitives inside a Card. Lifetime XP is a separate labelled value. Attribute rows show the attributed XP and link to their filtered history. |
-| Priority list | Daily and weekly quest entries each show the criterion, progress, period and qualifying sources. The same list pattern shows chapters in narrative order. |
-| Agenda list | Exam bosses use scheduled paper dates. Hall of fame uses dated, newest-first entries. |
-| Panel, Feedback | Achievement criteria, rarity and unlock date. Show cap explanations and source availability here. Game settings uses a Panel with the shell's labelled RadioGroup choices. |
+| App frame, Panel and Action | Profile, rule explanations, history filters, quest details, Settings and the Ascension link. Compose the source choices from shell Label and RadioGroup primitives. |
+| Metric and Progress | Lifetime XP and within-level progress. Print numerator, denominator and next level beside the bar. Use v2 xp.fill / xp.track and level.ink / level.surface. |
+| Priority list and Agenda list | Quest criteria, ledger rows, streak days and dated unlocks. Expand a calculation with a labelled Action. |
+| Feedback and Session readout | Loading, unavailable sources and a running session awaiting Finish. Rarity tokens accompany a written tier. |
 
-Use level.ink on level.surface, xp.fill on xp.track and visible numbers for the level fraction. Use rarity.common, uncommon, rare, epic and legendary only beside their written tier names. Use neutral surface, text and text-muted for attributes and chapters. The boss Panel has the same visual weight as the campaign Panel. Reserve danger for actionable errors. All roles follow the active Minimal or Futuristic cockpit palette in light or dark mode.
+Use ordinary text and neutral surfaces for rest days and incomplete quests. Reserve motion.reward for a newly confirmed milestone while Dan is present. Restore and rebuild remain quiet.
 
 ## States (empty, loading, error, offline, running)
 
-| State | Presentation and behaviour |
+| State | Behaviour |
 | --- | --- |
-| Empty | A verified empty profile shows zero lifetime XP, the ruleset's starting level and “No title earned”. Empty hall: “Your first recorded milestone will appear here.” A quest dependent on an unconnected source says “Source unavailable”. |
-| Loading | Load profile and attributes from the same confirmed ledger revision. Keep cached values labelled while refreshing. Reserve space for list sections independently. |
-| Error | Scope Retry to the failed source. Preserve the last confirmed amounts. If a rule or attribution cannot be resolved, show “Calculation unavailable” with a history link. Do not substitute zero. |
-| Offline | Use confirmed local facts and cached exam dates, showing the last update. A pending Academy Sheet write remains ineligible until confirmed. Local Sanctuary and Forge records can qualify once durably saved. |
-| Running | An open Sanctuary session may appear as “In progress” with Open Sanctuary. Keep projected time separate from earned XP. Finalise its reward once under the ledger's settlement rule. A break adds no focus time. |
-| Gamification off | Opening this route directly shows a quiet explanation and a Settings link. No profile, quests, boss framing, celebration or reward totals appear. |
+| Empty | A verified empty ledger shows “Level 1 · 0 of 120 XP” and “No XP recorded yet”. Explain one available source. An unconnected subject tracker reads “Source unavailable”. |
+| Loading | Retain the last confirmed profile with its timestamp while loading a coherent revision. Avoid zeroing a known balance or announcing a temporary new level. |
+| Error | Keep confirmed awards readable. Identify the failed source, unknown rule or unavailable calculation. Offer Retry and show a missing source record by its last known label. |
+| Offline | Show settled local XP and dated cached facts. An unconfirmed Sheet write remains pending. Reconnect and rebuild without duplicating awards. |
+| Running | Show “In progress · provisional” and Open Sanctuary. Sleep follows Sanctuary’s stopwatch rules. Breaks add no focus. Long or uncertain sessions awaiting review stay outside the settled profile and ledger. |
+| Gamification off | Direct entry shows a quiet Settings link. Hide level, XP, streak, quests, rewards, bosses and attribute growth. Re-enable prospectively using existing off periods. Learning records remain available in their source modules. |
 
 ## Interactions
 
-**Read the profile.** Show Dan's name, current level, lifetime XP, title and XP within this level. Explain the title's unlock condition on request. Each attribute shows XP attributed by an explicit rule. For example, a Maths session only contributes to Mathematics if its activity is mapped. Show Unassigned for the remainder. Attribute allocations must sum to the award once. If the engine only provides tags, label them as tags and omit additive attribute totals. Attribute XP never stands in for competency, intelligence or a grade.
+**Read the level curve.** Level 1 starts at zero. Advancing from level L costs 120 × L raised to 1.35, rounded to the nearest whole XP (the exponent applies to L only). Thresholds accumulate: level 2 starts at 120 lifetime XP; level 3 at 426. The profile shows lifetime XP, the current level’s earned/required fraction and the ledger revision. Open “How levels work” for the next threshold and the arithmetic. A rest day leaves the balance and level unchanged.
 
-**Daily and weekly quests.** A quest names an observable action, time window, completion rule and any reward. Examples include “Finish one credited Sanctuary session”, “Review two distinct Academy topics” and “Record evidence for a Forge criterion”. Show what has counted so far and link to those facts. A confirmed event updates progress automatically. There is no Claim button. Count a source once per quest cycle; retries, reopening a topic or attaching the same evidence twice leave progress unchanged. Daily cycles use Euly's 04:00 learning day. Proposed weekly cycles run Monday 04:00 to the next Monday 04:00 in the same configured timezone. Show the period dates in the detail view.
+**Trace an award.** XP history opens on the current London learning day, 04:00 to 04:00. Offer previous/next day, All dates, activity and source. Each row gives learning day, effective time if known, award source, linked evidence, signed XP, rule/version, cap and expandable calculation. Keep filtered subtotal distinct from lifetime XP. Use one canonical row per award identity; link to the same row from every qualifying view.
 
-Place **“Rest days cost no XP. There is no streak to maintain.”** beneath the quests. An unfinished cycle closes quietly. Past earned rewards stay visible. A single activity may satisfy two different stated criteria; show any distinct quest bonuses separately in history. Do not issue XP just for opening Odyssey or returning to the app.
+| Source filter | What Dan sees |
+| --- | --- |
+| Sanctuary | Settled focus-time awards, with credited minutes, effective activity, daily rate bands and any capped minutes. |
+| Academy | Quest awards supported by confirmed reviews, labelled “Quest · Academy reviews”. Show the contributing topics. An individual review has no standalone XP rule. |
+| Forge | Quest awards supported by eligible criterion evidence, labelled “Quest · Forge evidence”. A measurement or demonstration can have an achievement or attribute effect without a direct XP award. |
+| Athena | “No direct Athena XP rule is active.” Offer Open Athena and View attribute mapping in Ascension. A finished book creates no player XP by itself. |
+| Quests | All earned daily and weekly quest awards, including Sanctuary-backed quests. Show the quest name and cycle. The same award found through Forge and Quests counts once in All sources. |
 
-**Campaigns and chapters.** Expand a campaign inside its Panel to see chapters, criteria, current progress and contributing records. For *The Scholar*, a chapter might ask for confirmed reviews across two named subjects. For *The Return*, recognise the first qualifying session, review or evidence after a break with “Welcome back” and its date. Make this a quiet, optional-to-view milestone. Award no absence bonus and show no missed-day counter. Pausing between chapters preserves progress. Completing a chapter reveals its dated record in the hall of fame.
+**Explain focus and prevent farming.** Use focus-time v2. Allocate eligible non-overlapping, break-excluded focus and split at local 04:00 before calculating XP. Pool durations across the learning day, floor to whole minutes once and round the daily XP once. First 240 minutes earn 1 XP/min; the next 240 earn 0.5 XP/min; further minutes earn zero. The daily focus maximum is 360 XP. Each chronological contribution displays its share of the daily total; ending and restarting a timer never restarts the cap. For example, advancing a day from 230 to 250 minutes changes focus XP from 230 to 245. Show “10 full-rate minutes + 10 half-rate minutes · +15 XP”. Quest bonuses use their own rule and are listed separately.
 
-**Exam bosses.** Create one encounter per Academy paper identity. Show the real board, paper name, verified date and session, preparation criteria and Open in Academy. FM1 and FM2 each retain their own date. The preparation status can read “Two of three planned topics reviewed”. It makes no prediction about marks. On exam day display “Exam today”. After the date, archive as “Exam date passed”; only a confirmed source may mark an attendance or result milestone. A rescheduled paper updates the existing encounter. Missing dates suppress the countdown. Exams remain available as ordinary Academy dates when gamification is off.
+**Quests.** Name the action, progress, qualifying period and existing quest-v1 award. Daily cycles start at 04:00 Europe/London; weekly cycles begin Monday at 04:00. Link each completion to its source. Show “Complete · award pending” until a ledger entry exists, then its amount and history link.
 
-**Achievements and hall of fame.** An earned achievement shows its name, written rarity, exact unlock date, criterion and source. A preview of an unearned achievement shows its criterion with “Not yet unlocked” and no invented date. The hall of fame lists dated level milestones, chapters, returns and achievements with a link to the supporting fact or ledger calculation. Reopening the app never duplicates entries or replays celebrations. A genuine level-up may use the single motion.reward accent from the visual guide.
+| Cycle | Existing qualifying action | Ledger bonus |
+| --- | --- | --- |
+| Daily | Finish one session with at least 10 eligible credited minutes in its finishing learning day. | 10 XP once |
+| Daily | Record eligible evidence for a Forge criterion. Use the recording instant for reward eligibility. | 10 XP once |
+| Weekly | Record at least 10 credited minutes on each of three distinct learning days. | 30 XP once |
+| Weekly | Review two distinct eligible Academy topics. A date-only review on a learning day overlapping a gamification-off period cannot establish eligibility. | 30 XP once |
 
-**Turn gamification off entirely.** Settings → Gamification offers On / Off. Explain before selection: “Off hides game features across Euly and pauses new rewards. Your learning records and previously earned XP stay saved.” Apply the choice locally at once, including Cockpit's XP Metric, Forge's effort XP, Odyssey, XP history, quest processing and reward announcements. Keep Sanctuary timing, Academy exams and reviews, Forge practice and competency evidence available. Store the effective change time so a later rebuild respects off periods. On re-enable resume prospectively, without awarding backlog, showing missed quests or treating the disabled period as a return challenge. On a running session, credit only eligible enabled portions under the usual cap.
+The source and cycle determine the award identity. Re-syncing the Sheet, attaching the same evidence again, restoring a backup, resuming the app or opening a completed quest never adds another award for that cycle. A session may legitimately earn focus XP and complete a named quest: show the two rules on separate rows. Unfinished cycles close quietly. Corrections show the before/after and reason. A revised balance carries a correction label, with no celebration or loss message.
+
+**Optional rest-safe practice streak.** “Show practice streak” reveals a count of qualifying active days across pauses. Use the existing weekly focus-day predicate (10 eligible settled focus minutes) for each learning day. A day can count once. A rest day preserves the count, requires no check-in and earns no XP. Days with some focus below the threshold retain their actual minutes. Other days without qualifying evidence also carry the count forward; leave the reason unstated unless Dan calls it rest. Keep an incomplete current day open until 04:00. A hidden streak or gamification-off interval incurs no penalty. There are no resets for inactivity, freezes to buy, countdowns or streak bonuses.
+
+Example: Monday 25 min, Tuesday rest, Wednesday 12 min, Thursday 6 min → “2 active days”. Thursday’s detail shows 6 min. A later qualifying Friday becomes day 3. History names each counted day and its records. If an underlying record is corrected, explain the affected day and rebuild the count. Hide streak removes the display at any time.
+
+**Achievements and related records.** Show criterion, rarity, original unlock date and Open evidence. A locked achievement shows its requirement; a dated unlock can appear in the hall of fame once. Titles link to the achievement that earned them. Campaign chapters, paper-specific exam bosses and return milestones keep their existing source links. Use confirmed Academy paper dates; a passed exam date records no result by itself. A quiet “Welcome back” may recognise renewed activity. Achievements, visits, streak milestones and return messages generate no extra XP.
+
+**Ascension.** “View attribute growth” opens the attribute table with its own units, mappings and evidence. When the transition starts from a specific activity, carry that filter across. Lifetime player XP always reconciles to XP history. Mapping 40 minutes of piano across Creativity and Discipline changes the attribute breakdown only.
 
 ## Accessibility
 
-Use one route heading, ordered chapter lists and explicit names, amounts and dates. Give progress a readable numerator, denominator and period. Announce one earned milestone after a completed action and keep passive refreshes quiet. Use motion.none for reduced motion and preserve textual rarity, readiness and current selection in forced colours. Make source links and the Off choice keyboard-accessible with the shell's focus outline and layout.target. After disabling from Odyssey, place focus on the Settings status confirming the change.
+Keep a semantic heading for the profile and a text equivalent for the XP bar. Give filters and calculations accessible names, including source and date. Use ordered, dated rows and written status for rest, provisional credit, cap and rarity. Restore focus to the originating row after a drill-down. Keep all interactive targets at least layout.target × layout.target (44 × 44 CSS px). Support narrow layouts, visible shell focus, Windows forced colours and motion.none. Announce a confirmed award or filter result once; passive clock ticks stay quiet.
 
 ## Open questions
 
-Proposed defaults are a Monday 04:00 weekly reset and recognition after seven complete learning days away. The recognition interval is optional product policy and carries no XP. Confirm quest amounts, title thresholds and attribute mappings against the versioned rules before displaying them. This spec proposes a Settings preference and cross-screen behaviour using existing components. It adds no shared component or token.
+Proposed default: hide the streak until Dan enables it. Its label “active days” explains that rest can occur between counted days. This design uses the focus-time v2 and quest v1 rules checked at main f231295. A future direct Academy, Forge or Athena award requires a versioned ledger rule before Odyssey displays it. All views use existing shell components and v2 tokens.
