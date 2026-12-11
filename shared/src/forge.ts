@@ -143,10 +143,6 @@ export function practiceSuggestions(def: StudioDef, evidence: Evidence[]): Skill
 
 // ---------- templates (editable starting points) ----------
 
-const sk = (key: string, name: string, requires: string[], criteria: Array<[string, string, Criterion['measure']?]>): Skill => ({
-  key, name, requires, criteria: criteria.map(([text, evidence, measure], i) => ({ key: `${key}-${i + 1}`, text, evidence, ...(measure ? { measure } : {}) }))
-});
-
 /** A criterion written out in full (the templates below use it). */
 type C = Omit<Criterion, 'key'>;
 const skill = (key: string, name: string, requires: string[], criteria: C[]): Skill => ({ key, name, requires, criteria: criteria.map((c, i) => ({ key: `${key}-${i + 1}`, ...c })) });
@@ -288,16 +284,61 @@ export const ROADMAPS: Template[] = [
 /** The templates a new studio can start from. */
 export const TEMPLATES: Template[] = [
   {
-    id: 'software', name: 'Software development', summary: 'Projects judged by passing acceptance checks at a linked revision.',
+    id: 'software', name: 'Software development', summary: 'From tracing an algorithm on paper to handing someone a tool they can use. Judged by board tests on a named revision.',
     def: {
-      measures: [{ key: 'checks', name: 'Acceptance checks passing', unit: '%', precision: 0, context: 'Project and revision', direction: 'higher' }],
+      measures: [
+        { key: 'projects-shipped', name: 'Projects shipped', unit: 'projects', precision: 0, context: 'Release revision, delivery method, real task and clean-run evidence', direction: 'higher' },
+        { key: 'prs-merged', name: 'PRs merged', unit: 'merged PRs', precision: 0, context: 'Repository, PR, reviewer (or self-reviewed) and checks passing at merge', direction: 'higher' },
+        { key: 'tests-passing', name: 'Tests passing', unit: 'passing agreed cases', precision: 0, context: 'Named revision, out of how many agreed cases, with failed and skipped counts', direction: 'higher' },
+        { key: 'bugs-fixed', name: 'Bugs fixed', unit: 'reproduced defects', precision: 0, context: 'Failing input, cause, fixed revision and regression check', direction: 'higher' },
+        { key: 'performance', name: 'Performance', unit: 'inspections per operation', precision: 0, context: 'Operation, input size and run conditions; for time, the median of five runs in ms', direction: 'lower' },
+        { key: 'independent-use', name: 'Independent use', unit: 'successful real tasks', precision: 0, context: 'Tester, revision, attempted tasks and help given', direction: 'higher' }
+      ],
       stages: [
-        { key: 'core', name: 'Core', skills: [
-          sk('git', 'Version control', [], [['Branch, commit, open and merge a pull request on a real project', 'Linked pull request']]),
-          sk('testing', 'Automated testing', ['git'], [['A project revision where all named acceptance checks pass in CI', 'Linked revision and result', { key: 'checks', atLeast: 100 }]])
+        { key: 'trustworthy', name: '1 · Make a small program trustworthy', skills: [
+          skill('predict', 'Predict the result', [], [
+            { text: 'For four unfamiliar inputs to a familiar algorithm (an ordinary case, an empty input, a boundary and a duplicate), trace the changing state by hand before running it; four correct final results and a trace showing where the boundary decision is made', evidence: 'Dated trace sheet beside the observed output', judge: 'If a prediction fails, keep it and retry with a fresh input' }
+          ]),
+          skill('specify', 'Specify a useful feature', [], [
+            { text: 'Write one sentence from a user’s point of view and three examples with observable outcomes; a classmate or tutor can judge all three without asking what “works” means', evidence: 'The sentence, examples and who judged them' }
+          ]),
+          skill('complete-path', 'Build one complete path', ['predict', 'specify'], [
+            { text: 'From the normal entry screen or command, the smallest operable version passes the three examples and one fresh boundary case on the same revision', evidence: 'Steps and a short recording or transcript, with the revision', measure: { key: 'tests-passing', op: 'atLeast', value: 4 }, judge: 'A local tool qualifies as well as a web app' }
+          ])
         ] },
-        { key: 'projects', name: 'Projects', skills: [
-          sk('ship', 'Ship a project', ['testing'], [['A deployed project that someone else has used', 'Link and short write-up']])
+        { key: 'structures', name: '2 · Choose structures and find faults', skills: [
+          skill('data-structure', 'Choose a data structure', ['predict'], [
+            { text: 'Compare scanning a list with building an index for repeated lookups by ID: predict the work for a missing ID, count record inspections at 100 and 1,000 entries, and explain the counts, the setup cost and repeated IDs. Both agree on all four Stage 1 input types under your duplicate policy', evidence: 'Counts for both sizes and the explanation', measure: { key: 'performance', op: 'atMost', value: 1000 }, judge: 'Name a situation where the simpler scan is preferable' }
+          ]),
+          skill('tests-catch', 'Write tests that can catch a mistake', ['complete-path'], [
+            { text: 'Four checks of distinct behaviours, including a “no match” result, pass on the intended revision', evidence: 'Revision and check output', measure: { key: 'tests-passing', op: 'atLeast', value: 4 } },
+            { text: 'In a disposable copy, change one boundary decision, predict which check fails, show it failing for that reason, then restore and show four passes again', evidence: 'The failing check and the restored run' }
+          ]),
+          skill('diagnose', 'Diagnose a defect', ['tests-catch'], [
+            { text: 'Reduce a genuine bug (or a labelled practice fault) to a small input, state the first point where expected and actual differ, and fix it: the same check fails before and passes after, and the other agreed checks still pass', evidence: 'The issue, both revisions and a one-sentence cause', measure: { key: 'bugs-fixed', op: 'atLeast', value: 1 } }
+          ])
+        ] },
+        { key: 'ship', name: '3 · Ship a change someone else can run', skills: [
+          skill('hand-over', 'Hand over a release', ['complete-path', 'tests-catch'], [
+            { text: 'Freeze a release candidate’s checks and setup steps; a classmate with a clean copy completes one real task without spoken hints, and all release checks pass on that exact revision', evidence: 'Revision, setup steps and the tester’s observation', measure: { key: 'independent-use', op: 'atLeast', value: 1 }, judge: 'If setup fails, repair it and repeat with a clean copy' }
+          ]),
+          skill('reviewable-change', 'Make a reviewable change', ['diagnose'], [
+            { text: 'Take one bounded change from issue to merged pull request: the reviewer tries one behaviour and asks one substantive question, you answer with evidence or revise, and it merges with the agreed tests passing', evidence: 'Linked PR with the review', measure: { key: 'prs-merged', op: 'atLeast', value: 1 }, judge: 'Label it self-reviewed until someone else has tried it' }
+          ]),
+          skill('preserve-data', 'Preserve saved data across a change', ['tests-catch'], [
+            { text: 'Add a field to a saved record with three fixtures (older without it, current with a deliberate value, unreadable): the old one gains the default, the value survives, the unreadable original stays recoverable with a clear message, and a second open changes nothing', evidence: 'Fixtures and both runs' }
+          ])
+        ] },
+        { key: 'independent', name: '4 · Work independently on unfamiliar software', skills: [
+          skill('read-unfamiliar', 'Read an unfamiliar feature', ['reviewable-change'], [
+            { text: 'In a module you did not write, trace a user action to its entry point, the deciding logic and the test that covers it; predict two unseen examples from a peer correctly and add one behavioural test that runs against the unmodified module', evidence: 'Annotated path another student can follow' }
+          ]),
+          skill('evaluate-design', 'Evaluate a design decision', ['data-structure', 'hand-over'], [
+            { text: 'On a fresh workload from your project, agree the measure first, record setup and repeated-query costs separately at two input sizes, and recommend a design that cites the measured trade-off and one condition that would reverse it', evidence: 'Measurements for both designs and the recommendation', judge: 'Both designs return identical results on the agreed correctness cases' }
+          ]),
+          skill('defend-adapt', 'Defend and adapt a project', ['read-unfamiliar', 'evaluate-design', 'preserve-data'], [
+            { text: 'After a five-minute walkthrough, a peer changes one requirement; state the one-match edge case first, agree three new acceptance cases, implement them and show three of three plus the previous release checks passing', evidence: 'New revision, one limitation and the next question', measure: { key: 'tests-passing', op: 'atLeast', value: 3 } }
+          ])
         ] }
       ]
     }
@@ -319,7 +360,7 @@ export function roadmapMissing(def: StudioDef, roadmap: StudioDef): number {
 }
 
 /** Skills and measures the earlier piano and chess templates started with (before the roadmaps). */
-const EARLIER_TEMPLATE = new Set(['posture', 'c-major', 'first-piece', 'all-majors', 'forks', 'mate-patterns', 'kq-k', 'kp-k', 'repertoire', 'm:scale-tempo', 'm:pieces']);
+const EARLIER_TEMPLATE = new Set(['git', 'testing', 'ship', 'm:checks', 'posture', 'c-major', 'first-piece', 'all-majors', 'forks', 'mate-patterns', 'kq-k', 'kp-k', 'repertoire', 'm:scale-tempo', 'm:pieces']);
 
 /**
  * The roadmap applied to an existing studio: the roadmap's stages, skills and measures, followed
