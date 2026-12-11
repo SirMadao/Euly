@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 // The only code that touches the database file. Runs in the leader window's worker.
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
-import { MIGRATIONS, SCHEMA_VERSION, restoreClosure, type Interval, type Session } from '@euly/shared';
+import { MIGRATIONS, SCHEMA_VERSION, restoreClosure, defShapeProblem, milestoneSourceProblem, type Interval, type Session } from '@euly/shared';
 import type { BackupSummary, DbRequest, DbResponse, Stmt } from './protocol';
 
 const DB = '/euly.db';
@@ -211,14 +211,20 @@ async function loadCandidate(bytes: Uint8Array): Promise<{ ok: true; summary: Ba
   }
 }
 
-/** Index names a freshly created database at the latest version has. */
-let expectedIndexes: Set<string> | null = null;
-function indexesAtLatest(): Set<string> {
+/** Every index a freshly created database at the latest version has: table, uniqueness and columns. */
+let expectedIndexes: Map<string, string> | null = null;
+const indexShape = (c: any): Map<string, string> => new Map(
+  (c.selectArrays(`SELECT m.name, m.tbl_name, l."unique", (SELECT group_concat(coalesce(i.name, '<expr>'), ',') FROM pragma_index_info(m.name) i)
+    FROM sqlite_master m JOIN pragma_index_list(m.tbl_name) l ON l.name = m.name
+    WHERE m.type = 'index' AND m.name NOT LIKE 'sqlite_autoindex%'`) as Array<[string, string, number, string]>)
+    .map(([name, tbl, unique, cols]) => [name, `${tbl}(${cols})${unique ? ' unique' : ''}`])
+);
+function indexesAtLatest(): Map<string, string> {
   if (expectedIndexes) return expectedIndexes;
   const m = new sqlite3.oo1.DB(':memory:');
   try {
     migrate(m, 0);
-    expectedIndexes = new Set((m.selectValues("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_autoindex%'") as string[]));
+    expectedIndexes = indexShape(m);
   } finally {
     m.close();
   }
@@ -227,13 +233,26 @@ function indexesAtLatest(): Set<string> {
 
 /**
  * Decode what the app's readers decode (review: restore validation). JSON columns must parse with
- * the shape the readers expect, and every index the app relies on must exist after migration.
- * Returns a sentence for Dan, or null when the copy reads cleanly.
+ * the shape the readers walk, nested records included, and every index the app relies on must
+ * exist after migration with the same table, columns and uniqueness. Returns a sentence for Dan
+ * naming the table and record, or null when the copy reads cleanly.
  */
 function decodeProblems(c: any): string | null {
-  const have = new Set(c.selectValues("SELECT name FROM sqlite_master WHERE type = 'index'") as string[]);
-  const missing = [...indexesAtLatest()].filter((i) => !have.has(i));
-  if (missing.length) return `This backup is missing database indexes (${missing.slice(0, 3).join(', ')}).`;
+  const have = indexShape(c);
+  for (const [name, shape] of indexesAtLatest()) {
+    if (!have.has(name)) return `This backup is missing a database index (${name}).`;
+    if (have.get(name) !== shape) return `This backup has a damaged database index (${name}: ${have.get(name)} instead of ${shape}).`;
+  }
+  for (const [id, version, json] of c.selectArrays('SELECT studio_id, version, definition FROM studio_def') as Array<[string, number, string]>) {
+    let p: string | null;
+    try { p = defShapeProblem(JSON.parse(json)); } catch { p = 'unreadable JSON'; }
+    if (p) return `This backup has unreadable data in a Forge studio definition (studio ${id}, version ${version}: ${p}).`;
+  }
+  for (const [id, json] of c.selectArrays('SELECT id, source FROM mc_milestone') as Array<[string, string]>) {
+    let p: string | null;
+    try { p = milestoneSourceProblem(JSON.parse(json)); } catch { p = 'unreadable JSON'; }
+    if (p) return `This backup has unreadable data in Mission Control milestones (milestone ${id}: ${p}).`;
+  }
   const bad = (sql: string) => (c.selectValue(sql) as number | null) ?? 0;
   const checks: Array<[string, string]> = [
     ["SELECT count(*) FROM studio_def WHERE NOT json_valid(definition) OR json_type(definition, '$.stages') IS NOT 'array' OR json_type(definition, '$.measures') IS NOT 'array'", 'a Forge studio definition'],

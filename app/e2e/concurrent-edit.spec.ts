@@ -59,3 +59,29 @@ test('live editing: a block inserted above in another window does not send the e
   await expect(b.getByText('Third paragraph, changed by B')).toBeVisible();
   expect(errs).toEqual([]);
 });
+
+test('definition editor: an old draft cannot publish over a version published in another window', async ({ context }) => {
+  const a = await context.newPage();
+  const errs = errors(a);
+  await a.goto('#/forge');
+  await a.getByRole('button', { name: 'Create studio' }).first().click();
+  await a.getByRole('radio', { name: /^Blank/ }).check();
+  await a.getByRole('button', { name: 'Continue' }).click();
+  await a.getByLabel('Studio name').fill('Chess');
+  await a.getByRole('button', { name: 'Continue' }).click();
+  await a.getByRole('button', { name: 'Create studio' }).last().click();
+  const b = await context.newPage();
+  await b.goto(a.url());
+  // Both windows open the same draft from version 1; B publishes first.
+  await a.getByRole('button', { name: 'Review and apply' }).click();
+  await expect(a.getByText('Editing version 1 · Draft for version 2')).toBeVisible();
+  await b.getByRole('button', { name: 'Review and apply' }).click();
+  await b.getByRole('button', { name: 'Review changes' }).last().click();
+  await b.getByRole('button', { name: 'Publish version 2' }).click();
+  await expect(b.getByText('Definition version 2')).toBeVisible();
+  // A is told, keeps its draft and cannot publish until it builds on version 2.
+  await expect(a.getByText(/Version 2 was published in another window while you edited/)).toBeVisible();
+  await a.getByRole('button', { name: 'Build on version 2' }).click();
+  await expect(a.getByText('Editing version 2 · Draft for version 3')).toBeVisible();
+  expect(errs).toEqual([]);
+});
