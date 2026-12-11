@@ -58,10 +58,17 @@ function StudioHome({ studio }: { studio: Studio }) {
   const [notice, setNotice] = useState<string | null>(null);
   const roadmap = roadmapFor(studio);
   const used = useLive(() => usedInStudio(studio.id), [studio.id, studio.defVersion]);
+  // The roadmap draft is made once, when Dan opens it: a version published elsewhere meanwhile must
+  // not silently replace the draft he is reviewing (the editor reports the conflict instead).
+  const [roadmapDraft, setRoadmapDraft] = useState<{ def: StudioDef; name: string } | null>(null);
+  useEffect(() => {
+    if (mode !== 'roadmap') setRoadmapDraft(null);
+    else if (!roadmapDraft && roadmap && used.data) setRoadmapDraft({ def: applyRoadmap(studio.def, roadmap.def, used.data), name: roadmap.name });
+  }, [mode, roadmapDraft, roadmap, used.data, studio.def]);
   if (mode === 'edit') return <DefinitionEditor studio={studio} onDone={(m) => { setMode('home'); setNotice(m); }} />;
-  if (mode === 'roadmap' && roadmap && used.data) {
-    return <DefinitionEditor studio={studio} initial={applyRoadmap(studio.def, roadmap.def, used.data)} onDone={(m) => { setMode('home'); setNotice(m); }}
-      intro={`This draft brings in the full ${roadmap.name} roadmap. Your pages, notes, sessions and evidence are not touched. Skills and measurements you have recorded anything against are kept; unused ones from the earlier starter list are left out. Check the changes, then publish.`} />;
+  if (mode === 'roadmap' && roadmapDraft) {
+    return <DefinitionEditor studio={studio} initial={roadmapDraft.def} onDone={(m) => { setMode('home'); setNotice(m); }}
+      intro={`This draft brings in the full ${roadmapDraft.name} roadmap. Your pages, notes, sessions and evidence are not touched. Skills and measurements you have recorded anything against are kept; unused ones from the earlier starter list are left out. Check the changes, then publish.`} />;
   }
   if (mode === 'duplicate') return <DuplicateStudio studio={studio} onDone={() => setMode('home')} />;
   if (typeof mode === 'object') return <PreviousVersion studio={studio} version={mode.version} onBack={() => setMode('home')} />;

@@ -26,6 +26,11 @@ type Decision = { mode: 'new' | 'existing' | null; picked: string[] };
 export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: Studio; onDone: (msg: string | null) => void; initial?: StudioDef; intro?: string }) {
   const data = useLive(() => studioEvidence(studio), [studio.id, studio.defVersion]);
   const [draft, setDraft] = useState<StudioDef>(() => structuredClone(initial ?? studio.def));
+  // The version this draft started from (review of PRs 29-34): publishing is checked against it,
+  // never against whatever version is live now, so an old draft can't silently undo a newer one.
+  const [pinned, setPinned] = useState<{ version: number; def: StudioDef }>(() => ({ version: studio.defVersion, def: studio.def }));
+  const stale = studio.defVersion !== pinned.version;
+  const newer = useMemo(() => (stale ? diffDefs(pinned.def, studio.def) : []), [stale, pinned, studio.def]);
   const [step, setStep] = useState<'edit' | 'review'>('edit');
   // The evidence the impact review was shown with; publishing checks it has not changed since.
   const [seenRev, setSeenRev] = useState<string | null>(null);
@@ -38,7 +43,7 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [step]);
 
-  const base = studio.def;
+  const base = pinned.def;
   const changed = JSON.stringify(base) !== JSON.stringify(draft);
   const problems = validateDef(studio.name, draft);
   const changes = useMemo(() => diffDefs(base, draft), [base, draft]);
@@ -46,7 +51,7 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
   // Criteria whose requirement changed: old records count only if Dan explicitly selects them.
   const affected = useMemo(() => {
     if (!data.data) return [];
-    const next: DefVersion = { version: studio.defVersion + 1, def: draft, createdAt: Date.now() };
+    const next: DefVersion = { version: pinned.version + 1, def: draft, createdAt: Date.now() };
     const counting = new Set(evidenceFor([...data.data.versions, next], next.version, data.data.all, data.data.carries).map((e) => e.id));
     return changes
       .filter((c) => c.what === 'criterion' && (c.kind === 'changed' || c.kind === 'added') && c.skill && c.criterion)
@@ -57,7 +62,7 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
         const candidates = data.data!.all.filter((e) => e.skill === c.skill && e.criterion === c.criterion && !counting.has(e.id));
         return { id: `${c.skill}/${c.criterion}`, skill, crit, oldCrit, candidates };
       });
-  }, [changes, data.data, draft, base, studio.defVersion]);
+  }, [changes, data.data, draft, base, pinned.version]);
   const removed = changes.filter((c) => c.kind === 'retired' && (c.what === 'criterion' || c.what === 'skill'));
   const undecided = affected.filter((a) => a.candidates.length > 0 && !decisions[a.id]?.mode);
 
@@ -66,12 +71,12 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
   const preview = useMemo(() => {
     if (!data.data) return null;
     const def = showCurrent ? base : draft;
-    const version = showCurrent ? studio.defVersion : studio.defVersion + 1;
+    const version = showCurrent ? pinned.version : pinned.version + 1;
     const versions = showCurrent ? data.data.versions : [...data.data.versions, { version, def: draft, createdAt: Date.now() }];
     const extra: Carry[] = showCurrent ? [] : carries.map((c) => ({ ...c, version }));
     const ev = evidenceFor(versions, version, data.data.all, [...data.data.carries, ...extra]);
     return { def, ev, loops: loopedSkills(def), st: skillStatuses(def, ev) };
-  }, [data.data, draft, base, showCurrent, carries, studio.defVersion]);
+  }, [data.data, draft, base, showCurrent, carries, pinned.version]);
 
   // ---- draft mutations ----
   const set = (f: (d: StudioDef) => void) => setDraft((d) => { const n = structuredClone(d); f(n); return n; });
@@ -83,7 +88,8 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
     setBusy(true);
     setMsg(null);
     try {
-      const r = await publishVersion(studio, studio.defVersion, draft, carries, seenRev ?? data.data!.rev);
+      if (stale) { setStep('edit'); return; }
+      const r = await publishVersion(studio, pinned.version, draft, carries, seenRev ?? data.data!.rev);
       if (r.ok) onDone(`Version ${r.version} published`);
       else { setMsg({ tone: 'warning', text: r.reason }); setSeenRev(null); setStep('edit'); }
     } catch (e) {
@@ -99,8 +105,18 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
     <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
       <div>
         <h2 ref={heading} tabIndex={-1}>{studio.name} / Edit definition</h2>
-        <p className="m-0 text-text-muted">Editing version {studio.defVersion} · Draft for version {studio.defVersion + 1}</p>
+        <p className="m-0 text-text-muted">Editing version {pinned.version} · Draft for version {pinned.version + 1}</p>
         {intro && <p className="m-0 mt-[var(--space-xs)] max-w-prose">{intro}</p>}
+        {stale && (
+          <div role="alert" className="mt-[var(--space-sm)] max-w-prose">
+            <Alert tone="warning">
+              Version {studio.defVersion} was published in another window while you edited. Your draft is kept and nothing was published.
+              {newer.length > 0 && <> That version changed: {newer.slice(0, 8).map((c) => c.text).join('; ')}{newer.length > 8 ? '; …' : ''}.</>}
+              {' '}Check your draft against it, then build on it and review again.
+            </Alert>
+            <Button className="mt-[var(--space-sm)]" onClick={() => { setPinned({ version: studio.defVersion, def: studio.def }); setDecisions({}); setSeenRev(null); setStep('edit'); }}>Build on version {studio.defVersion}</Button>
+          </div>
+        )}
       </div>
       {confirmLeave ? (
         <div role="alertdialog" aria-label="Discard draft?" className="flex flex-wrap items-center gap-[var(--space-sm)]">
@@ -117,7 +133,7 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
       <div className="flex flex-col gap-[var(--space-xl)]">
         {header}
         {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
-        <Panel title={`Review changes · version ${studio.defVersion} → ${studio.defVersion + 1}`}>
+        <Panel title={`Review changes · version ${pinned.version} → ${pinned.version + 1}`}>
           {problems.length > 0 && <Alert>{problems.map((p) => <p key={p} className="m-0">{p}</p>)}</Alert>}
           {changes.length === 0 ? <p className="m-0">No changes. Publishing isn't needed.</p> : (
             <ol className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">{changes.map((c, i) => <li key={i}><span className="text-text-muted">{c.kind[0]!.toUpperCase() + c.kind.slice(1)} · </span>{c.text}</li>)}</ol>
@@ -129,8 +145,8 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
               <fieldset key={a.id} className="border border-border rounded-control p-[var(--space-md)] m-0 flex flex-col gap-[var(--space-sm)]">
                 <legend className="px-[var(--space-xs)]">{a.skill.name}</legend>
                 <div className="grid gap-[var(--space-md)] sm:grid-cols-2">
-                  <div><p className="m-0 text-text-muted">Before (v{studio.defVersion})</p><p className="m-0">{a.oldCrit ? `${a.oldCrit.text} · ${criterionSummary(a.oldCrit, base)}` : 'New criterion'}</p></div>
-                  <div><p className="m-0 text-text-muted">After (v{studio.defVersion + 1})</p><p className="m-0">{a.crit.text} · {criterionSummary(a.crit, draft)}</p></div>
+                  <div><p className="m-0 text-text-muted">Before (v{pinned.version})</p><p className="m-0">{a.oldCrit ? `${a.oldCrit.text} · ${criterionSummary(a.oldCrit, base)}` : 'New criterion'}</p></div>
+                  <div><p className="m-0 text-text-muted">After (v{pinned.version + 1})</p><p className="m-0">{a.crit.text} · {criterionSummary(a.crit, draft)}</p></div>
                 </div>
                 {a.candidates.length === 0 ? <p className="m-0">New evidence required.</p> : (
                   <>
@@ -164,7 +180,7 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
             <div>
               {removed.map((r, i) => {
                 const n = data.data!.all.filter((e) => e.skill === r.skill && (!r.criterion || e.criterion === r.criterion)).length;
-                return <p key={i} className="m-0">{r.text} {n ? `${n} record${n === 1 ? '' : 's'} stay readable under version ${studio.defVersion}.` : 'No records affected.'}</p>;
+                return <p key={i} className="m-0">{r.text} {n ? `${n} record${n === 1 ? '' : 's'} stay readable under version ${pinned.version}.` : 'No records affected.'}</p>;
               })}
             </div>
           )}
@@ -174,7 +190,7 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
             <Button onClick={() => setStep('edit')}>Back to editing</Button>
             <span className="flex-1" />
             {changes.length === 0 ? <Button variant="primary" onClick={() => onDone(null)}>Return to studio</Button> : (
-              <Button variant="primary" disabled={busy || problems.length > 0 || undecided.length > 0} onClick={publish}>Publish version {studio.defVersion + 1}</Button>
+              <Button variant="primary" disabled={busy || stale || problems.length > 0 || undecided.length > 0} onClick={publish}>Publish version {pinned.version + 1}</Button>
             )}
           </div>
           {undecided.length > 0 && <p className="m-0 text-text-muted">Choose how to treat earlier evidence for: {undecided.map((u) => u.skill.name).join(', ')}.</p>}
@@ -223,7 +239,7 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
           <MeasuresEditor draft={draft} base={base} set={set} />
         </div>
         <div id="forge-preview" className="flex flex-col gap-[var(--space-lg)]">
-          <Panel title={showCurrent ? `Current roadmap · version ${studio.defVersion}` : 'Roadmap preview · Draft'} actions={<Button variant="link" onClick={() => setShowCurrent((v) => !v)}>{showCurrent ? 'Return to draft' : 'View current roadmap'}</Button>}>
+          <Panel title={showCurrent ? `Current roadmap · version ${pinned.version}` : 'Roadmap preview · Draft'} actions={<Button variant="link" onClick={() => setShowCurrent((v) => !v)}>{showCurrent ? 'Return to draft' : 'View current roadmap'}</Button>}>
             {problems.length > 0 && !showCurrent && <Alert tone="warning">{problems.map((p) => <p key={p} className="m-0">{p}</p>)}</Alert>}
             <Roadmap def={preview.def} ev={preview.ev} loops={preview.loops} />
             <p className="m-0 text-text-muted text-[length:var(--size-caption)]">The preview never records evidence or unlocks achievements. Practice time adds effort, never a demonstration.</p>
