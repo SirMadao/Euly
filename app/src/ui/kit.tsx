@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from 'react';
 
 export function Panel({ title, description, children, actions, className = '', style }: { title?: string; description?: string; children?: ReactNode; actions?: ReactNode; className?: string; style?: CSSProperties }) {
   return (
@@ -16,7 +16,7 @@ export function Panel({ title, description, children, actions, className = '', s
 }
 
 type Variant = 'primary' | 'secondary' | 'link';
-export function Button({ variant = 'secondary', className = '', icon, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; icon?: ReactNode }) {
+export function Button({ variant = 'secondary', className = '', icon, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; icon?: ReactNode; ref?: Ref<HTMLButtonElement> }) {
   const base = 'inline-flex items-center justify-center gap-[var(--space-xs)] min-h-[var(--layout-target)] px-[var(--space-lg)] rounded-control font-[number:var(--weight-medium)] transition-colors duration-[var(--motion-state)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer';
   const styles: Record<Variant, string> = {
     primary: 'bg-accent text-on-accent border border-accent',

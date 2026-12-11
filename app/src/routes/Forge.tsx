@@ -6,7 +6,7 @@ import {
 import { Play } from 'lucide-react';
 import {
   addEvidence, addMeasurement, createStudio, duplicateStudio, listActivities, listMeasurements, listStudios, practiceLog, sessionsBetween,
-  studioEvidence, type EvidenceRow, type Studio
+  studioEvidence, listDefs, type EvidenceRow, type Studio
 } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Alert, Button, Field, Panel, Swatch, activeCard, inputClass } from '../ui/kit';
@@ -16,33 +16,34 @@ import { useSession } from './Sanctuary';
 import { gameOn } from '../db/repo';
 import { LinkedResources } from './Athena';
 import { DefinitionEditor, EvidenceLine, Roadmap, criterionSummary } from './ForgeEditor';
+import { StudioSpace, studioHref, useStudioView } from './Studio';
 
 
 const longDate = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
 export function Forge() {
   const studios = useLive(listStudios);
-  const [current, setCurrent] = useState<string | null>(null);
+  const { studioId } = useStudioView();
   const [creating, setCreating] = useState(false);
   if (!studios.data) return <p className="text-text-muted">Loading…</p>;
   const list = studios.data;
-  const studio = list.find((s) => s.id === current) ?? list[0] ?? null;
+  const studio = list.find((s) => s.id === studioId) ?? list[0] ?? null;
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
       <nav aria-label="Studios" className="flex flex-wrap gap-[var(--space-sm)]">
         {list.map((s) => {
           const cur = !creating && s.id === studio?.id;
           return (
-            <button key={s.id} type="button" aria-current={cur ? 'true' : undefined} onClick={() => { setCurrent(s.id); setCreating(false); }}
-              className={`min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control border cursor-pointer text-text ${cur ? 'border-accent bg-surface-raised' : 'border-border bg-transparent'}`}>
+            <a key={s.id} href={studioHref(s.id)} aria-current={cur ? 'true' : undefined} onClick={() => setCreating(false)}
+              className={`inline-flex items-center min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control border no-underline text-text ${cur ? 'border-accent bg-surface-raised' : 'border-border bg-transparent'}`}>
               {s.name}{cur && <span className="sr-only"> (current)</span>}
-            </button>
+            </a>
           );
         })}
         <Button variant={list.length ? 'secondary' : 'primary'} onClick={() => setCreating(true)}>Create studio</Button>
       </nav>
       {creating || !studio ? (
-        <CreateStudio onDone={(id) => { setCreating(false); if (id) setCurrent(id); }} canCancel={list.length > 0 || creating} />
+        <CreateStudio onDone={(id) => { setCreating(false); if (id) location.hash = studioHref(id); }} canCancel={list.length > 0 || creating} />
       ) : (
         <StudioHome key={studio.id} studio={studio} />
       )}
@@ -58,30 +59,17 @@ function StudioHome({ studio }: { studio: Studio }) {
   if (mode === 'edit') return <DefinitionEditor studio={studio} onDone={(m) => { setMode('home'); setNotice(m); }} />;
   if (mode === 'duplicate') return <DuplicateStudio studio={studio} onDone={() => setMode('home')} />;
   if (typeof mode === 'object') return <PreviousVersion studio={studio} version={mode.version} onBack={() => setMode('home')} />;
-  return <StudioMain studio={studio} notice={notice} onMode={setMode} />;
+  return <StudioSpace studio={studio} header={<StudioHeader studio={studio} notice={notice} onMode={setMode} />} home={<StudioMain studio={studio} />} />;
 }
 
-function StudioMain({ studio, notice, onMode }: { studio: Studio; notice: string | null; onMode: (m: 'edit' | 'duplicate' | { version: number }) => void }) {
+function StudioHeader({ studio, notice, onMode }: { studio: Studio; notice: string | null; onMode: (m: 'edit' | 'duplicate' | { version: number }) => void }) {
   const now = useNow(1000);
-  const today = londonDate(now);
   const acts = useLive(() => listActivities(true));
   const activity = acts.data?.find((a) => a.id === studio.activityId) ?? null;
-  const ev = useLive(() => studioEvidence(studio), [studio.id, studio.defVersion]);
-  const evidence = { data: ev.data?.current };
-  const measurements = useLive(() => listMeasurements(studio.id), [studio.id]);
-  const log = useLive(() => (studio.activityId ? practiceLog(studio.activityId) : Promise.resolve([])), [studio.activityId]);
-  const dayStart = learningDayStart(now);
-  const todays = useLive(() => sessionsBetween(dayStart, nextLearningDayStart(dayStart)), [dayStart]);
+  const ev = useLive(() => listDefs(studio.id).then((versions) => ({ versions })), [studio.id, studio.defVersion]);
   const { session, state } = useSession(now);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [studio.id]);
-  const game = useLive(gameOn);
-
-  const statuses = useMemo(() => skillStatuses(studio.def, evidence.data ?? []), [studio.def, evidence.data]);
-  const practiceToday = useMemo(() => {
-    if (!todays.data || !studio.activityId) return null;
-    return focusTotals(focusSpans(todays.data.intervals, dayStart, nextLearningDayStart(dayStart), now)).byActivity[studio.activityId] ?? 0;
-  }, [todays.data, studio.activityId, dayStart, now]);
   const running = state.kind !== 'idle' && state.kind !== 'complete';
   const here = running && session?.activityId === studio.activityId;
 
@@ -108,12 +96,45 @@ function StudioMain({ studio, notice, onMode }: { studio: Studio; notice: string
           )}
         </div>
         {running && !here ? (
-          <a href="#/sanctuary">Open current session</a>
+          <a href="#/sanctuary" className="btn-link">Another activity is running · Open current session</a>
         ) : (
           <Button variant="primary" icon={<Play aria-hidden className="icon icon-sm" />} onClick={practise}>{here ? 'Open session' : 'Practise'}</Button>
         )}
       </div>
       {notice && <Alert tone="success">{notice}</Alert>}
+    </div>
+  );
+}
+
+function StudioMain({ studio }: { studio: Studio }) {
+  const now = useNow(1000);
+  const today = londonDate(now);
+  const acts = useLive(() => listActivities(true));
+  const activity = acts.data?.find((a) => a.id === studio.activityId) ?? null;
+  const ev = useLive(() => studioEvidence(studio), [studio.id, studio.defVersion]);
+  const evidence = { data: ev.data?.current };
+  const measurements = useLive(() => listMeasurements(studio.id), [studio.id]);
+  const log = useLive(() => (studio.activityId ? practiceLog(studio.activityId) : Promise.resolve([])), [studio.activityId]);
+  const dayStart = learningDayStart(now);
+  const todays = useLive(() => sessionsBetween(dayStart, nextLearningDayStart(dayStart)), [dayStart]);
+  const { session, state } = useSession(now);
+  const game = useLive(gameOn);
+
+  const statuses = useMemo(() => skillStatuses(studio.def, evidence.data ?? []), [studio.def, evidence.data]);
+  const practiceToday = useMemo(() => {
+    if (!todays.data || !studio.activityId) return null;
+    return focusTotals(focusSpans(todays.data.intervals, dayStart, nextLearningDayStart(dayStart), now)).byActivity[studio.activityId] ?? 0;
+  }, [todays.data, studio.activityId, dayStart, now]);
+  const running = state.kind !== 'idle' && state.kind !== 'complete';
+  const here = running && session?.activityId === studio.activityId;
+
+  function practise() {
+    if (studio.activityId) sessionStorage.setItem('euly-preselect', studio.activityId);
+    location.hash = '#/sanctuary';
+  }
+
+  return (
+    <div className="flex flex-col gap-[var(--space-xl)]">
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-3">
         <Panel title="Skill roadmap" className="xl:col-span-2">
           <ol className="m-0 p-0 list-none flex flex-col gap-[var(--space-lg)]">
@@ -328,6 +349,7 @@ function CreateStudio({ onDone, canCancel }: { onDone: (id: string | null) => vo
   const nameTaken = practice.some((a) => a.name.trim().toLowerCase() === name.trim().toLowerCase());
   const actProblem = actChoice === 'new' && nameTaken ? `A Practice activity called "${name.trim()}" already exists. Choose it instead.` : null;
 
+  const [start, setStart] = useState<'starter' | 'import'>('starter');
   async function save() {
     const p = validateDef(name, def);
     if (actProblem) p.push(actProblem);
@@ -335,8 +357,9 @@ function CreateStudio({ onDone, canCancel }: { onDone: (id: string | null) => vo
     if (p.length) return;
     setSaving(true);
     try {
-      await createStudio(id, name, template, def, actChoice === 'new' ? { create: { name, colour } } : { id: actChoice });
+      await createStudio(id, name, template, def, actChoice === 'new' ? { create: { name, colour } } : { id: actChoice }, start === 'starter');
       onDone(id);
+      if (start === 'import') location.hash = studioHref(id, 'import');
     } catch (e) {
       setProblems([`Not saved: ${(e as Error).message}. Your draft is still here.`]);
     } finally { setSaving(false); }
@@ -408,6 +431,13 @@ function CreateStudio({ onDone, canCancel }: { onDone: (id: string | null) => vo
           <dd className="m-0"><ol className="m-0 pl-[var(--space-lg)]">{def.stages.map((s) => <li key={s.key}>{s.name}: {s.skills.map((k) => k.name).join(', ') || 'no skills yet'}</li>)}</ol></dd>
           <dt className="text-text-muted">Measurements</dt><dd className="m-0">{def.measures.map((m) => `${m.name} (${m.unit})`).join(', ') || 'None'}</dd>
         </dl>
+      )}
+      {step === 3 && (
+        <fieldset className="border-0 p-0 m-0 flex flex-col">
+          <legend className="font-[number:var(--weight-medium)]">Pages</legend>
+          <label className="flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)]"><input type="radio" name="start" checked={start === 'starter'} onChange={() => setStart('starter')} />Start with the template's starter pages</label>
+          <label className="flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)]"><input type="radio" name="start" checked={start === 'import'} onChange={() => setStart('import')} />Start from my Obsidian notes (opens Import Markdown next)</label>
+        </fieldset>
       )}
 
       <div className="flex flex-wrap gap-[var(--space-sm)]">

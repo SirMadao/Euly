@@ -269,6 +269,45 @@ CREATE TABLE forge_carry (
 );
 CREATE UNIQUE INDEX forge_carry_once ON forge_carry (studio_id, version, skill_key, criterion_key, evidence_id) WHERE deleted = 0;
 `
+  },
+  {
+    // Forge studio v2: named sections and linked Markdown pages. Titles are unique per studio
+    // (links resolve by title). source_path/source_hash remember an Obsidian import so a
+    // re-import proposes no duplicates; import_batch lets a whole import be undone.
+    version: 8,
+    sql: `
+CREATE TABLE forge_section (
+  id TEXT PRIMARY KEY,
+  studio_id TEXT NOT NULL REFERENCES studio (id),
+  key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  page_type TEXT NOT NULL,
+  position REAL NOT NULL,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX forge_section_key ON forge_section (studio_id, key) WHERE deleted = 0;
+CREATE TABLE forge_page (
+  id TEXT PRIMARY KEY,
+  studio_id TEXT NOT NULL REFERENCES studio (id),
+  section_key TEXT NOT NULL,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  aliases TEXT NOT NULL DEFAULT '[]',
+  tags TEXT NOT NULL DEFAULT '[]',
+  body TEXT NOT NULL DEFAULT '',
+  day TEXT,
+  template INTEGER NOT NULL DEFAULT 0,
+  source_path TEXT,
+  source_hash TEXT,
+  import_batch TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  retired INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX forge_page_title ON forge_page (studio_id, lower(title)) WHERE retired = 0;
+CREATE INDEX forge_page_studio ON forge_page (studio_id, section_key) WHERE retired = 0;
+`
   }
 ];
 
