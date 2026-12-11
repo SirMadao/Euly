@@ -23,15 +23,18 @@ function integrity(d: any): string {
 
 async function open(): Promise<{ integrity: string; migratedFrom: number; version: number }> {
   if (!sqlite3) {
-    sqlite3 = await sqlite3InitModule();
     // While a closing window still holds the files, the pool logs its failure before throwing.
     // The window retries that case quietly (client.ts), so keep those lines out of the console.
-    const log = console.error;
-    console.error = (...a: unknown[]) => { if (!/NoModificationAllowed/.test(a.map(String).join(' '))) log(...a); };
+    // SQLite keeps the console.error it saw at start-up, so the filter goes in first and is
+    // switched on only while the pool is being installed.
+    const log = console.error.bind(console);
+    let quiet = true;
+    console.error = (...a: unknown[]) => { if (!(quiet && /NoModificationAllowed/.test(a.map(String).join(' ')))) log(...a); };
     try {
+      sqlite3 = await sqlite3InitModule();
       pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'euly', initialCapacity: 12 });
     } finally {
-      console.error = log;
+      quiet = false;
     }
   }
   if (db) return { integrity: 'ok', migratedFrom: version(), version: version() };
