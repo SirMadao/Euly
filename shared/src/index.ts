@@ -12,3 +12,4 @@ export * from './review';
 export * from './pages';
 export * from './quotes';
 export * from './calendar';
+export * from './topicReview';

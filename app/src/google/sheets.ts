@@ -1,7 +1,8 @@
-// Read-only access to the topic tracker. Tabs are found by their stable sheet id, so
-// renaming a tab doesn't break the mapping. Nothing is ever written to the Sheet here.
-import { SUBJECT_TABS } from '@euly/shared';
-import { getToken, SHEETS_READONLY } from './auth';
+// Access to the topic tracker. Tabs are found by their stable sheet id, so renaming a tab
+// doesn't break the mapping. Reading is read-only; the only write is "Mark reviewed", which
+// changes the Last Reviewed and # of Reviews cells of one row after Dan confirms a preview.
+import { REVIEW_COLS, colLetter, parseUkDate, sameSnapshot, SUBJECT_TABS, type ReviewPlan } from '@euly/shared';
+import { getToken, hasToken, SHEETS_READONLY, SHEETS_WRITE } from './auth';
 
 export const spreadsheetIdFrom = (input: string): string | null => {
   const m = /\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/.exec(input) ?? /^([a-zA-Z0-9_-]{30,})$/.exec(input.trim());
@@ -29,8 +30,8 @@ export function explainGoogleError(status: number, body: { error?: { message?: s
   return `Google Sheets error ${status}.${google}`;
 }
 
-async function call<T>(url: string, tokenValue: string): Promise<T> {
-  const r = await fetch(url, { headers: { Authorization: `Bearer ${tokenValue}` } });
+async function call<T>(url: string, tokenValue: string, body?: unknown): Promise<T> {
+  const r = await fetch(url, body === undefined ? { headers: { Authorization: `Bearer ${tokenValue}` } } : { method: 'POST', headers: { Authorization: `Bearer ${tokenValue}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(explainGoogleError(r.status, await r.json().catch(() => null)));
   return r.json() as Promise<T>;
 }
@@ -38,7 +39,8 @@ async function call<T>(url: string, tokenValue: string): Promise<T> {
 export type TabRead = { subject: string; rows: string[][] } | { subject: string; missing: true };
 
 export async function readTracker(spreadsheetId: string): Promise<TabRead[]> {
-  const t = await getToken(SHEETS_READONLY);
+  // After Mark reviewed, the write permission (which includes reading) avoids a second sign-in.
+  const t = await getToken(hasToken(SHEETS_WRITE) ? SHEETS_WRITE : SHEETS_READONLY);
   const base = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}`;
   const meta = await call<{ sheets: Array<{ properties: { sheetId: number; title: string } }> }>(`${base}?fields=sheets.properties(sheetId,title)`, t);
   const titleOf = new Map(meta.sheets.map((s) => [s.properties.sheetId, s.properties.title]));
@@ -49,4 +51,48 @@ export async function readTracker(spreadsheetId: string): Promise<TabRead[]> {
   const vals = await call<{ valueRanges: Array<{ values?: string[][] }> }>(`${base}/values:batchGet?${q}&valueRenderOption=FORMATTED_VALUE&majorDimension=ROWS`, t);
   found.forEach((s, i) => out.push({ subject: s.key, rows: vals.valueRanges[i]?.values ?? [] }));
   return out;
+}
+
+// ---------- Mark reviewed ----------
+
+const sheetsBase = (id: string) => `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}`;
+const quoteTab = (t: string) => `'${t.replace(/'/g, "''")}'`;
+
+export type RowRead = { title: string; locale: string; row: string[] };
+
+/** One row, A to H, exactly as stored: formulas as formulas, dates as the Sheet formats them. Asks for write permission. */
+export async function readRowForWrite(spreadsheetId: string, sheetGid: number, row: number): Promise<RowRead> {
+  const t = await getToken(SHEETS_WRITE);
+  const meta = await call<{ properties: { locale: string }; sheets: Array<{ properties: { sheetId: number; title: string } }> }>(`${sheetsBase(spreadsheetId)}?fields=properties.locale,sheets.properties(sheetId,title)`, t);
+  const title = meta.sheets.find((s) => s.properties.sheetId === sheetGid)?.properties.title;
+  if (!title) throw new Error('That subject’s tab is missing from the Sheet. Refresh and try again.');
+  const v = await call<{ values?: string[][] }>(`${sheetsBase(spreadsheetId)}/values/${encodeURIComponent(`${quoteTab(title)}!A${row}:H${row}`)}?valueRenderOption=FORMULA&dateTimeRenderOption=FORMATTED_STRING`, t);
+  return { title, locale: meta.properties.locale, row: (v.values?.[0] ?? []).map(String) };
+}
+
+export type WriteOutcome = { ok: true; row: string[] } | { ok: false; reason: 'changed' | 'unconfirmed'; row: string[] };
+
+/**
+ * Write a confirmed plan. The row is read again first; if anything in A to H differs from the
+ * preview, nothing is written and a fresh preview is needed. Afterwards the row is read back and
+ * the update only counts as done if the Sheet shows it.
+ */
+export async function writeReview(spreadsheetId: string, sheetGid: number, plan: Extract<ReviewPlan, { ok: true }>): Promise<WriteOutcome> {
+  const before = await readRowForWrite(spreadsheetId, sheetGid, plan.row);
+  if (!sameSnapshot(plan.snapshot, before.row)) return { ok: false, reason: 'changed', row: before.row };
+  const t = await getToken(SHEETS_WRITE);
+  // Dates go in the Sheet's own style so its date format is kept: day/month/year for UK-style
+  // locales, otherwise ISO, which every locale reads as a date.
+  const dmy = /^(en_GB|en_IE|en_AU|en_NZ|en_IN|fr|de|es|it|pt|nl)/.test(before.locale);
+  const value = (c: (typeof plan.changes)[number]) => (c.col === REVIEW_COLS.date && !dmy ? c.write : c.col === REVIEW_COLS.date ? c.after : c.write);
+  await call(`${sheetsBase(spreadsheetId)}/values:batchUpdate`, t, {
+    valueInputOption: 'USER_ENTERED',
+    data: plan.changes.map((c) => ({ range: `${quoteTab(before.title)}!${colLetter(c.col)}${plan.row}`, values: [[value(c)]] }))
+  });
+  const after = await readRowForWrite(spreadsheetId, sheetGid, plan.row);
+  const shows = plan.changes.every((c) => {
+    const got = (after.row[c.col] ?? '').trim();
+    return c.col === REVIEW_COLS.date ? (parseUkDate(got) ?? got) === c.write : got === c.after;
+  });
+  return shows ? { ok: true, row: after.row } : { ok: false, reason: 'unconfirmed', row: after.row };
 }

@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  SUBJECT_TABS, STATUS_LABEL, FOCUS_WINDOW_DAYS, ageLine, checkReasons, countdown, coverage, daysBetween, daysSince, focusSpans, focusTotals, hasMapping,
+  SUBJECT_TABS, STATUS_LABEL, planReview, type ReviewPlan, FOCUS_WINDOW_DAYS, ageLine, checkReasons, countdown, coverage, daysBetween, daysSince, focusSpans, focusTotals, hasMapping,
   learningDayKey, learningDayStart, londonDate, nextLearningDayStart, parseTab, rank, reviseNext, scopeToPaper, score, scoreSentence, statusOf, newId,
   type Exam, type Ranked, type Status, type Topic
 } from '@euly/shared';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { deleteExam, getMeta, listActivities, listExams, listSnapshots, saveExam, saveSnapshots, seedExams, sessionsBetween, setMeta, type Activity } from '../db/repo';
-import { readTracker, spreadsheetIdFrom } from '../google/sheets';
+import { readRowForWrite, readTracker, spreadsheetIdFrom, writeReview } from '../google/sheets';
 import { useLive, useNow } from '../ui/hooks';
 import { Alert, Button, Field, Panel, Swatch, inputClass } from '../ui/kit';
 import { LinkedResources } from './Athena';
@@ -75,7 +75,7 @@ export function Academy() {
     return focusTotals(focusSpans(todays.data.intervals, dayStart, nextLearningDayStart(dayStart), now)).byActivity[act.id] ?? 0;
   }, [todays.data, act, dayStart, now]);
 
-  async function refresh() {
+  async function refresh(doneText = 'Sheet read. Nothing was changed in your Sheet.') {
     if (!sheetId) return;
     setSync({ busy: true, error: null, done: null });
     try {
@@ -83,7 +83,7 @@ export function Academy() {
       const fetchedAt = Date.now();
       await saveSnapshots(tabs.flatMap((t) => ('rows' in t ? [{ subject: t.subject, fetchedAt, rows: t.rows }] : [])));
       const missing = tabs.filter((t) => 'missing' in t).map((t) => SUBJECT_TABS.find((s) => s.key === t.subject)!.tab);
-      setSync({ busy: false, error: missing.length ? `Tab not found: ${missing.join(', ')}. Other tabs updated.` : null, done: 'Sheet read. Nothing was changed in your Sheet.' });
+      setSync({ busy: false, error: missing.length ? `Tab not found: ${missing.join(', ')}. Other tabs updated.` : null, done: doneText });
     } catch (e) {
       setSync({ busy: false, error: (e as Error).message, done: null });
     }
@@ -91,7 +91,9 @@ export function Academy() {
 
   if (!loaded) return <p className="text-text-muted">Loading…</p>;
   if (!sheetId) return <ConnectTracker />;
-  if (open) return <TopicDetail topic={open} teaching={teaching} today={today} fetchedAt={snap?.fetchedAt ?? 0} sheetId={sheetId} sheetGid={tab.sheetId} subjectTitle={`${tab.title} / ${tab.board}`} onBack={() => setOpen(null)} />;
+  // Follow the open topic through a refresh (for example after Mark reviewed) by its stable id.
+  const openNow = open ? parsed.flatMap((p) => p.topics).find((x) => x.id === open.id) ?? open : null;
+  if (openNow) return <TopicDetail topic={openNow} teaching={teaching} today={today} fetchedAt={snap?.fetchedAt ?? 0} sheetId={sheetId} sheetGid={tab.sheetId} subjectTitle={`${tab.title} / ${tab.board}`} onBack={() => setOpen(null)} onWritten={() => refresh('Sheet updated by Mark reviewed, then read again.')} />;
 
   const fetchedAt = snap?.fetchedAt ?? Math.max(0, ...parsed.map((p) => p.fetchedAt));
   // Paper scope: filters candidates to confirmed mappings before ranking; the formula is unchanged.
@@ -112,7 +114,7 @@ export function Academy() {
         <p role="status" className="m-0 text-text-muted">
           {sync.busy ? 'Reading your Sheet…' : fetchedAt ? `Sheet data as at ${when(fetchedAt)} · Age calculated for ${longDate(today)}` : 'Not synced yet'}
         </p>
-        <Button icon={<RefreshCw aria-hidden className="icon icon-sm" />} disabled={sync.busy} onClick={refresh}>{fetchedAt ? 'Refresh' : 'Read my Sheet'}</Button>
+        <Button icon={<RefreshCw aria-hidden className="icon icon-sm" />} disabled={sync.busy} onClick={() => refresh()}>{fetchedAt ? 'Refresh' : 'Read my Sheet'}</Button>
       </div>
       {sync.error && <Alert>{sync.error}</Alert>}
       {sync.done && !sync.error && <Alert tone="success">{sync.done}</Alert>}
@@ -283,7 +285,7 @@ function StatusText({ status, days }: { status: Status; days: number | null }) {
   return <span className="text-[length:var(--size-caption)] shrink-0" style={{ color: tone }}>{text}</span>;
 }
 
-function TopicDetail({ topic: t, teaching, today, fetchedAt, sheetId, sheetGid, subjectTitle, onBack }: { topic: Topic; teaching: Teaching; today: string; fetchedAt: number; sheetId: string; sheetGid: number; subjectTitle: string; onBack: () => void }) {
+function TopicDetail({ topic: t, teaching, today, fetchedAt, sheetId, sheetGid, subjectTitle, onBack, onWritten }: { topic: Topic; teaching: Teaching; today: string; fetchedAt: number; sheetId: string; sheetGid: number; subjectTitle: string; onBack: () => void; onWritten: () => Promise<void> }) {
   const st = statusOf(t, today);
   const sc = score(t, today);
   const reasons = st === 'check' ? checkReasons(t, today) : [];
@@ -325,10 +327,85 @@ function TopicDetail({ topic: t, teaching, today, fetchedAt, sheetId, sheetGid, 
             {saved && <p role="status" className="m-0 text-text-muted text-[length:var(--size-caption)]">{saved}</p>}
           </fieldset>
         )}
+        <MarkReviewed topic={t} today={today} sheetId={sheetId} sheetGid={sheetGid} subjectTitle={subjectTitle} onWritten={onWritten} />
         <a className="inline-flex items-center gap-[var(--space-xs)]" href={sheetLink(sheetId, sheetGid, t.row)} target="_blank" rel="noreferrer">
-          <ExternalLink aria-hidden className="icon icon-sm" />Open {subjectTitle} row {t.row} ({t.name}) in Google Sheets{st === 'check' ? ' to fix it' : ' to mark it reviewed'}
+          <ExternalLink aria-hidden className="icon icon-sm" />Open {subjectTitle} row {t.row} ({t.name}) in Google Sheets{st === 'check' ? ' to fix it' : ''}
         </a>
       </Panel>
+    </div>
+  );
+}
+
+type MarkState =
+  | { k: 'idle' } | { k: 'busy'; text: string } | { k: 'error'; text: string }
+  | { k: 'preview'; plan: Extract<ReviewPlan, { ok: true }>; tab: string; note?: string }
+  | { k: 'done'; text: string } | { k: 'unconfirmed' };
+
+/**
+ * Mark reviewed (design/screens/academy.md): read the row as stored, show exactly what will change,
+ * write only after Confirm, then read it back. Two cells at most: Last Reviewed and # of Reviews.
+ */
+function MarkReviewed({ topic: t, today, sheetId, sheetGid, subjectTitle, onWritten }: { topic: Topic; today: string; sheetId: string; sheetGid: number; subjectTitle: string; onWritten: () => Promise<void> }) {
+  const [s, setS] = useState<MarkState>({ k: 'idle' });
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => { const f = () => setOnline(navigator.onLine); addEventListener('online', f); addEventListener('offline', f); return () => { removeEventListener('online', f); removeEventListener('offline', f); }; }, []);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const action = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (s.k === 'preview') heading.current?.focus(); }, [s.k]);
+  const st = statusOf(t, today);
+
+  async function preview(note?: string) {
+    setS({ k: 'busy', text: 'Checking the Sheet…' });
+    try {
+      const r = await readRowForWrite(sheetId, sheetGid, t.row);
+      const plan = planReview(t, r.row, today);
+      setS(plan.ok ? { k: 'preview', plan, tab: r.title, note } : { k: 'error', text: plan.reason });
+    } catch (e) { setS({ k: 'error', text: (e as Error).message }); }
+  }
+  async function confirm(plan: Extract<ReviewPlan, { ok: true }>) {
+    setS({ k: 'busy', text: 'Checking update…' });
+    try {
+      const r = await writeReview(sheetId, sheetGid, plan);
+      if (!r.ok && r.reason === 'changed') return preview('The row changed in the Sheet since this preview. Here is what would change now.');
+      if (!r.ok) return setS({ k: 'unconfirmed' });
+      await onWritten();
+      setS({ k: 'done', text: `Sheet updated: ${plan.changes.map((c) => `${c.label} ${c.after}`).join(', ')}.` });
+    } catch (e) { setS({ k: 'error', text: `${(e as Error).message} Nothing is assumed written; Refresh to see the Sheet as it is.` }); }
+  }
+
+  if (st === 'check') return <p className="m-0 text-text-muted">Mark reviewed is unavailable until this row is fixed in the Sheet.</p>;
+  if (!online) return <p className="m-0 text-text-muted">Reconnect to confirm a Sheet update.</p>;
+  if (s.k === 'preview') {
+    const { plan } = s;
+    return (
+      <section aria-labelledby="mr-h" className="rounded-control border border-accent p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
+        <h3 id="mr-h" ref={heading} tabIndex={-1} className="m-0">Update your Sheet?</h3>
+        {s.note && <Alert tone="warning">{s.note}</Alert>}
+        <p className="m-0">{s.tab} · row {plan.row} · {t.ref} {t.name}</p>
+        <p className="m-0">{plan.again ? `Already marked reviewed today. This records a second review on ${longDate(today)}.` : `Reviewed on ${longDate(today)}.`}</p>
+        <table className="md-table">
+          <thead><tr><th>Cell</th><th>Before</th><th>After</th></tr></thead>
+          <tbody>{plan.changes.map((c) => <tr key={c.col}><td>{c.label}</td><td>{c.before}</td><td>{c.after}</td></tr>)}</tbody>
+        </table>
+        {plan.recalculated.length > 0 && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Recalculated by Sheet: {plan.recalculated.join(', ')}. Its formula is kept.</p>}
+        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Nothing else in the row changes: difficulty, progress, notes and headers are left as they are.</p>
+        <div className="flex flex-wrap gap-[var(--space-sm)]">
+          <Button variant="primary" onClick={() => confirm(plan)}>Confirm Sheet update</Button>
+          <Button onClick={() => { setS({ k: 'idle' }); setTimeout(() => action.current?.focus()); }}>Cancel</Button>
+        </div>
+      </section>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-[var(--space-xs)]">
+      <div className="flex flex-wrap items-center gap-[var(--space-md)]">
+        <Button ref={action} disabled={s.k === 'busy'} onClick={() => preview()}>{t.lastReviewed === today ? 'Mark reviewed again today' : 'Mark reviewed today'}</Button>
+        {s.k === 'busy' && <span role="status" className="text-text-muted">{s.text}</span>}
+      </div>
+      {s.k === 'error' && <Alert>{s.text}</Alert>}
+      {s.k === 'done' && <Alert tone="success">{s.text}</Alert>}
+      {s.k === 'unconfirmed' && <Alert tone="warning">Euly sent the update but couldn’t see it in the Sheet afterwards. Open the row in Google Sheets to check before trying again. <Button variant="link" onClick={() => preview()}>Check again</Button></Alert>}
+      {s.k === 'idle' && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Shows exactly what will change in {subjectTitle} before anything is written. The first time, Google asks for permission to update your Sheets.</p>}
     </div>
   );
 }
