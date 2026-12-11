@@ -20,8 +20,9 @@ test("Observatory shows the week's study time, its table, terms and the weekly r
   await session(page, 'Maths', '2026-12-15T10:00:00Z', 20); // the following week
   await page.clock.setFixedTime(new Date('2026-12-16T12:00:00Z'));
 
-  // Entry from Cockpit.
+  // In the main menu, and from Cockpit.
   await page.goto('#/cockpit');
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'Observatory' }).first()).toBeVisible();
   await page.getByRole('link', { name: 'View Observatory' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Observatory');
   const time = page.getByRole('region', { name: 'Time recorded' });

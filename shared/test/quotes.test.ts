@@ -1,6 +1,6 @@
 // Athena quotes (design/screens/athena-quotes.md) worked examples.
 import { describe, expect, it } from 'vitest';
-import { eligibleQuotes, importEffect, parseQuoteNote, pickDaily, planQuoteImport, sameQuote, searchQuotes, suggestMapping, type Quote, type QuoteCollection } from '../src/quotes';
+import { cleanQuoteText, eligibleQuotes, importEffect, parseQuoteNote, pickDaily, planQuoteImport, sameQuote, searchQuotes, suggestMapping, type Quote, type QuoteCollection } from '../src/quotes';
 
 const q = (id: string, over: Partial<Quote> = {}): Quote => ({ id, kind: 'item', itemId: id, text: `text ${id}`, author: '', sourceTitle: '', locator: '', url: '', sourceItemId: null, favourite: false, cockpit: 'follow', collections: [], createdAt: 0, ...over });
 const col = (id: string, cockpit = false): QuoteCollection => ({ id, name: id, emoji: '', cockpit, position: 0 });
@@ -63,5 +63,22 @@ describe('Obsidian quotes import', () => {
     const saved: Quote[] = plan.candidates.map((c, i) => q(`q${i}`, { text: c.text, author: c.author, sourceTitle: c.sourceTitle, favourite: c.favourite, collections: c.collections.map((k) => (k === 'new:Stoics' ? 'stoics' : k)) }));
     const again = planQuoteImport(files, { ...maps, 'Quotes/Stoics.md': { kind: 'collection', collectionId: 'stoics', name: 'Stoics' } }, saved);
     expect(importEffect(again, saved, (c) => !c.review)).toEqual({ created: 0, memberships: 0, favourites: 0, unchanged: 4 });
+  });
+});
+
+describe('cleanQuoteText (Dan, 2026-12-11)', () => {
+  it('drops a nested quote marker and one pair of wrapping marks', () => {
+    expect(cleanQuoteText('> "Life is like a pencil that will surely run out"')).toBe('Life is like a pencil that will surely run out');
+    expect(cleanQuoteText('“You’re writing your own life story every day”')).toBe('You’re writing your own life story every day');
+    expect(cleanQuoteText('> > line one\n> line two')).toBe('line one\nline two');
+  });
+  it('keeps marks that are part of the text', () => {
+    expect(cleanQuoteText('He said "go" and "stay"')).toBe('He said "go" and "stay"');
+    expect(cleanQuoteText('"Go," he said. "Now."')).toBe('"Go," he said. "Now."');
+    expect(cleanQuoteText('Plain words')).toBe('Plain words');
+  });
+  it('the importer stores clean text from a callout with a nested quote', () => {
+    const [q] = parseQuoteNote('# Nami\n> [!quote]\n> > "Life is like a pencil"');
+    expect(q!.text).toBe('Life is like a pencil');
   });
 });

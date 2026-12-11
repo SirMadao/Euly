@@ -143,7 +143,7 @@ function QuoteCard({ q, collections, items, onOpenItem, onCollection }: { q: Quo
         {!q.sourceTitle && q.locator && <span>{q.locator}</span>}
         {q.sourceItemId && !linked && <span>Source unavailable</span>}
         {q.url && /^https?:\/\//.test(q.url) && <a href={q.url} target="_blank" rel="noreferrer" className="inline-flex items-center min-h-[var(--layout-target)]">Source link</a>}
-        <button type="button" className="btn-inline" onClick={() => onOpenItem(q.kind === 'note' ? q.itemId : linked?.id ?? q.itemId)}>Open source item</button>
+        {(q.kind === 'note' || linked) && <button type="button" className="btn-inline" onClick={() => onOpenItem(q.kind === 'note' ? q.itemId : linked!.id)}>Open source item</button>}
       </p>
       {mine.length > 0 && (
         <p className="m-0 flex flex-wrap gap-x-[var(--space-sm)] items-center text-[length:var(--size-caption)]"><span className="text-text-muted">In</span>
