@@ -1,10 +1,10 @@
 // Google Calendar, read-only. Events are normalised from the API's JSON and shown as today's
 // agenda in Cockpit. Euly never creates, edits or responds to events.
 
-export type CalEvent = { id: string; calendarId: string; title: string; start: number; end: number; allDay: boolean; date: string | null; endDate: string | null; location: string; colour: string | null };
+export type CalEvent = { id: string; calendarId: string; title: string; start: number; end: number; allDay: boolean; date: string | null; endDate: string | null; location: string; colour: string | null; busy?: boolean; eulyBlock?: string | null };
 
 type GTime = { dateTime?: string; date?: string };
-export type GEvent = { id?: string; status?: string; summary?: string; location?: string; start?: GTime; end?: GTime; attendees?: Array<{ self?: boolean; responseStatus?: string }>; eventType?: string };
+export type GEvent = { id?: string; status?: string; summary?: string; location?: string; start?: GTime; end?: GTime; attendees?: Array<{ self?: boolean; responseStatus?: string }>; eventType?: string; transparency?: string; extendedProperties?: { private?: Record<string, string> } };
 
 /** All-day dates are London calendar dates; timed events use their own offset. Cancelled, declined and working-location entries are left out. */
 export function normaliseEvents(calendarId: string, items: GEvent[], colour: string | null, londonMidnight: (isoDate: string) => number): CalEvent[] {
@@ -16,7 +16,7 @@ export function normaliseEvents(calendarId: string, items: GEvent[], colour: str
     const start = allDay ? londonMidnight(e.start!.date!) : Date.parse(e.start?.dateTime ?? '');
     const end = allDay ? londonMidnight(e.end?.date ?? e.start!.date!) : Date.parse(e.end?.dateTime ?? e.start?.dateTime ?? '');
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
-    out.push({ id: e.id, calendarId, title: e.summary?.trim() || '(No title)', start, end: Math.max(end, start), allDay, date: allDay ? e.start!.date! : null, endDate: allDay ? e.end?.date ?? null : null, location: e.location?.trim() ?? '', colour });
+    out.push({ id: e.id, calendarId, title: e.summary?.trim() || '(No title)', start, end: Math.max(end, start), allDay, date: allDay ? e.start!.date! : null, endDate: allDay ? e.end?.date ?? null : null, location: e.location?.trim() ?? '', colour, busy: e.transparency !== 'transparent', eulyBlock: e.extendedProperties?.private?.eulyBlock ?? null });
   }
   return out;
 }

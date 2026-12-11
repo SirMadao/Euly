@@ -1,5 +1,5 @@
-// Read-only Google Calendar access: list calendars and read events in a time range.
-// Nothing is ever created, changed or answered in Calendar from Euly.
+// Google Calendar: list calendars and read events in a time range (read-only). Writing lives in
+// calendarWrite.ts and happens only after a confirmed preview in Chronos.
 import { londonInstant, normaliseEvents, type CalEvent, type GEvent } from '@euly/shared';
 import { CALENDAR_READONLY, getToken, hasToken } from './auth';
 import { explainGoogleError } from './sheets';
@@ -16,12 +16,12 @@ async function call<T>(url: string, t: string): Promise<T> {
 
 export const calendarSignedIn = () => hasToken(CALENDAR_READONLY);
 
-export async function listCalendars(): Promise<CalendarInfo[]> {
+export async function listCalendars(minRole: 'reader' | 'writer' = 'reader'): Promise<CalendarInfo[]> {
   const t = await getToken(CALENDAR_READONLY);
   const out: CalendarInfo[] = [];
   let page: string | undefined;
   do {
-    const r = await call<{ items: Array<{ id: string; summary?: string; summaryOverride?: string; backgroundColor?: string; primary?: boolean; hidden?: boolean }>; nextPageToken?: string }>(`${API}/users/me/calendarList?minAccessRole=reader&maxResults=250${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`, t);
+    const r = await call<{ items: Array<{ id: string; summary?: string; summaryOverride?: string; backgroundColor?: string; primary?: boolean; hidden?: boolean }>; nextPageToken?: string }>(`${API}/users/me/calendarList?minAccessRole=${minRole}&maxResults=250${page ? `&pageToken=${encodeURIComponent(page)}` : ''}`, t);
     for (const c of r.items) if (!c.hidden) out.push({ id: c.id, summary: c.summaryOverride ?? c.summary ?? c.id, colour: c.backgroundColor ?? null, primary: !!c.primary });
     page = r.nextPageToken;
   } while (page);

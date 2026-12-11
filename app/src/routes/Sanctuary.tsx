@@ -67,9 +67,15 @@ export function Sanctuary() {
     sessionStorage.removeItem('euly-preselect');
     return id;
   });
-  const [mode, setMode] = useState<Mode>('stopwatch');
-  const [focusMin, setFocusMin] = useState('25');
-  const [breakMin, setBreakMin] = useState('5');
+  // Chronos's "Open Sanctuary" passes the plan's timing; pressing Start still creates the session.
+  const [preset] = useState<{ mode: Mode; focusMin: number; breakMin: number } | null>(() => {
+    const v = sessionStorage.getItem('euly-preset');
+    sessionStorage.removeItem('euly-preset');
+    try { return v ? JSON.parse(v) : null; } catch { return null; }
+  });
+  const [mode, setMode] = useState<Mode>(preset?.mode ?? 'stopwatch');
+  const [focusMin, setFocusMin] = useState(String(preset?.focusMin ?? 25));
+  const [breakMin, setBreakMin] = useState(String(preset?.breakMin || 5));
   const [actionError, setActionError] = useState<string | null>(null);
   const [showIntervals, setShowIntervals] = useState(false);
 

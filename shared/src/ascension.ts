@@ -44,7 +44,7 @@ export function sanctuaryEvents(spans: FocusSpan[], activityName: (id: string) =
   for (const p of spans) {
     for (let a = p.start; a < p.end; ) {
       const b = Math.min(p.end, nextLearningDayStart(a));
-      out.push({ id: `${p.intervalId}:${a}`, family: 'sanctuary', scope: p.activityId, at: b, gross: ((b - a) / 600_000) * RULES.sanctuary.units, label: `${activityName(p.activityId)} focus`, href: '#/sanctuary/history' });
+      out.push({ id: `${p.intervalId}:${a}`, family: 'sanctuary', scope: p.activityId, at: b, gross: ((b - a) / 600_000) * RULES.sanctuary.units, label: `${activityName(p.activityId)} focus`, href: '#/sanctuary' });
       a = b;
     }
   }
