@@ -1,6 +1,6 @@
 // Forge studio v2 (design/screens/forge-studio-v2.md) worked examples.
 import { describe, expect, it } from 'vitest';
-import { backlinks, dailyTitle, frontmatter, inlineTags, lineDiff, linkGraph, parseLinks, planImport, prepareImport, resolveTarget, retarget, spaceFor, titleTaken, type ExistingPage, type PageRef } from '../src/pages';
+import { backlinks, dailyTitle, frontmatter, inlineTags, lineDiff, linkGraph, pagesFrom, parseLinks, planImport, pluginBlock, prepareImport, resolveTarget, retarget, sectionForFolder, spaceFor, titleTaken, type ExistingPage, type PageRef } from '../src/pages';
 
 const page = (id: string, title: string, body = '', aliases: string[] = []): PageRef & { body: string } => ({ id, title, aliases, section: 'openings', type: 'opening', body });
 
@@ -114,5 +114,34 @@ describe('emoji in titles', () => {
     expect(p.unresolved).toEqual([]);
     expect(p.create.find((c) => c.path.includes('Roadmap'))!.body).toBe('See [[🤖 Chess x AI]] and [[🤖 Chess x AI|ai]] and [[🤖 Chess x AI]]');
     expect(resolveTarget('Chess x AI', [page('1', '🤖 Chess x AI')])).toEqual({ kind: 'page', id: '1' });
+  });
+});
+
+describe('Obsidian plugin blocks', () => {
+  it('turns a folder Dataview list into a native page list', () => {
+    expect(pluginBlock('dataview', 'LIST FROM "3 - General/Chess/Games"\nSORT file.ctime DESC')).toEqual({ kind: 'pages', from: '3 - General/Chess/Games', newestFirst: true });
+    expect(pluginBlock('dataview', 'TABLE rating FROM "Games"\nWHERE rating > 3')).toEqual({ kind: 'other', plugin: 'dataview' });
+  });
+  it('recognises the task progress snippet', () => {
+    expect(pluginBlock('dataviewjs', 'const t = dv.current().file.tasks;\nconst d = t.where(x => x.completed).length;')).toEqual({ kind: 'progress' });
+    expect(pluginBlock('dataviewjs', 'dv.list([1,2])')).toEqual({ kind: 'other', plugin: 'dataviewjs' });
+  });
+  it('leaves ordinary code alone', () => {
+    expect(pluginBlock('js', 'x')).toBeNull();
+    expect(pluginBlock('', 'x')).toBeNull();
+  });
+  it('finds pages imported from the FROM folder and its subfolders', () => {
+    const ps = [{ id: 'a', sourcePath: 'Games/2026-12-01 Loss.md' }, { id: 'b', sourcePath: 'Games/Blitz/x.md' }, { id: 'c', sourcePath: 'Game Log.md' }, { id: 'd', sourcePath: null }, { id: 'e', sourcePath: 'Openings/Games.md' }];
+    expect(pagesFrom('3 - General/Chess/Games', ps).map((p) => p.id)).toEqual(['a', 'b']);
+  });
+  it('matches a times sign as x in titles', () => {
+    expect(resolveTarget('🤖 Chess × AI', [page('p', 'Chess x AI')])).toEqual({ kind: 'page', id: 'p' });
+  });
+});
+
+describe('sectionForFolder', () => {
+  it('maps a Dataview folder to the studio section', () => {
+    expect(sectionForFolder(spaceFor('chess'), '3 - General/Chess/Games')).toBe('games');
+    expect(sectionForFolder(spaceFor('chess'), 'Random')).toBeNull();
   });
 });

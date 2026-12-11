@@ -61,6 +61,14 @@ dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 .md-block:hover { background: var(--surface-raised); }
 .md-add { display: flex; align-items: center; min-height: var(--layout-target); background: transparent; border: 1px dashed var(--border); border-radius: var(--radius-control); color: var(--text-muted); padding: 0 var(--space-md); cursor: text; font: inherit; text-align: left; }
 .md-add:hover { color: var(--text); border-color: var(--text-muted); }
+.md-table { border-collapse: collapse; width: 100%; font-size: var(--size-body); }
+.md-table th, .md-table td { border: 1px solid var(--border); padding: var(--space-xs) var(--space-sm); vertical-align: top; text-align: left; }
+.md-table th { background: var(--surface-raised); font-weight: var(--weight-medium); }
+.md-plugin { color: var(--text-muted); font-size: var(--size-caption); border: 1px dashed var(--border); border-radius: var(--radius-control); padding: var(--space-xs) var(--space-sm); }
+.md-progress { height: 0.75rem; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--surface-raised); accent-color: var(--accent); }
+.md-progress::-webkit-progress-bar { background: var(--surface-raised); }
+.md-progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
+.md-progress::-moz-progress-bar { background: var(--accent); }
 .md h3 { font-size: var(--size-section); font-weight: var(--weight-semibold); }
 .md h4 { font-size: calc(var(--size-body) * 1.15); font-weight: var(--weight-semibold); }
 .md h5, .md h6 { font-size: var(--size-body); font-weight: var(--weight-semibold); }
