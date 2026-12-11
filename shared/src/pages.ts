@@ -447,3 +447,6 @@ function findNote(target: string, from: string, notes: PlannedNote[], byPath: Ma
 
 /** One daily practice page per studio and learning day (04:00 Europe/London), e.g. "Practice · 11 Dec 2026". */
 export const dailyTitle = (isoDate: string) => `Practice · ${new Date(`${isoDate}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
+
+/** Two titles name the same page (case, emoji and spacing ignored). */
+export const sameTitle = (a: string, b: string) => key(a) === key(b);

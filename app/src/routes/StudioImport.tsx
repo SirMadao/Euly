@@ -251,7 +251,7 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
   const sample = prepared.create.find((c) => /\[\[/.test(c.body)) ?? prepared.create[0] ?? null;
   const after = [...existing.filter((p) => !prepared.replace.some((r) => r.id === p.id)), ...prepared.create.map((c, i) => ({ id: `new-${i}`, title: c.title, aliases: c.aliases, section: c.section, type: c.type, body: c.body })), ...prepared.replace.map((r) => ({ ...existing.find((p) => p.id === r.id)!, title: r.title, body: r.body }))];
   const sampleBack = sample ? backlinks(`new-${prepared.create.indexOf(sample)}`, after) : [];
-  const previewCtx: MdContext = { link: (l, k) => <span key={k} className="text-accent">{l.alias ?? l.target}</span>, embed: (l, k) => <span key={k} className="text-text-muted">{l.raw}</span>, tag: (t, k) => <span key={k} className="text-accent">#{t}</span> };
+  const previewCtx: MdContext = { link: (l, k) => <span key={k} className="text-accent">{l.alias ?? l.target}</span>, embed: (l, k) => <span key={k} className="text-text-muted">{l.raw}</span> };
   const bySection = writable.map((s) => [s.name, prepared.create.filter((c) => c.section === s.key).length] as const).filter(([, n]) => n > 0);
 
   return (
