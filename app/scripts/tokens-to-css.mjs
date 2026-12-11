@@ -16,7 +16,7 @@ const out = resolve(here, '../src/styles/tokens.css');
 /** Tint strengths: how much of the subject colour is mixed into the surface. */
 export const TINT = {
   minimal: { dark: { panel: 0.08, selected: 0.16 }, light: { panel: 0.06, selected: 0.12 } },
-  cockpit: { dark: { panel: 0.16, selected: 0.26 }, light: { panel: 0.12, selected: 0.2 } }
+  cockpit: { dark: { panel: 0.14, selected: 0.22 }, light: { panel: 0.12, selected: 0.2 } }
 };
 const STYLES = ['minimal', 'cockpit'];
 const MODES = ['dark', 'light'];
