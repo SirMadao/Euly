@@ -113,7 +113,8 @@ function select(sql: string, bind: unknown[] = []): Record<string, unknown>[] {
 /**
  * Run statements in one transaction. If `guard` is set, the first statement
  * must change at least one row or everything is rolled back: this makes a
- * repeated click or a second window's identical action a no-op.
+ * repeated click or a second window's identical action a no-op. A statement
+ * marked `must` is checked the same way, wherever it is.
  */
 function tx(stmts: Stmt[], guard: boolean, mutationId: string): { applied: boolean } {
   const d = requireDb();
@@ -125,7 +126,7 @@ function tx(stmts: Stmt[], guard: boolean, mutationId: string): { applied: boole
     if (version() >= 2) d.exec({ sql: 'INSERT INTO mutation (id, at) VALUES (?, ?)', bind: [mutationId, Date.now()] });
     stmts.forEach((s, idx) => {
       d.exec({ sql: s.sql, bind: s.bind ?? [] });
-      if (guard && idx === 0 && d.changes() === 0) {
+      if (((guard && idx === 0) || s.must) && d.changes() === 0) {
         applied = false;
         throw new Error('__guard__');
       }

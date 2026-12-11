@@ -1,6 +1,6 @@
 // Athena quotes (design/screens/athena-quotes.md) worked examples.
 import { describe, expect, it } from 'vitest';
-import { cleanQuoteText, eligibleQuotes, importEffect, parseQuoteNote, pickDaily, planQuoteImport, sameQuote, searchQuotes, suggestMapping, type Quote, type QuoteCollection } from '../src/quotes';
+import { cleanQuoteText, eligibleQuotes, importCockpitGain, importEffect, parseQuoteNote, pickDaily, planQuoteImport, sameQuote, searchQuotes, suggestMapping, type Quote, type QuoteCollection } from '../src/quotes';
 
 const q = (id: string, over: Partial<Quote> = {}): Quote => ({ id, kind: 'item', itemId: id, text: `text ${id}`, author: '', sourceTitle: '', locator: '', url: '', sourceItemId: null, favourite: false, cockpit: 'follow', collections: [], createdAt: 0, ...over });
 const col = (id: string, cockpit = false): QuoteCollection => ({ id, name: id, emoji: '', cockpit, position: 0 });
@@ -63,6 +63,21 @@ describe('Obsidian quotes import', () => {
     const saved: Quote[] = plan.candidates.map((c, i) => q(`q${i}`, { text: c.text, author: c.author, sourceTitle: c.sourceTitle, favourite: c.favourite, collections: c.collections.map((k) => (k === 'new:Stoics' ? 'stoics' : k)) }));
     const again = planQuoteImport(files, { ...maps, 'Quotes/Stoics.md': { kind: 'collection', collectionId: 'stoics', name: 'Stoics' } }, saved);
     expect(importEffect(again, saved, (c) => !c.review)).toEqual({ created: 0, memberships: 0, favourites: 0, unchanged: 4 });
+  });
+});
+
+describe('import effect on Cockpit (review 2026-12, High)', () => {
+  it('counts already saved quotes that join a shown collection, and Favourites when shown', () => {
+    const cols = [{ ...col('d1'), name: 'Discipline', cockpit: true }, { ...col('l1'), name: 'Life', cockpit: false }];
+    const saved = [q('s1', { text: 'Be water, my friend.', author: 'Bruce Lee', collections: ['l1'] })];
+    const files = [{ path: 'Discipline.md', text: '## Bruce Lee\n> [!quote]\n> Be water, my friend.' }, { path: 'Favourites.md', text: '> Memento mori.\n> — Marcus Aurelius' }, { path: 'Life.md', text: '> Carpe diem.\n> — Horace' }];
+    const maps = { 'Discipline.md': { kind: 'collection' as const, collectionId: 'd1', name: '' }, 'Favourites.md': { kind: 'favourites' as const }, 'Life.md': { kind: 'collection' as const, collectionId: 'l1', name: '' } };
+    const plan = planQuoteImport(files, maps, saved);
+    const all = () => true;
+    expect(importCockpitGain(plan, saved, cols, false, all).map((c) => c.text)).toEqual(['Be water, my friend.']);
+    expect(importCockpitGain(plan, saved, cols, true, all).map((c) => c.text).sort()).toEqual(['Be water, my friend.', 'Memento mori.']);
+    // Already in rotation: not a gain.
+    expect(importCockpitGain(plan, saved, cols.map((c) => ({ ...c, cockpit: true })), false, all).map((c) => c.text)).toEqual(['Carpe diem.']);
   });
 });
 

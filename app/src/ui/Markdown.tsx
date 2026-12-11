@@ -253,7 +253,10 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
   useEffect(() => setOptimistic(null), [saved]);
   const source = optimistic ?? saved;
   const onEdit = save ? (body: string) => { setOptimistic(body); save(body); } : undefined;
-  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  // What was opened for editing: the page text at that moment and the block's own lines. If the
+  // page changes underneath (another window), the edit goes back to the same block only when that
+  // block is still there, unchanged and unique; otherwise Dan's text is kept and he chooses.
+  const [editing, setEditing] = useState<{ base: string; at: number | 'new'; original: string } | null>(null);
   const [draft, setDraft] = useState('');
   let list = blocks(source);
   // A note that starts with its own title (# Caro-Kann Defence) doesn't repeat it under the page heading.
@@ -261,28 +264,49 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
   const hidden = title && first?.k === 'h' && first.level === 1 && sameTitle(first.text, title) ? first : null;
   if (hidden) list = list.slice(1);
   const lines = splitLines(source);
+  const textOf = (i: number) => lines.slice(list[i]!.start, list[i]!.end).join('\n');
+  // Where the open edit belongs in the page as it is now: a block index, 'new', or -1 if it can't be placed.
+  const where: number | 'new' | -1 | null = !editing ? null : editing.at === 'new' ? 'new'
+    : editing.base === source ? editing.at
+    : (() => { const hits = list.map((_, i) => i).filter((i) => textOf(i) === editing.original); return hits.length === 1 ? hits[0]! : -1; })();
 
   const open = (i: number | 'new') => {
-    setDraft(i === 'new' ? '' : lines.slice(list[i]!.start, list[i]!.end).join('\n'));
-    setEditing(i);
+    const original = i === 'new' ? '' : textOf(i);
+    setDraft(original);
+    setEditing({ base: source, at: i, original });
   };
   const commit = () => {
-    if (editing === null || !onEdit) return;
+    if (!editing || !onEdit || where === -1) return;
     let next = source;
-    if (editing === 'new') { if (draft.trim()) next = `${source.replace(/\s+$/, '')}${source.trim() ? '\n\n' : ''}${draft}\n`; }
-    else { const b = list[editing]!; next = replaceLines(source, b.start, b.end, draft); }
+    if (where === 'new') { if (draft.trim()) next = `${source.replace(/\s+$/, '')}${source.trim() ? '\n\n' : ''}${draft}\n`; }
+    else if (where !== null) { const b = list[where]!; next = replaceLines(source, b.start, b.end, draft); }
     setEditing(null);
     if (next !== source) onEdit(next);
   };
+  const addAtEnd = () => {
+    if (!onEdit) return;
+    setEditing(null);
+    if (draft.trim()) onEdit(`${source.replace(/\s+$/, '')}${source.trim() ? '\n\n' : ''}${draft}\n`);
+  };
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Escape') { e.preventDefault(); setEditing(null); }
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commit(); }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && where !== -1) { e.preventDefault(); commit(); }
   };
   const click = (i: number) => (e: MouseEvent) => { if (onEdit && !(e.target as HTMLElement).closest(INTERACTIVE)) open(i); };
 
   return (
     <div className="md flex flex-col gap-[var(--space-md)]">
-      {list.map((b, i) => (editing === i ? (
+      {where === -1 && (
+        <div role="alert" className="rounded-control border border-warning p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
+          <p className="m-0">This page changed in another window and the text you were editing is no longer there as it was. Your text is kept here.</p>
+          <BlockEditor value={draft} onChange={setDraft} onBlur={() => {}} onKeyDown={keys} />
+          <div className="flex flex-wrap gap-[var(--space-sm)]">
+            <button type="button" className="md-add" onClick={addAtEnd}>Add my text at the end of the page</button>
+            <button type="button" className="md-add" onClick={() => setEditing(null)}>Discard my text</button>
+          </div>
+        </div>
+      )}
+      {list.map((b, i) => (where === i ? (
         <BlockEditor key={`e${i}`} value={draft} onChange={setDraft} onBlur={commit} onKeyDown={keys} />
       ) : (
         <div key={`b${i}`} onClick={click(i)} className={onEdit ? 'md-block' : undefined}
@@ -290,7 +314,7 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
           {renderBlock(b, ctx, `b${i}`, source, onEdit ? { line: (line) => onEdit(toggleCheckbox(source, line)), cell: (line, col) => onEdit(toggleCell(source, line, col)) } : undefined)}
         </div>
       )))}
-      {onEdit && (editing === 'new' ? (
+      {onEdit && (where === 'new' ? (
         <BlockEditor value={draft} onChange={setDraft} onBlur={commit} onKeyDown={keys} />
       ) : (
         <button type="button" className="md-add" onClick={() => open('new')}>{list.length ? 'Click to add text' : 'This page is empty. Click to write.'}</button>

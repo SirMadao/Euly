@@ -2,7 +2,7 @@
 // Favourites, quote cards, quick add, search, Cockpit selection and an Obsidian quotes import.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  COCKPIT_MODE_LABEL, TYPE_LABEL, displayAuthor, eligibleQuotes, importEffect, newId, planQuoteImport, sameQuote, searchQuotes, suggestMapping, suggestTitle,
+  COCKPIT_MODE_LABEL, TYPE_LABEL, displayAuthor, eligibleQuotes, importCockpitGain, importEffect, newId, planQuoteImport, sameQuote, searchQuotes, suggestMapping, suggestTitle,
   type Candidate, type CockpitMode, type NoteMapping, type Quote, type QuoteCollection, type QuoteSource
 } from '@euly/shared';
 import {
@@ -328,6 +328,7 @@ function QuotesImport({ quotes, collections, onDone }: { quotes: Quote[]; collec
   const [include, setInclude] = useState<Record<string, boolean>>({});
   const [authors, setAuthors] = useState<Record<string, string>>({});
   const [exclude, setExclude] = useState(false);
+  const favOn = useLive(() => getMeta(FAVOURITES_COCKPIT));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -362,15 +363,16 @@ function QuotesImport({ quotes, collections, onDone }: { quotes: Quote[]; collec
   const picked = plan.candidates.filter(taken);
   const effect = importEffect(plan, quotes, taken);
   const newCols = [...new Set(Object.values(choices).filter((c): c is { kind: 'new'; name: string } => c.kind === 'new' && !!c.name.trim()).map((c) => c.name.trim()))];
-  const selectedCockpit = new Set(collections.filter((c) => c.cockpit).map((c) => c.id));
-  const intoCockpit = picked.filter((c) => !c.existingId && c.collections.some((k) => selectedCockpit.has(k))).length;
+  const gain = importCockpitGain(plan, quotes, collections, favOn.data === '1', taken);
+  const gained = new Set(gain.map((c) => c.key));
+  const intoCockpit = gain.length;
 
   async function commit() {
     setBusy(true); setErr(null);
     try {
       await applyQuoteImport(
         newCols.map((n) => ({ key: `new:${n}`, name: n, emoji: '' })),
-        picked.map((c) => ({ existingId: c.existingId, q: { title: suggestTitle(c.text), text: c.text, author: authors[c.key] ?? c.author, sourceTitle: c.sourceTitle, url: c.url, locator: c.locator, sourceItemId: null, collections: c.collections, favourite: c.favourite, cockpit: exclude ? 'exclude' : 'follow' } }))
+        picked.map((c) => ({ existingId: c.existingId, keepOutOfCockpit: exclude && gained.has(c.key), q: { title: suggestTitle(c.text), text: c.text, author: authors[c.key] ?? c.author, sourceTitle: c.sourceTitle, url: c.url, locator: c.locator, sourceItemId: null, collections: c.collections, favourite: c.favourite, cockpit: 'follow' } }))
       );
       setDone(`Imported ${effect.created} new quote${effect.created === 1 ? '' : 's'}, ${effect.memberships} collection membership${effect.memberships === 1 ? '' : 's'} and ${effect.favourites} favourite${effect.favourites === 1 ? '' : 's'}. ${effect.unchanged} already saved quote${effect.unchanged === 1 ? ' was' : 's were'} unchanged.`);
     } catch (e) { setErr(`Nothing was saved: ${(e as Error).message}. Your review is kept; try again.`); }
@@ -426,9 +428,12 @@ function QuotesImport({ quotes, collections, onDone }: { quotes: Quote[]; collec
       </Panel>
       <Panel title="Review">
         <p className="m-0">{effect.created} new quote{effect.created === 1 ? '' : 's'}, {effect.memberships} membership{effect.memberships === 1 ? '' : 's'}, {effect.favourites} favourite{effect.favourites === 1 ? '' : 's'}, {effect.unchanged} unchanged, {plan.candidates.length - picked.length} left out{newCols.length ? `; new collections: ${newCols.join(', ')}` : ''}.</p>
-        <p className="m-0 text-text-muted">Import doesn't add anything to Cockpit on its own.</p>
-        {intoCockpit > 0 && (
-          <label className="flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)]"><input type="checkbox" checked={exclude} onChange={(e) => setExclude(e.target.checked)} />{intoCockpit} new quote{intoCockpit === 1 ? '' : 's'} will rotate in Cockpit because their collection is selected. Exclude them from Cockpit</label>
+        {intoCockpit === 0 ? <p className="m-0 text-text-muted">No quote joins Cockpit's rotation through this import.</p> : (
+          <>
+            <p className="m-0">{intoCockpit} quote{intoCockpit === 1 ? '' : 's'} will join Cockpit's rotation, because a collection they join is shown in Cockpit or they become favourites while Favourites is shown{gain.some((c) => c.existingId) ? ` (${gain.filter((c) => c.existingId).length} already saved)` : ''}.</p>
+            <details><summary>Show them</summary><ul className="m-0 pl-[var(--space-lg)]">{gain.map((c) => <li key={c.key}>{c.text.length > 90 ? `${c.text.slice(0, 90)}…` : c.text}</li>)}</ul></details>
+            <label className="flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)]"><input type="checkbox" checked={exclude} onChange={(e) => setExclude(e.target.checked)} />Keep these {intoCockpit} out of Cockpit</label>
+          </>
         )}
         {err && <Alert>{err}</Alert>}
         <div className="flex gap-[var(--space-sm)]">
