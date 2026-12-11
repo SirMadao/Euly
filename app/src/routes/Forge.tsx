@@ -70,7 +70,8 @@ function StudioHome({ studio }: { studio: Studio }) {
 
 /** The piano or chess roadmap a studio follows: by its template, or by name for one started blank. */
 function roadmapFor(s: Studio): Template | null {
-  return ROADMAPS.find((r) => r.id === s.template) ?? ROADMAPS.find((r) => r.name.toLowerCase() === s.name.trim().toLowerCase() && !TEMPLATES.some((t) => t.id === s.template && t.id !== 'blank')) ?? null;
+  // Software development is a template, but a studio made from its earlier, thinner version is offered the full roadmap too.
+  return [...ROADMAPS, ...TEMPLATES.filter((t) => t.id === 'software')].find((r) => r.id === s.template) ?? ROADMAPS.find((r) => r.name.toLowerCase() === s.name.trim().toLowerCase() && !TEMPLATES.some((t) => t.id === s.template && t.id !== 'blank')) ?? null;
 }
 
 /** Offers the studio's roadmap while parts of it are missing, until applied or dismissed. */

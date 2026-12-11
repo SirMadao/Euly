@@ -73,3 +73,22 @@ describe('roadmaps for the existing piano and chess studios', () => {
     expect(validateDef('Chess', next)).toEqual([]);
   });
 });
+
+describe('Software development roadmap (ChatGPT, 2026-12-11)', () => {
+  it('four stages and twelve skills; an earlier software studio is upgraded and loses only unused starters', () => {
+    const sw = TEMPLATES.find((t) => t.id === 'software')!.def;
+    expect(sw.stages.length).toBe(4);
+    expect(sw.stages.flatMap((s) => s.skills).length).toBe(12);
+    const earlier: StudioDef = { measures: [{ key: 'checks', name: 'Acceptance checks passing', unit: '%', precision: 0, context: '' }], stages: [{ key: 'core', name: 'Core', skills: [
+      { key: 'git', name: 'Version control', requires: [], criteria: [{ key: 'git-1', text: 'x', evidence: 'y' }] },
+      { key: 'testing', name: 'Automated testing', requires: ['git'], criteria: [{ key: 'testing-1', text: 'x', evidence: 'y' }] }
+    ] }] };
+    const next = applyRoadmap(earlier, sw, new Set(['git']));
+    expect(roadmapMissing(next, sw)).toBe(0);
+    const keys = next.stages.flatMap((s) => s.skills.map((k) => k.key));
+    expect(keys).toContain('git');
+    expect(keys).not.toContain('testing');
+    expect(next.measures.map((m) => m.key)).not.toContain('checks');
+    expect(validateDef('Software development', next)).toEqual([]);
+  });
+});

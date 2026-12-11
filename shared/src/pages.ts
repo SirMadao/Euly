@@ -362,16 +362,69 @@ Mastery comes from a demonstration. Time spent and workbook pages stay in the pr
 const SOFTWARE: Space = {
   sections: [
     { key: 'projects', name: 'Projects', type: 'project' },
-    { key: 'notes', name: 'Notes', type: 'page' },
+    { key: 'languages', name: 'Languages', type: 'page' },
+    { key: 'concepts', name: 'Concepts', type: 'page' },
     { key: 'resources', name: 'Resources', type: 'resource' },
     { key: 'roadmap', name: 'Roadmap', type: 'roadmap' },
     PRACTICE_SECTION
   ],
   pages: [
-    { title: 'Projects', section: 'projects', type: 'index', body: 'One page per project: goal, repository link and acceptance checks.\n' },
-    { title: 'Software Roadmap', section: 'roadmap', type: 'roadmap', body: 'Where I am going and why. The stages and criteria live in the studio definition (Edit definition).\n' }
+    { title: 'Projects', section: 'projects', type: 'index', body: `Who needs this, and what is the smallest useful thing they should be able to do?
+
+Start one page for the tutoring question picker, a calculator game or a project of your choice. Record the user's task, three acceptance examples, a released revision and one actual observation from someone using it.
+
+## First prompt
+
+Where did the tester hesitate, and what did I change after seeing it?
+` },
+    { title: 'Languages', section: 'languages', type: 'index', body: `Which behaviour in this language surprised me?
+
+For Python, predict what happens when two names refer to the same list and one is used to change it. Draw the state before and after, check the prediction, then explain how to make an independent copy.
+
+Add one language page when a project gives you a reason to use it. Save a verified example with the language version and a link back to the feature.
+` },
+    { title: 'Concepts', section: 'concepts', type: 'index', body: `What must remain true for this algorithm to work?
+
+Start a card for binary search. State the ordering assumption, trace an absent target between two neighbouring values, and give the smallest unsorted example that makes your version miss a value that is present. Link to the trace and test.
+
+Later cards might cover a graph traversal, a state machine in a game, or the difference between a reference and a copy.
+` },
+    { title: 'Software Roadmap', section: 'roadmap', type: 'roadmap', body: `Which claim about my work could I demonstrate to another student today?
+
+## Start here
+
+Pick one small tool you would use yourself. A GCSE question picker for tutoring works well: select a topic and grade, get a suitable question, reveal its answer. One project can carry you through all four stages. If you already build games or apps, start with a feature you shipped and try its board test cold.
+
+A board test is a short practical challenge. Before running anything, write down what you expect and why. Try at least one input you did not use while building the feature. Keep the input, result, explanation and revision together.
+
+## Stages
+
+1. Make a small program trustworthy: predict the result, specify a useful feature, build one complete path
+2. Choose structures and find faults: choose a data structure, write tests that can catch a mistake, diagnose a defect
+3. Ship a change someone else can run: hand over a release, make a reviewable change, preserve saved data across a change
+4. Work independently on unfamiliar software: read an unfamiliar feature, evaluate a design decision, defend and adapt a project
+
+A useful first entry: "I can explain why this bug occurred, reproduce it on the old revision and show why the fix holds." Keep failed attempts beside the successful one so you can see what changed.
+
+## Measurements
+
+- Projects shipped: whole distinct projects, with release revision, delivery method, real task and clean-run evidence. First benchmark: 1 usable project.
+- PRs merged: with repository, PR, reviewer and passing checks. First benchmark: 1 independently reviewed PR. Splitting one change into several PRs gives no extra credit.
+- Tests passing: passing out of agreed cases on a named revision, with failed and skipped counts. A skipped case is unresolved.
+- Bugs fixed: distinct reproduced defects with failing input, cause, fixed revision and regression check.
+- Performance: record inspections or comparisons per operation; for time, the median of at least five runs. Separate setup from repeated work.
+- Independent use: successful real tasks out of attempted, with tester, revision and help given.
+
+Sanctuary sessions record effort. The board tests establish what you can explain, change and hand over.
+` },
+    { title: 'Software Resources', section: 'resources', type: 'index', body: `What question did I open this for, and how did I check the answer?
+
+Link an Athena resource such as the Python documentation, a Git guide, a worked algorithms example or an OCR CS topic. Record the section consulted, one prediction you made after reading it and the project or test where you verified it.
+
+For an AI-assisted explanation, keep the independent check and identify any suggestion you rejected.
+` }
   ],
-  rules: [{ match: /project/, section: 'projects' }, { match: /resource/, section: 'resources' }, { match: /roadmap/, section: 'roadmap' }]
+  rules: [{ match: /project/, section: 'projects' }, { match: /python|javascript|typescript|language|c#|java\b|rust|go\b/, section: 'languages' }, { match: /concept|algorithm|search|sort|graph|recursion/, section: 'concepts' }, { match: /resource/, section: 'resources' }, { match: /roadmap/, section: 'roadmap' }]
 };
 
 const BLANK: Space = { sections: [{ key: 'notes', name: 'Notes', type: 'page' }, PRACTICE_SECTION], pages: [], rules: [] };
