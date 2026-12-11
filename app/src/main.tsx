@@ -3,12 +3,15 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import { App } from './App';
 import { ready, startDb, type OpenStatus } from './db/client';
+import { startAutoBackup } from './files/backup';
 import { applyTheme } from './ui/theme';
 import { Settings } from './routes/Settings';
 import './styles/app.css';
 
 applyTheme();
 startDb();
+// The weekly backup starts once the database has opened cleanly.
+void ready.then((s) => { if (s.ok) startAutoBackup(); });
 void navigator.storage?.persist?.();
 
 let triggerUpdate: (() => void) | null = null;

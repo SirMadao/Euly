@@ -38,6 +38,14 @@ async function run<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBReq
   } finally { db.close(); }
 }
 
+/** Any handle kept on this device under `key` (file or folder). */
+export async function loadHandle<T extends FileSystemHandle>(key: string): Promise<T | null> {
+  if (!('indexedDB' in window)) return null;
+  return ((await run('readonly', (s) => s.get(key))) as T | undefined) ?? null;
+}
+export async function storeHandle(key: string, h: FileSystemHandle): Promise<void> { await run('readwrite', (s) => s.put(h, key)); }
+export async function dropHandle(key: string): Promise<void> { if ('indexedDB' in window) await run('readwrite', (s) => s.delete(key)); }
+
 export async function getHandle(itemId: string): Promise<FileSystemFileHandle | null> {
   if (!canRemember()) return null;
   return ((await run('readonly', (s) => s.get(itemId))) as FileSystemFileHandle | undefined) ?? null;

@@ -1,0 +1,34 @@
+import { expect, type Page } from '@playwright/test';
+
+export const errors = (page: Page) => {
+  const out: string[] = [];
+  page.on('pageerror', (e) => out.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') out.push(m.text()); });
+  return out;
+};
+
+/** Add an activity in Sanctuary (if missing) and select it. */
+export async function activity(page: Page, name: string) {
+  await page.goto('#/sanctuary');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Focus timer/);
+  if (!(await page.getByRole('radio', { name }).count())) {
+    await page.getByText('Add subject or activity').click();
+    await page.getByLabel('Name').fill(name);
+    await page.getByRole('button', { name: 'Add' }).click();
+  }
+  await page.getByRole('radio', { name }).check();
+}
+
+/** A real directory inside the origin's private file system, standing in for the folder picker. */
+export const FOLDER_STUB = `
+  window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Euly backups', { create: true });
+  const q = FileSystemHandle.prototype.queryPermission;
+  FileSystemHandle.prototype.queryPermission = async function (d) { return localStorage.getItem('test-permission') || (q ? q.call(this, d) : 'granted'); };
+  FileSystemHandle.prototype.requestPermission = async function () { localStorage.removeItem('test-permission'); return 'granted'; };
+`;
+export const backupFiles = (page: Page) => page.evaluate(async () => {
+  const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Euly backups', { create: true });
+  const out: string[] = [];
+  for await (const [name] of (dir as unknown as { entries(): AsyncIterable<[string, unknown]> }).entries()) out.push(name);
+  return out.sort();
+});
