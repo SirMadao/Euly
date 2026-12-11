@@ -21,14 +21,23 @@ export async function activity(page: Page, name: string) {
 
 /** A real directory inside the origin's private file system, standing in for the folder picker. */
 export const FOLDER_STUB = `
-  console.log('[stub]', location.href, typeof FileSystemHandle, typeof FileSystemDirectoryHandle, typeof navigator.storage?.getDirectory, isSecureContext);
-  window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Euly backups', { create: true });
-  const base = self.FileSystemHandle ? FileSystemHandle.prototype
-    : self.FileSystemDirectoryHandle ? Object.getPrototypeOf(FileSystemDirectoryHandle.prototype) : null;
-  if (base) {
+  if (self.FileSystemHandle) {
+    const folder = () => navigator.storage.getDirectory().then((r) => r.getDirectoryHandle('Euly backups', { create: true }));
+    let ready = null; folder().then((h) => { ready = h; });
+    window.showDirectoryPicker = async () => (ready = await folder());
+    const base = FileSystemHandle.prototype;
     const q = base.queryPermission;
     base.queryPermission = async function (d) { return localStorage.getItem('test-permission') || (q ? q.call(this, d) : 'granted'); };
     base.requestPermission = async function () { localStorage.removeItem('test-permission'); return 'granted'; };
+    // Chromium on GitHub's Linux runner crashes (SIGTRAP) when a folder handle is put in IndexedDB,
+    // so the test stores a marker and hands back the same OPFS folder when it is read.
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (v, k) { return put.call(this, v instanceof FileSystemHandle ? { __testFolder: v.name } : v, k); };
+    const desc = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'result');
+    Object.defineProperty(IDBRequest.prototype, 'result', { configurable: true, get() {
+      const r = desc.get.call(this);
+      return r && typeof r === 'object' && '__testFolder' in r ? ready : r;
+    } });
   }
 `;
 export const backupFiles = (page: Page) => page.evaluate(async () => {
