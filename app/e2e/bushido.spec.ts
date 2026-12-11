@@ -4,7 +4,7 @@ import { errors } from './helpers';
 test('Bushido: principle, commitment kept then reopened, reflection; no XP from any of it', async ({ page }) => {
   const errs = errors(page);
   await page.goto('#/mission');
-  await page.getByRole('link', { name: /^Bushido/ }).click();
+  await page.getByRole('main').getByRole('link', { name: /^Bushido/ }).click();
   await expect(page.getByText('What’s one thing you’d like to follow through on?')).toBeVisible();
 
   await page.getByRole('button', { name: 'Add a principle' }).first().click();
