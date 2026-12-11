@@ -442,8 +442,10 @@ function BrokenLink({ studio, page, pages, link, onClose }: { studio: Studio; pa
 function RetirePage({ page, pages, back, onCancel, onDone }: { page: Page; pages: Page[]; back: ReturnType<typeof backlinks>; onCancel: () => void; onDone: () => void }) {
   const [mode, setMode] = useState<'leave' | 'redirect'>('leave');
   const [to, setTo] = useState('');
+  const [err, setErr] = useState<string | null>(null);
   return (
     <Panel title={`Retire “${page.title}”?`}>
+      {err && <Alert>{err}</Alert>}
       {back.length === 0 ? <p className="m-0">No pages link here.</p> : (
         <>
           <p className="m-0">{back.length} page{back.length === 1 ? ' links' : 's link'} here: {back.map((b) => pages.find((p) => p.id === b.sourceId)?.title).join(', ')}.</p>
@@ -461,7 +463,10 @@ function RetirePage({ page, pages, back, onCancel, onDone }: { page: Page; pages
         </>
       )}
       <div className="flex gap-[var(--space-sm)]">
-        <Button variant="primary" disabled={mode === 'redirect' && !to} onClick={async () => { await retirePage(page, mode === 'redirect' ? pages.find((p) => p.id === to) ?? null : null); onDone(); }}>Retire page</Button>
+        <Button variant="primary" disabled={mode === 'redirect' && !to} onClick={async () => {
+          if (await retirePage(page, mode === 'redirect' ? pages.find((p) => p.id === to) ?? null : null, pages)) onDone();
+          else setErr('This page or a page that links here changed in another window. Nothing was retired. Check the list above and press Retire page again.');
+        }}>Retire page</Button>
         <Button onClick={onCancel}>Cancel</Button>
       </div>
     </Panel>

@@ -186,6 +186,23 @@ export function planQuoteImport(files: QuoteSource[], mappings: Record<string, N
 export const collectionKey = (m: Extract<NoteMapping, { kind: 'collection' }>) => m.collectionId ?? `new:${m.name.trim()}`;
 
 /** What applying the plan changes, for the summary: new records, memberships and stars on existing ones. */
+/**
+ * Quotes an import would add to Cockpit's rotation: eligibility before and after the batch,
+ * counting new memberships of already saved quotes and the Favourites selection. Returns the
+ * existing quote id, or the candidate key for a new quote.
+ */
+export function importCockpitGain(plan: QuoteImportPlan, existing: Quote[], collections: QuoteCollection[], favouritesSelected: boolean, include: (c: Candidate) => boolean): Candidate[] {
+  const before = new Set(eligibleQuotes(existing, collections, favouritesSelected).map((q) => q.id));
+  return plan.candidates.filter(include).filter((c) => {
+    const ex = c.existingId ? existing.find((q) => q.id === c.existingId) : null;
+    if (ex && before.has(ex.id)) return false;
+    const after: Quote = ex
+      ? { ...ex, collections: [...new Set([...ex.collections, ...c.collections])], favourite: ex.favourite || c.favourite }
+      : { id: c.key, kind: 'item', itemId: c.key, text: c.text, author: c.author, sourceTitle: c.sourceTitle, locator: c.locator, url: c.url, sourceItemId: null, favourite: c.favourite, cockpit: 'follow', collections: c.collections, createdAt: 0 };
+    return eligibleQuotes([after], collections, favouritesSelected).length > 0;
+  });
+}
+
 export function importEffect(plan: QuoteImportPlan, existing: Quote[], include: (c: Candidate) => boolean) {
   let created = 0, memberships = 0, favourites = 0, unchanged = 0;
   for (const c of plan.candidates.filter(include)) {

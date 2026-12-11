@@ -674,25 +674,37 @@ export async function savePage(base: Page, after: { title: string; section: stri
   ];
   if (f.title !== base.title) stmts.push(...retargetStmts(pages.filter((p) => p.id !== base.id), base.title, f.title, now));
   if (await db.tx(stmts, true)) return { ok: true, id: base.id };
-  return { ok: false, reason: 'This page was saved in another window after you opened it. Both versions are shown; keep one.', current: await getPage(base.id) };
+  const current = await getPage(base.id);
+  // The page itself is as opened, so a page that links to it changed while its links were rewritten.
+  if (current && current.updatedAt === base.updatedAt) return { ok: false, reason: 'A page that links here was edited in another window while renaming. Nothing was saved. Save again to rename with the latest links.' };
+  return { ok: false, reason: 'This page was saved in another window after you opened it. Both versions are shown; keep one.', current };
 }
 
+/**
+ * Rewrites of the pages that link to `from`. Each is guarded on the version that was read, so a
+ * concurrent edit to a referring page rolls the whole rename back instead of being overwritten.
+ */
 function retargetStmts(pages: Page[], from: string, to: string | null, now: number): Stmt[] {
   if (to === null) return [];
   return pages.flatMap((p) => {
     const body = retarget(p.body, from, to);
-    return body === p.body ? [] : [{ sql: 'UPDATE forge_page SET body = ?, updated_at = ? WHERE id = ?', bind: [body, now, p.id] }, outbox('forge_page', p.id, { body, updated_at: now })];
+    const at = Math.max(now, p.updatedAt + 1);
+    return body === p.body ? [] : [{ sql: 'UPDATE forge_page SET body = ?, updated_at = ? WHERE id = ? AND retired = 0 AND updated_at = ?', bind: [body, at, p.id, p.updatedAt], must: true }, outbox('forge_page', p.id, { body, updated_at: at })];
   });
 }
 
-/** Retire a page; referring links either point at `redirect` or stay as named unresolved links. */
-export async function retirePage(page: Page, redirect: Page | null): Promise<void> {
-  const now = Date.now();
-  const pages = (await listPages(page.studioId)).filter((p) => p.id !== page.id);
-  await db.tx([
-    { sql: 'UPDATE forge_page SET retired = 1, updated_at = ? WHERE id = ?', bind: [now, page.id] }, outbox('forge_page', page.id, { retired: 1, updated_at: now }, true),
+/**
+ * Retire a page; referring links either point at `redirect` or stay as named unresolved links.
+ * Returns false (nothing changed) if the page or a page that links to it changed meanwhile.
+ */
+export async function retirePage(page: Page, redirect: Page | null, seen?: Page[]): Promise<boolean> {
+  const now = Math.max(Date.now(), page.updatedAt + 1);
+  // The versions shown in the confirmation, so a later edit to a linking page aborts the retire.
+  const pages = (seen ?? (await listPages(page.studioId))).filter((p) => p.id !== page.id);
+  return db.tx([
+    { sql: 'UPDATE forge_page SET retired = 1, updated_at = ? WHERE id = ? AND retired = 0 AND updated_at = ?', bind: [now, page.id, page.updatedAt] }, outbox('forge_page', page.id, { retired: 1, updated_at: now }, true),
     ...retargetStmts(pages, page.title, redirect?.title ?? null, now)
-  ]);
+  ], true);
 }
 
 /** Today's practice page: one per studio and learning day, same identity every time it opens. */
@@ -726,41 +738,80 @@ export async function dayPractice(activityId: string, dayStart: number, dayEnd: 
   return [...out.values()].sort((a, b) => a.from - b.from);
 }
 
-/** Apply a reviewed Obsidian import as one transaction. Replaced pages' previous text is kept for Undo. */
-export async function applyImport(studio: Studio, p: Prepared, newSections: Section[]): Promise<string> {
+type ImportRecord = { studioId: string; at: number; replaced: Page[] };
+const importRecord = async (batch: string): Promise<ImportRecord | null> => { const v = await getMeta(`forge.import.${batch}`); return v ? JSON.parse(v) as ImportRecord : null; };
+
+/**
+ * Pages an import would replace that were edited in Euly after they were last imported (or were
+ * never imported: a template page). Their text would be lost by a plain replace, so the review
+ * shows a comparison and offers Keep both.
+ */
+export async function editedSinceImport(pages: Page[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  const at = new Map<string, number | null>();
+  for (const p of pages) {
+    if (!p.importBatch) { out.add(p.id); continue; }
+    if (!at.has(p.importBatch)) at.set(p.importBatch, (await importRecord(p.importBatch))?.at ?? null);
+    const t = at.get(p.importBatch)!;
+    if (t === null || p.updatedAt !== t) out.add(p.id);
+  }
+  return out;
+}
+
+export type ImportResult = { ok: true; batch: string } | { ok: false; changed: string[] };
+/**
+ * Apply a reviewed Obsidian import as one transaction. Each replaced page is guarded on the version
+ * shown in the review (`seen`): if any changed since, nothing is written and the review refreshes.
+ * Replaced pages' previous text is kept for Undo.
+ */
+export async function applyImport(studio: Studio, p: Prepared, newSections: Section[], seen: Page[]): Promise<ImportResult> {
   const batch = newId();
   const now = Date.now();
   const current = await listPages(studio.id);
-  const before = p.replace.map((r) => current.find((c) => c.id === r.id)).filter((x): x is Page => !!x);
+  const base = new Map(seen.map((x) => [x.id, x]));
+  const changed = p.replace.filter((r) => { const b = base.get(r.id), c = current.find((x) => x.id === r.id); return !b || !c || c.updatedAt !== b.updatedAt; });
+  if (changed.length) return { ok: false, changed: changed.map((r) => base.get(r.id)?.title ?? r.title) };
+  const before = p.replace.map((r) => base.get(r.id)!);
   const [{ n }] = (await db.select<{ n: number }>('SELECT coalesce(max(position), 0) AS n FROM forge_section WHERE studio_id = ?', [studio.id])) as [{ n: number }];
   const stmts: Stmt[] = [
     ...sectionStmts(studio.id, newSections, n),
     ...p.create.flatMap((c) => insertPage(derivedId('forge-import', studio.id, c.path, c.hash), pageFields(studio.id, { ...c, sourcePath: c.path, sourceHash: c.hash, importBatch: batch }, now), true)),
     ...p.replace.flatMap((r) => {
+      const was = base.get(r.id)!;
       const f = { title: r.title, body: r.body, aliases: JSON.stringify(r.aliases), tags: JSON.stringify(r.tags), source_path: r.path, source_hash: r.hash, import_batch: batch, template: 0, updated_at: now };
-      return [{ sql: `UPDATE forge_page SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, bind: [...Object.values(f), r.id] }, outbox('forge_page', r.id, f)];
+      return [{ sql: `UPDATE forge_page SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND retired = 0 AND updated_at = ?`, bind: [...Object.values(f), r.id, was.updatedAt], must: true }, outbox('forge_page', r.id, f)];
     }),
-    { sql: 'INSERT INTO meta (key, value) VALUES (?, ?)', bind: [`forge.import.${batch}`, JSON.stringify({ studioId: studio.id, at: now, replaced: before })] }
+    { sql: 'INSERT INTO meta (key, value) VALUES (?, ?)', bind: [`forge.import.${batch}`, JSON.stringify({ studioId: studio.id, at: now, replaced: before } satisfies ImportRecord)] }
   ];
-  await db.tx(stmts);
-  return batch;
+  if (await db.tx(stmts)) return { ok: true, batch };
+  const after = await listPages(studio.id);
+  return { ok: false, changed: p.replace.filter((r) => after.find((x) => x.id === r.id)?.updatedAt !== base.get(r.id)!.updatedAt).map((r) => base.get(r.id)!.title) };
 }
-/** Undo an import: retire pages it created and restore pages it replaced. */
-export async function undoImport(batch: string): Promise<void> {
-  const saved = await getMeta(`forge.import.${batch}`);
-  if (!saved) return;
-  const { replaced } = JSON.parse(saved) as { replaced: Page[] };
-  const now = Date.now();
-  const created = await db.select<{ id: string }>('SELECT id FROM forge_page WHERE import_batch = ? AND retired = 0', [batch]);
+
+/**
+ * Undo an import: retire pages it created and restore pages it replaced, but only pages left as
+ * the import wrote them. A page Dan has edited since is kept as it is and listed.
+ */
+export async function undoImport(batch: string, tries = 0): Promise<{ kept: string[] }> {
+  const rec = await importRecord(batch);
+  if (!rec) return { kept: [] };
+  const { replaced, at } = rec;
+  const now = Math.max(Date.now(), at + 1);
+  const touched = await db.select<{ id: string; title: string; updated_at: number }>('SELECT id, title, updated_at FROM forge_page WHERE import_batch = ? AND retired = 0', [batch]);
+  const kept = touched.filter((t) => t.updated_at !== at);
+  const untouched = new Set(touched.filter((t) => t.updated_at === at).map((t) => t.id));
   const stmts: Stmt[] = [];
   for (const r of replaced) {
+    if (!untouched.has(r.id)) continue;
     const f = { title: r.title, body: r.body, aliases: JSON.stringify(r.aliases), tags: JSON.stringify(r.tags), source_path: r.sourcePath, source_hash: r.sourceHash, import_batch: r.importBatch, template: r.template ? 1 : 0, updated_at: now };
-    stmts.push({ sql: `UPDATE forge_page SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, bind: [...Object.values(f), r.id] }, outbox('forge_page', r.id, f));
+    stmts.push({ sql: `UPDATE forge_page SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND updated_at = ?`, bind: [...Object.values(f), r.id, at], must: true }, outbox('forge_page', r.id, f));
   }
   const restored = new Set(replaced.map((r) => r.id));
-  for (const c of created) if (!restored.has(c.id)) stmts.push({ sql: 'UPDATE forge_page SET retired = 1, updated_at = ? WHERE id = ?', bind: [now, c.id] }, outbox('forge_page', c.id, { retired: 1, updated_at: now }, true));
+  for (const id of untouched) if (!restored.has(id)) stmts.push({ sql: 'UPDATE forge_page SET retired = 1, updated_at = ? WHERE id = ? AND updated_at = ?', bind: [now, id, at], must: true }, outbox('forge_page', id, { retired: 1, updated_at: now }, true));
   stmts.push({ sql: 'DELETE FROM meta WHERE key = ?', bind: [`forge.import.${batch}`] });
-  await db.tx(stmts);
+  // A page edited between the read above and this write: try again with the fresh state.
+  if (!(await db.tx(stmts))) { if (tries < 3) return undoImport(batch, tries + 1); throw new Error('Pages kept changing while undoing. Nothing was undone; try again.'); }
+  return { kept: kept.map((k) => k.title) };
 }
 
 // ---------- athena ----------
@@ -1069,7 +1120,7 @@ export async function addQuoteMemberships(quoteId: string, collections: string[]
 }
 
 /** Apply a reviewed quotes import: create collections, new quotes, and memberships/stars on matches, as one batch. */
-export async function applyQuoteImport(newCollections: Array<{ key: string; name: string; emoji: string }>, quotes: Array<{ existingId: string | null; q: NewQuote }>): Promise<void> {
+export async function applyQuoteImport(newCollections: Array<{ key: string; name: string; emoji: string }>, quotes: Array<{ existingId: string | null; q: NewQuote; keepOutOfCockpit?: boolean }>): Promise<void> {
   const now = Date.now();
   let pos = await nextCollectionPosition();
   const ids = new Map<string, string>();
@@ -1080,10 +1131,11 @@ export async function applyQuoteImport(newCollections: Array<{ key: string; name
     stmts.push(...collectionStmts(id, c.name, c.emoji, pos++));
     stmts.push({ sql: 'UPDATE quote_collection SET deleted = 0 WHERE id = ?', bind: [id] });
   }
-  for (const { existingId, q } of quotes) {
+  for (const { existingId, q, keepOutOfCockpit } of quotes) {
     const collections = q.collections.map((k) => ids.get(k) ?? k);
-    if (existingId) stmts.push(...collections.flatMap((c) => memberStmts(c, existingId, true)), ...(q.favourite ? metaStmts(existingId, { favourite: 1 }) : []));
-    else stmts.push(...newQuoteStmts(derivedId('quote-import', normText(q.author), normText(q.text), normText(q.sourceTitle)), { ...q, collections }, now));
+    // Quotes the review showed as joining Cockpit, which Dan chose to keep out, are excluded here in the same batch.
+    if (existingId) stmts.push(...collections.flatMap((c) => memberStmts(c, existingId, true)), ...(q.favourite || keepOutOfCockpit ? metaStmts(existingId, { ...(q.favourite ? { favourite: 1 } : {}), ...(keepOutOfCockpit ? { cockpit: 'exclude' as const } : {}) }) : []));
+    else stmts.push(...newQuoteStmts(derivedId('quote-import', normText(q.author), normText(q.text), normText(q.sourceTitle)), { ...q, collections, cockpit: keepOutOfCockpit ? 'exclude' : q.cockpit ?? 'follow' }, now));
   }
   await db.tx(stmts);
 }

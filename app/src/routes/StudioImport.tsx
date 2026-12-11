@@ -1,12 +1,12 @@
 // Import an Obsidian folder into a studio (design/screens/forge-studio-v2.md, "Import an Obsidian
 // folder"). Files are read locally in the browser and never leave the PC. Folders only suggest a
 // section; nothing is written until the reviewed batch is applied in one transaction.
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   PAGE_TYPE_LABEL, PRACTICE_SECTION, TEMPLATES, backlinks, derivedId, lineDiff, planImport, prepareImport, spaceFor,
-  type ImportPlan, type LinkChoice, type NoteDecision, type PageType, type Section, type SourceFile, type Space
+  type ImportPlan, type LinkChoice, type NoteDecision, type PageType, type Prepared, type Section, type SourceFile, type Space
 } from '@euly/shared';
-import { applyImport, undoImport, type Page, type Studio, type StudioSection } from '../db/repo';
+import { applyImport, editedSinceImport, undoImport, type Page, type Studio, type StudioSection } from '../db/repo';
 import { Alert, Button, Field, Panel, inputClass } from '../ui/kit';
 import { Markdown, type MdContext } from '../ui/Markdown';
 import { studioHref } from './Studio';
@@ -24,6 +24,10 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<{ batch: string; created: number; replaced: number; unresolved: Array<{ id: string; title: string }> } | null>(null);
+  const [undoNote, setUndoNote] = useState<string | null>(null);
+  // Pages the import would replace that Dan edited in Euly since they were imported: replace or keep both.
+  const [edited, setEdited] = useState<Set<string>>(new Set());
+  const [overwrite, setOverwrite] = useState<Set<string>>(new Set());
 
   const space: Space = useMemo(() => {
     const v = spaceFor(vocab);
@@ -33,6 +37,13 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
   const existing = useMemo(() => pages.filter((p) => p.section !== PRACTICE_SECTION.key).map((p) => ({ ...p, template: p.template })), [pages]);
   const plan: ImportPlan | null = useMemo(() => (files ? planImport(files, space, existing) : null), [files, space, existing]);
   const prepared = useMemo(() => (plan ? prepareImport(plan, decisions, links, existing) : null), [plan, decisions, links, existing]);
+  useEffect(() => {
+    if (!prepared?.replace.length) { setEdited(new Set()); return; }
+    let live = true;
+    void editedSinceImport(prepared.replace.map((r) => pages.find((p) => p.id === r.id)).filter((x): x is Page => !!x)).then((e) => { if (live) setEdited(e); });
+    return () => { live = false; };
+  }, [prepared, pages]);
+  const final = useMemo(() => (prepared ? keepBoth(prepared, pages, edited, overwrite) : null), [prepared, pages, edited, overwrite]);
   const set = (path: string, d: NoteDecision) => setDecisions((all) => ({ ...all, [path]: { ...all[path], ...d } }));
   const cancel = () => { location.hash = studioHref(studio.id); };
 
@@ -55,12 +66,15 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
   }
 
   async function commit() {
-    if (!prepared || !plan) return;
+    if (!final || !plan) return;
+    const prepared = final;
     setBusy(true); setErr(null);
     try {
       const used = new Set(prepared.create.map((c) => c.section));
       const newSections = space.sections.filter((s) => used.has(s.key) && !sections.some((h) => h.key === s.key));
-      const batch = await applyImport(studio, prepared, newSections);
+      const r = await applyImport(studio, prepared, newSections, pages);
+      if (!r.ok) { setErr(`Nothing was imported: ${r.changed.join(', ')} changed since this review. Go Back and Next again to review the latest version.`); return; }
+      const batch = r.batch;
       const unresolvedPaths = new Set(prepared.unresolved.filter((u) => u.reason !== 'unsupported').map((u) => u.path));
       const unresolved = [
         ...prepared.create.filter((c) => unresolvedPaths.has(c.path)).map((c) => ({ id: derivedId('forge-import', studio.id, c.path, c.hash), title: c.title })),
@@ -86,6 +100,7 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
       <div className="flex flex-col gap-[var(--space-lg)]">
         {header}
         <Alert tone="success">Imported: {done.created} new page{done.created === 1 ? '' : 's'}{done.replaced ? `, ${done.replaced} updated` : ''}. Your source files were not changed.</Alert>
+        {err && <Alert>{err}</Alert>}
         {done.unresolved.length > 0 && (
           <Panel title="Pages with links that have no page yet">
             <ul className="m-0 pl-[var(--space-lg)]">{done.unresolved.map((u) => <li key={u.id}><a href={studioHref(studio.id, `page:${u.id}`)}>{u.title}</a></li>)}</ul>
@@ -94,7 +109,13 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
         <div className="flex flex-wrap gap-[var(--space-sm)]">
           <a className="btn-link" href={studioHref(studio.id)}>Studio home</a>
           <Button onClick={() => { setDone(null); setFiles(null); setStep('choose'); }}>Import again</Button>
-          <Button onClick={async () => { await undoImport(done.batch); setDone(null); setStep('choose'); setFiles(null); }}>Undo this import</Button>
+          <Button onClick={async () => {
+            try {
+              const u = await undoImport(done.batch);
+              setUndoNote(u.kept.length ? `Undone, except pages you edited after the import, which are kept as they are: ${u.kept.join(', ')}.` : 'Import undone.');
+              setDone(null); setStep('choose'); setFiles(null);
+            } catch (e) { setErr((e as Error).message); }
+          }}>Undo this import</Button>
         </div>
       </div>
     );
@@ -104,6 +125,7 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
     return (
       <div className="flex flex-col gap-[var(--space-lg)]">
         {header}
+        {undoNote && <Alert tone="success">{undoNote}</Alert>}
         <Panel title="Choose a folder" description="Choose your Obsidian vault or one folder of it. Notes are read on this PC only; source files are never changed. Folders aren't kept: each note gets a section in this studio.">
           <Field label="Suggest sections using">
             <select className={inputClass} value={vocab} onChange={(e) => setVocab(e.target.value)}>
@@ -248,25 +270,53 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
     );
   }
 
-  const sample = prepared.create.find((c) => /\[\[/.test(c.body)) ?? prepared.create[0] ?? null;
-  const after = [...existing.filter((p) => !prepared.replace.some((r) => r.id === p.id)), ...prepared.create.map((c, i) => ({ id: `new-${i}`, title: c.title, aliases: c.aliases, section: c.section, type: c.type, body: c.body })), ...prepared.replace.map((r) => ({ ...existing.find((p) => p.id === r.id)!, title: r.title, body: r.body }))];
-  const sampleBack = sample ? backlinks(`new-${prepared.create.indexOf(sample)}`, after) : [];
+  const fin = final ?? prepared;
+  const clashes = prepared.replace.filter((r) => edited.has(r.id));
+  const sample = fin.create.find((c) => /\[\[/.test(c.body)) ?? fin.create[0] ?? null;
+  const after = [...existing.filter((p) => !fin.replace.some((r) => r.id === p.id)), ...fin.create.map((c, i) => ({ id: `new-${i}`, title: c.title, aliases: c.aliases, section: c.section, type: c.type, body: c.body })), ...fin.replace.map((r) => ({ ...existing.find((p) => p.id === r.id)!, title: r.title, body: r.body }))];
+  const sampleBack = sample ? backlinks(`new-${fin.create.indexOf(sample)}`, after) : [];
   const previewCtx: MdContext = { link: (l, k) => <span key={k} className="text-accent">{l.alias ?? l.target}</span>, embed: (l, k) => <span key={k} className="text-text-muted">{l.raw}</span> };
-  const bySection = writable.map((s) => [s.name, prepared.create.filter((c) => c.section === s.key).length] as const).filter(([, n]) => n > 0);
+  const bySection = writable.map((s) => [s.name, fin.create.filter((c) => c.section === s.key).length] as const).filter(([, n]) => n > 0);
 
   return (
     <div className="flex flex-col gap-[var(--space-lg)]">
       {header}
       <Panel title="Review">
         <ul className="m-0 pl-[var(--space-lg)]">
-          <li>{prepared.create.length} new page{prepared.create.length === 1 ? '' : 's'}{bySection.length ? `: ${bySection.map(([n, c]) => `${n} ${c}`).join(', ')}` : ''}</li>
-          <li>{prepared.replace.length} existing page{prepared.replace.length === 1 ? '' : 's'} updated</li>
-          <li>{prepared.resolved} link{prepared.resolved === 1 ? '' : 's'} resolved; {choosable.length} left with no page; {unsupported.length} embed{unsupported.length === 1 ? '' : 's'} kept as written</li>
-          <li>{prepared.unchanged} unchanged and {prepared.skipped} skipped note{prepared.skipped === 1 ? '' : 's'}</li>
+          <li>{fin.create.length} new page{fin.create.length === 1 ? '' : 's'}{bySection.length ? `: ${bySection.map(([n, c]) => `${n} ${c}`).join(', ')}` : ''}</li>
+          <li>{fin.replace.length} existing page{fin.replace.length === 1 ? '' : 's'} updated</li>
+          <li>{fin.resolved} link{fin.resolved === 1 ? '' : 's'} resolved; {choosable.length} left with no page; {unsupported.length} embed{unsupported.length === 1 ? '' : 's'} kept as written</li>
+          <li>{fin.unchanged} unchanged and {fin.skipped} skipped note{fin.skipped === 1 ? '' : 's'}</li>
         </ul>
         <p className="m-0 text-text-muted">Checklists and ticks are imported as text; they don't count as evidence for any skill.</p>
-        {prepared.problems.length > 0 && <Alert>{prepared.problems.map((p) => <span key={p} className="block">{p}</span>)}</Alert>}
+        {fin.problems.length > 0 && <Alert>{fin.problems.map((p) => <span key={p} className="block">{p}</span>)}</Alert>}
       </Panel>
+      {clashes.length > 0 && (
+        <Panel title="Edited in Euly since the last import" description="These pages have changes made in Euly that the new version of the note doesn't have. Keep both adds the note as a separate page; Replace overwrites your changes (Undo this import brings them back).">
+          <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-md)]">
+            {clashes.map((r) => {
+              const current = pages.find((p) => p.id === r.id);
+              const replace = overwrite.has(r.id);
+              return (
+                <li key={r.id} className="flex flex-col gap-[var(--space-xs)]">
+                  <strong>{current?.title ?? r.title}</strong>
+                  {current && (
+                    <details>
+                      <summary>Compare your page with the note</summary>
+                      <pre className="m-0 whitespace-pre-wrap text-[length:var(--size-caption)]">{lineDiff(current.body, r.body).map((l, i) => <span key={i} style={{ color: l.op === '+' ? 'var(--success)' : l.op === '-' ? 'var(--danger)' : undefined }}>{l.op === ' ' ? '  ' : `${l.op === '+' ? 'Note adds' : 'Your page has'}: `}{l.text}{'\n'}</span>)}</pre>
+                    </details>
+                  )}
+                  <fieldset className="m-0 p-0 border-0 flex flex-wrap gap-[var(--space-md)]">
+                    <legend className="sr-only">What to do with {current?.title ?? r.title}</legend>
+                    <label className="flex items-center gap-[var(--space-xs)]"><input type="radio" name={`clash-${r.id}`} checked={!replace} onChange={() => setOverwrite((o) => { const n = new Set(o); n.delete(r.id); return n; })} /> Keep both</label>
+                    <label className="flex items-center gap-[var(--space-xs)]"><input type="radio" name={`clash-${r.id}`} checked={replace} onChange={() => setOverwrite((o) => new Set(o).add(r.id))} /> Replace my page</label>
+                  </fieldset>
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
+      )}
       {sample && (
         <Panel title={`Preview: ${sample.title}`} description={`${PAGE_TYPE_LABEL[sample.type]} · linked from ${sampleBack.length} page${sampleBack.length === 1 ? '' : 's'} after import`}>
           <Markdown source={sample.body} ctx={previewCtx} />
@@ -274,7 +324,7 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
       )}
       {err && <Alert>{err}</Alert>}
       <div className="flex flex-wrap gap-[var(--space-sm)]">
-        <Button variant="primary" disabled={busy || prepared.problems.length > 0 || prepared.create.length + prepared.replace.length === 0} onClick={commit}>{busy ? 'Importing…' : 'Apply import'}</Button>
+        <Button variant="primary" disabled={busy || fin.problems.length > 0 || fin.create.length + fin.replace.length === 0} onClick={commit}>{busy ? 'Importing…' : 'Apply import'}</Button>
         <Button onClick={() => setStep('links')}>Back</Button>
         <Button onClick={cancel}>Cancel</Button>
       </div>
@@ -297,4 +347,22 @@ function BulkMap({ folders, sections, onApply }: { folders: string[]; sections: 
       {done && <p role="status" className="m-0">{done}</p>}
     </Panel>
   );
+}
+
+/**
+ * Turn replacements of pages edited since their import into separate new pages ("Keep both"),
+ * unless Dan chose Replace. The copy goes in the same section as the page, titled "… (imported)".
+ */
+function keepBoth(p: Prepared, pages: Page[], edited: Set<string>, overwrite: Set<string>): Prepared {
+  const moved = p.replace.filter((r) => edited.has(r.id) && !overwrite.has(r.id));
+  if (!moved.length) return p;
+  const taken = new Set([...pages.map((x) => x.title.toLowerCase()), ...p.create.map((c) => c.title.toLowerCase())]);
+  const create = moved.map((r) => {
+    const page = pages.find((x) => x.id === r.id);
+    let title = `${r.title} (imported)`;
+    for (let i = 2; taken.has(title.toLowerCase()); i++) title = `${r.title} (imported ${i})`;
+    taken.add(title.toLowerCase());
+    return { path: r.path, title, section: page?.section ?? '', type: page?.type ?? ('note' as PageType), aliases: [], tags: r.tags, body: r.body, hash: r.hash };
+  });
+  return { ...p, replace: p.replace.filter((r) => !moved.includes(r)), create: [...p.create, ...create] };
 }

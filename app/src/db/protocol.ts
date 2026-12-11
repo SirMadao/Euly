@@ -1,6 +1,8 @@
 export interface Stmt {
   sql: string;
   bind?: unknown[];
+  /** This statement must change a row, or the whole transaction is rolled back and reports not applied. */
+  must?: boolean;
 }
 
 export interface BackupSummary {
