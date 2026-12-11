@@ -191,12 +191,12 @@ export function lastReviewedByDate(topics: Topic[], first: string, last: string)
 
 // ---------- Forge ----------
 
-export type MeasureObs = { id: string; measureKey: string; context: string; value: number; observedOn: string; createdAt: number };
-/** Comparable series: same measure and same context only. */
+export type MeasureObs = { id: string; measureKey: string; context: string; value: number; observedOn: string; createdAt: number; unit?: string };
+/** Comparable series: same measure, same context and same unit (as recorded) only. */
 export function measureSeries(ms: MeasureObs[]): Map<string, MeasureObs[]> {
   const out = new Map<string, MeasureObs[]>();
   for (const m of [...ms].sort((a, b) => a.observedOn.localeCompare(b.observedOn) || a.createdAt - b.createdAt)) {
-    const k = `${m.measureKey}\u0000${m.context.trim().toLowerCase()}`;
+    const k = `${m.measureKey}\u0000${m.context.trim().toLowerCase()}\u0000${(m.unit ?? '').trim().toLowerCase()}`;
     out.set(k, [...(out.get(k) ?? []), m]);
   }
   return out;

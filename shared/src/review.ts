@@ -116,3 +116,20 @@ export function correctionError(intervals: Interval[], id: string, start: number
   }
   return null;
 }
+
+/**
+ * How a session still running in a backup is closed on restore: one plan used for the restore
+ * preview and for the saved session, intervals and review (review 2026-12). With the export
+ * instant, each open interval ends there, or at its timer deadline if earlier, and the session
+ * ends when its last interval does. Without it (an older backup) the finish is unknown.
+ */
+export function restoreClosure(s: Pick<Session, 'mode' | 'startedAt'>, ivs: Interval[], exportedAt: number | null) {
+  const last = Math.max(s.startedAt, ...ivs.map((i) => Math.max(i.startAt, i.endAt ?? i.startAt)));
+  const known = exportedAt !== null && exportedAt >= last;
+  const cut = known ? exportedAt : last;
+  const ends = new Map(ivs.filter((i) => i.endAt === null).map((i) => [i.id, Math.max(i.startAt, Math.min(i.deadlineAt ?? cut, cut))]));
+  const endOf = (i: Interval) => i.endAt ?? ends.get(i.id)!;
+  const sessionEnd = Math.max(s.startedAt, ...ivs.map(endOf));
+  const focusMs = ivs.filter((i) => i.phase === 'focus').reduce((t, i) => t + Math.max(0, endOf(i) - i.startAt), 0);
+  return { known, ends, sessionEnd, focusMs, finishAt: known ? sessionEnd : last, reasons: known ? reviewReasons(s, sessionEnd) : (['restored'] as ReviewReason[]) };
+}

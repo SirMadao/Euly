@@ -659,8 +659,15 @@ function StudioGraph({ studio, pages, sections }: { studio: Studio; pages: Page[
   const [focus, setFocus] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const graphPages = pages.filter((p) => p.section !== PRACTICE_SECTION.key);
-  const { edges, unresolved } = useMemo(() => linkGraph(graphPages), [graphPages]);
+  // Links are resolved against every page, daily notes included; daily notes are only hidden from
+  // the view (graph and list alike) unless "Include daily notes" is on.
+  const [daily, setDaily] = useState(false);
+  const { edges: allEdges, unresolved: allUnresolved } = useMemo(() => linkGraph(pages), [pages]);
+  const graphPages = daily ? pages : pages.filter((p) => p.section !== PRACTICE_SECTION.key);
+  const inView = new Set(graphPages.map((p) => p.id));
+  const edges = allEdges.filter((e) => inView.has(e.from) && inView.has(e.to));
+  const unresolved = allUnresolved.filter((u) => inView.has(u.from));
+  const hiddenDaily = daily ? 0 : allEdges.filter((e) => !inView.has(e.from) || !inView.has(e.to)).length;
   const byId = new Map(graphPages.map((p) => [p.id, p]));
   const neighbours = (id: string) => new Set([id, ...edges.filter((e) => e.from === id).map((e) => e.to), ...edges.filter((e) => e.to === id).map((e) => e.from)]);
   let shown = graphPages;
@@ -682,10 +689,12 @@ function StudioGraph({ studio, pages, sections }: { studio: Studio; pages: Page[
       <h2 className="m-0">Studio graph</h2>
       <p className="m-0 text-text-muted">Pages grouped by section. Arrows mean “links to”. The connections list below has the same links without the diagram.</p>
       <div className="flex flex-wrap gap-[var(--space-md)] items-end">
-        <Field label="Section"><select className={inputClass} value={sectionFilter} onChange={(e) => setSectionFilter(e.target.value)}><option value="">All sections</option>{sections.filter((s) => s.key !== PRACTICE_SECTION.key).map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}</select></Field>
+        <Field label="Section"><select className={inputClass} value={sectionFilter} onChange={(e) => setSectionFilter(e.target.value)}><option value="">All sections</option>{sections.filter((s) => daily || s.key !== PRACTICE_SECTION.key).map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}</select></Field>
         <Field label="Focus on a page and its neighbours"><select className={inputClass} value={focus} onChange={(e) => setFocus(e.target.value)}><option value="">No focus</option>{graphPages.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></Field>
+        <label className="flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)]"><input type="checkbox" checked={daily} onChange={(e) => setDaily(e.target.checked)} />Include daily notes</label>
         <Button onClick={reset}>Reset</Button>
       </div>
+      {hiddenDaily > 0 && <p className="m-0 text-text-muted">Daily notes are hidden: {hiddenDaily} link{hiddenDaily === 1 ? '' : 's'} to or from them {hiddenDaily === 1 ? 'is' : 'are'} not shown in the graph or the list. Tick Include daily notes to see them.</p>}
       {dense && !expanded ? (
         <Panel title="Sections" description="This studio has many pages. Choose a section to show its pages.">
           <ul className="m-0 p-0 list-none flex flex-wrap gap-[var(--space-sm)]">

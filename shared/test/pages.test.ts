@@ -119,11 +119,14 @@ describe('emoji in titles', () => {
 
 describe('Obsidian plugin blocks', () => {
   it('turns a folder Dataview list into a native page list', () => {
-    expect(pluginBlock('dataview', 'LIST FROM "3 - General/Chess/Games"\nSORT file.ctime DESC')).toEqual({ kind: 'pages', from: '3 - General/Chess/Games', newestFirst: true });
+    expect(pluginBlock('dataview', 'LIST FROM "3 - General/Chess/Games"\nSORT file.ctime DESC')).toEqual({ kind: 'pages', from: '3 - General/Chess/Games', newestFirst: true, partial: null });
+    // Dan's opening table asks for columns Euly doesn't show: labelled as partly shown.
+    expect(pluginBlock('dataview', 'TABLE side, eco, confidence\nFROM "Chess/Openings"')).toMatchObject({ kind: 'pages', from: 'Chess/Openings', partial: "its columns (side, eco, confidence) aren't shown" });
     expect(pluginBlock('dataview', 'TABLE rating FROM "Games"\nWHERE rating > 3')).toEqual({ kind: 'other', plugin: 'dataview' });
   });
   it('recognises the task progress snippet', () => {
-    expect(pluginBlock('dataviewjs', 'const t = dv.current().file.tasks;\nconst d = t.where(x => x.completed).length;')).toEqual({ kind: 'progress' });
+    expect(pluginBlock('dataviewjs', 'const t = dv.current().file.tasks;\nconst d = t.where(x => x.completed).length;')).toEqual({ kind: 'progress', partial: null });
+    expect(pluginBlock('dataviewjs', 'const t = dv.current().file.tasks.where(x => x.section.subpath == "Week");\nconst d = t.where(x => x.completed).length;')).toMatchObject({ kind: 'progress', partial: expect.stringContaining('extra filters') });
     expect(pluginBlock('dataviewjs', 'dv.list([1,2])')).toEqual({ kind: 'other', plugin: 'dataviewjs' });
   });
   it('leaves ordinary code alone', () => {
@@ -143,5 +146,19 @@ describe('sectionForFolder', () => {
   it('maps a Dataview folder to the studio section', () => {
     expect(sectionForFolder(spaceFor('chess'), '3 - General/Chess/Games')).toBe('games');
     expect(sectionForFolder(spaceFor('chess'), 'Random')).toBeNull();
+  });
+});
+
+describe('links inside code stay literal (review 2026-12, Medium)', () => {
+  const body = 'See [[Caro-Kann]].\n\n```\nExample: [[Caro-Kann]]\n```\n\nInline `[[Caro-Kann]]` too, and [[Caro-Kann|the Caro]].';
+  it('are not parsed, so they are not backlinks', () => {
+    expect(parseLinks(body).map((l) => l.raw)).toEqual(['[[Caro-Kann]]', '[[Caro-Kann|the Caro]]']);
+  });
+  it('are not rewritten on rename', () => {
+    expect(retarget(body, 'Caro-Kann', 'Caro-Kann Defence')).toBe('See [[Caro-Kann Defence]].\n\n```\nExample: [[Caro-Kann]]\n```\n\nInline `[[Caro-Kann]]` too, and [[Caro-Kann Defence|the Caro]].');
+  });
+  it('an unclosed fence hides the rest, and plain text is unchanged', () => {
+    expect(parseLinks('a [[X]]\n~~~\n[[Y]]')).toHaveLength(1);
+    expect(retarget('no links', 'X', 'Y')).toBe('no links');
   });
 });

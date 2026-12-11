@@ -11,7 +11,9 @@ import { time } from '../ui/format';
 
 export const CAL_SELECTED = 'calendar.selected';
 export const CAL_CACHE = 'calendar.cache';
-type Cache = { day: string; fetchedAt: number; events: CalEvent[] };
+// The cache records which calendars it was read from; an agenda from a different selection is never shown.
+type Cache = { day: string; fetchedAt: number; events: CalEvent[]; selection?: string };
+const selectionKey = (cals: Array<{ id: string }>) => cals.map((c) => c.id).sort().join('\n');
 
 function dayBounds(now: number) {
   const p = londonParts(now);
@@ -24,9 +26,13 @@ export async function refreshCalendar(now = Date.now()): Promise<void> {
   const sel = await getMeta(CAL_SELECTED);
   if (!sel) return;
   const cals = JSON.parse(sel) as CalendarInfo[];
+  const selection = selectionKey(cals);
   const { day, from, to } = dayBounds(now);
   const events = await readEvents(cals, from, to);
-  await setMeta(CAL_CACHE, JSON.stringify({ day, fetchedAt: Date.now(), events } satisfies Cache));
+  // A reply that arrives after the selection changed or Calendar was disconnected is dropped.
+  const still = await getMeta(CAL_SELECTED);
+  if (!still || selectionKey(JSON.parse(still) as CalendarInfo[]) !== selection) return;
+  await setMeta(CAL_CACHE, JSON.stringify({ day, fetchedAt: Date.now(), events, selection } satisfies Cache));
 }
 
 export function CalendarPanel({ now }: { now: number }) {
@@ -37,7 +43,8 @@ export function CalendarPanel({ now }: { now: number }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const { day, from, to } = dayBounds(now);
-  const c = cache.data;
+  const chosen = sel.data ? (JSON.parse(sel.data) as CalendarInfo[]) : [];
+  const c = cache.data && cache.data.selection === selectionKey(chosen) ? cache.data : null;
   const stale = !c || c.day !== day || now - c.fetchedAt > 10 * 60_000;
 
   // Quiet refresh: only while Google's sign-in is still valid (no popup without a click).

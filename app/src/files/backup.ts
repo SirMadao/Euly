@@ -66,24 +66,38 @@ export async function backupToFolder(interactive: boolean): Promise<BackupResult
   let state: PermissionState = (await dir.queryPermission?.({ mode: 'readwrite' })) ?? 'granted';
   if (state === 'prompt' && interactive) state = (await dir.requestPermission?.({ mode: 'readwrite' })) ?? 'denied';
   if (state !== 'granted') return { ok: false, reason: 'permission', message: `Edge needs your permission again to save into “${dir.name}”.` };
+  // One writer at a time across every window and both paths (Back up now and weekly), so two
+  // backups in the same minute can't both pick the same free name.
+  const locked = <T,>(f: () => Promise<T>): Promise<T> => (navigator.locks ? navigator.locks.request('euly-backup-write', f) : f());
   try {
-    const bytes = await db.export();
-    const at = new Date();
-    let name = backupName(at);
-    // Never overwrite an earlier good copy, even two backups in the same minute.
-    for (let i = 2; await dir.getFileHandle(name).then(() => true, () => false); i++) name = backupName(at).replace('.sqlite', `-${i}.sqlite`);
-    const fh = await dir.getFileHandle(name, { create: true });
-    const w = await fh.createWritable();
-    await w.write(bytes as BufferSource);
-    await w.close();
-    const check = await fh.getFile();
-    if (check.size !== bytes.length) return { ok: false, reason: 'failed', message: `The backup file in “${dir.name}” is incomplete (${check.size} of ${bytes.length} bytes).` };
-    localStorage.setItem(LAST_BACKUP, at.toISOString());
-    notify();
-    return { ok: true, name, bytes: bytes.length };
+    return await locked(async () => {
+      const bytes = await db.export();
+      const at = new Date();
+      let name = backupName(at);
+      // Never overwrite an earlier good copy, even two backups in the same minute.
+      for (let i = 2; await dir.getFileHandle(name).then(() => true, () => false); i++) name = backupName(at).replace('.sqlite', `-${i}.sqlite`);
+      const fh = await dir.getFileHandle(name, { create: true });
+      const w = await fh.createWritable();
+      await w.write(bytes as BufferSource);
+      await w.close();
+      // Read the file back and compare its contents, not only its size.
+      const check = await fh.getFile();
+      if (check.size !== bytes.length) return { ok: false, reason: 'failed', message: `The backup file in “${dir.name}” is incomplete (${check.size} of ${bytes.length} bytes).` } as const;
+      if (!(await sameBytes(new Uint8Array(await check.arrayBuffer()), bytes))) return { ok: false, reason: 'failed', message: `The backup file in “${dir.name}” doesn't match what was written. Try again.` } as const;
+      localStorage.setItem(LAST_BACKUP, at.toISOString());
+      notify();
+      return { ok: true, name, bytes: bytes.length } as const;
+    });
   } catch (e) {
     return { ok: false, reason: 'failed', message: `Backup to “${dir.name}” failed: ${(e as Error).message}` };
   }
+}
+
+async function sameBytes(a: Uint8Array, b: Uint8Array): Promise<boolean> {
+  if (a.length !== b.length) return false;
+  const [x, y] = await Promise.all([crypto.subtle.digest('SHA-256', a as BufferSource), crypto.subtle.digest('SHA-256', b as BufferSource)]);
+  const u = new Uint8Array(x), v = new Uint8Array(y);
+  return u.every((n, i) => n === v[i]);
 }
 
 /** True when automatic backups are on, a folder is chosen and the last backup is a week old or more. */

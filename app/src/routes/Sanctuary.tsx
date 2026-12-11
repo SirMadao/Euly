@@ -259,7 +259,7 @@ export function PendingReviews() {
 function ManageActivities({ busyId }: { busyId: string | null }) {
   const all = useLive(() => listActivities(true));
   const [open, setOpen] = useState(false);
-  const [confirm, setConfirm] = useState<{ a: Activity; sessions: number; studios: string[] } | null>(null);
+  const [confirm, setConfirm] = useState<({ a: Activity } & Awaited<ReturnType<typeof activityUse>>) | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   if (!open) return <Button variant="link" onClick={() => setOpen(true)}>Manage subjects and activities</Button>;
   const list = all.data ?? [];
@@ -278,11 +278,11 @@ function ManageActivities({ busyId }: { busyId: string | null }) {
               <div role="alertdialog" aria-label={`Remove ${a.name}`} className="w-full rounded-control border border-border p-[var(--space-sm)] flex flex-col gap-[var(--space-sm)]">
                 {confirm.studios.length > 0 ? (
                   <p className="m-0">{a.name} is the practice activity of {confirm.studios.join(', ')}. Delete {confirm.studios.length === 1 ? 'that studio' : 'those studios'} in Forge first.</p>
-                ) : confirm.sessions > 0 ? (
-                  <p className="m-0">{a.name} has {confirm.sessions} recorded session{confirm.sessions === 1 ? '' : 's'}. Archiving hides it here and in pickers; its time, history and XP stay. You can restore it later.</p>
+                ) : used(confirm) ? (
+                  <p className="m-0">{a.name} {usedBy(confirm)}, so it can't be deleted. Archiving hides it here and in pickers; its time, history and XP stay. You can restore it later.</p>
                 ) : <p className="m-0">Delete {a.name}? It has no sessions, so nothing else changes.</p>}
                 <span className="flex flex-wrap gap-[var(--space-sm)]">
-                  {confirm.studios.length === 0 && (confirm.sessions > 0
+                  {confirm.studios.length === 0 && (used(confirm)
                     ? <Button variant="primary" onClick={async () => { await setActivityArchived(a.id, true); setConfirm(null); setMsg(`${a.name} archived.`); }}>Archive {a.name}</Button>
                     : <Button variant="primary" onClick={async () => {
                         const ok = await deleteActivity(a.id);
@@ -365,3 +365,16 @@ function AddActivity() {
 }
 
 export type { Activity };
+
+type Use = Awaited<ReturnType<typeof activityUse>>;
+const used = (u: Use) => u.sessions + u.movedIntervals + u.deletedStudios > 0;
+/** The reasons an activity is still referred to, in words. */
+function usedBy(u: Use): string {
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  const parts = [
+    u.sessions ? `has ${n(u.sessions, 'recorded session', 'recorded sessions')}` : '',
+    u.movedIntervals ? `has time from ${n(u.movedIntervals, 'part of another session', 'parts of other sessions')} moved to it` : '',
+    u.deletedStudios ? `was the practice activity of ${n(u.deletedStudios, 'deleted studio', 'deleted studios')}, whose evidence keeps it` : ''
+  ].filter(Boolean);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0]!;
+}

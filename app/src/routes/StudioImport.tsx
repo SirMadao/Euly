@@ -70,7 +70,7 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
     const prepared = final;
     setBusy(true); setErr(null);
     try {
-      const used = new Set(prepared.create.map((c) => c.section));
+      const used = new Set([...prepared.create.map((c) => c.section), ...prepared.replace.map((r) => r.section)]);
       const newSections = space.sections.filter((s) => used.has(s.key) && !sections.some((h) => h.key === s.key));
       const r = await applyImport(studio, prepared, newSections, pages);
       if (!r.ok) { setErr(`Nothing was imported: ${r.changed.join(', ')} changed since this review. Go Back and Next again to review the latest version.`); return; }
@@ -187,12 +187,12 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
                           <input className={inputClass} value={d.title ?? n.title} disabled={d.skip} onChange={(e) => set(n.path, { title: e.target.value })} />
                         </Field>
                         <Field label="Section">
-                          <select className={inputClass} value={d.section ?? n.section} disabled={d.skip || !!n.existingId} onChange={(e) => set(n.path, { section: e.target.value, type: writable.find((s) => s.key === e.target.value)?.type })}>
+                          <select className={inputClass} value={d.section ?? n.section} disabled={d.skip} onChange={(e) => set(n.path, { section: e.target.value, type: writable.find((s) => s.key === e.target.value)?.type })}>
                             {writable.map((s) => <option key={s.key} value={s.key}>{s.name}{sections.some((h) => h.key === s.key) ? '' : ' (new section)'}</option>)}
                           </select>
                         </Field>
                         <Field label="Page type">
-                          <select className={inputClass} value={d.type ?? n.type} disabled={d.skip || !!n.existingId} onChange={(e) => set(n.path, { type: e.target.value as PageType })}>
+                          <select className={inputClass} value={d.type ?? n.type} disabled={d.skip} onChange={(e) => set(n.path, { type: e.target.value as PageType })}>
                             {(Object.keys(PAGE_TYPE_LABEL) as PageType[]).filter((t) => t !== 'daily').map((t) => <option key={t} value={t}>{PAGE_TYPE_LABEL[t]}</option>)}
                           </select>
                         </Field>

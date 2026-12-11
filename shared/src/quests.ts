@@ -11,6 +11,11 @@ import type { LedgerEntry, OffPeriod } from './xp';
 export const QUEST_RULE = { id: 'quest', version: 1 } as const;
 /** A daily quest is worth 10 minutes of focus, a weekly one 30 (Dan chose these, 2026-12-11). */
 export const QUEST_XP = { daily: 10, weekly: 30 } as const;
+/**
+ * The least credited focus that counts for a quest: a session, or a day of focus (review 2026-12:
+ * a one-millisecond session must not complete a quest). Ten minutes, the same as a daily quest's XP.
+ */
+export const QUEST_MIN_MS = 10 * 60_000;
 
 export type QuestKey = 'session' | 'evidence' | 'focus-days' | 'topics';
 export type Quest = { key: QuestKey; cycle: 'daily' | 'weekly'; name: string; of: number };
@@ -48,19 +53,29 @@ export function questProgress(q: Quest, f: QuestFacts, start: number): { done: n
   const firstN = (times: number[]) => { const t = [...times].sort((a, b) => a - b); return { done: t.length, completedAt: t.length >= q.of ? t[q.of - 1]! : null }; };
   switch (q.key) {
     case 'session': {
-      // A finished session whose credited time falls in this learning day.
-      const credited = new Set(f.spans.filter((p) => p.end > start && p.start < end).map((p) => p.sessionId));
-      return firstN(f.sessions.filter((s) => s.endedAt !== null && s.endedAt >= start && s.endedAt < end && credited.has(s.id)).map((s) => s.endedAt!));
+      // A finished session with at least QUEST_MIN_MS of credited time in this learning day.
+      const credited = new Map<string, number>();
+      for (const p of f.spans) { const ms = Math.min(p.end, end) - Math.max(p.start, start); if (ms > 0) credited.set(p.sessionId, (credited.get(p.sessionId) ?? 0) + ms); }
+      return firstN(f.sessions.filter((s) => s.endedAt !== null && s.endedAt >= start && s.endedAt < end && (credited.get(s.id) ?? 0) >= QUEST_MIN_MS).map((s) => s.endedAt!));
     }
     case 'evidence': return firstN(f.evidence.filter((t) => t >= start && t < end && !isOff(f.off, t)));
     case 'focus-days': {
-      const first = new Map<string, number>();
+      // A day counts once it has QUEST_MIN_MS of credited focus, at the instant it reached it.
+      const pieces: Array<{ day: string; a: number; b: number }> = [];
       for (const p of f.spans) {
         const a = Math.max(p.start, start), b = Math.min(p.end, end);
         if (b <= a) continue;
-        for (const d of learningDaysBetween(a, b)) { const t = Math.max(a, d.start); if (!first.has(d.key) || first.get(d.key)! > t) first.set(d.key, t); }
+        for (const d of learningDaysBetween(a, b)) pieces.push({ day: d.key, a: Math.max(a, d.start), b: Math.min(b, nextLearningDayStart(d.start)) });
       }
-      return firstN([...first.values()]);
+      pieces.sort((x, y) => x.a - y.a);
+      const sum = new Map<string, number>(), reached = new Map<string, number>();
+      for (const x of pieces) {
+        if (reached.has(x.day)) continue;
+        const before = sum.get(x.day) ?? 0, after = before + (x.b - x.a);
+        if (after >= QUEST_MIN_MS) reached.set(x.day, x.a + (QUEST_MIN_MS - before));
+        sum.set(x.day, after);
+      }
+      return firstN([...reached.values()]);
     }
     case 'topics': {
       const from = learningDayKey(start), to = learningDayKey(Math.min(end, f.now + 1) - 1);

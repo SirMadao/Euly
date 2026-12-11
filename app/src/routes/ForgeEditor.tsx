@@ -27,6 +27,9 @@ export function DefinitionEditor({ studio, onDone }: { studio: Studio; onDone: (
   const data = useLive(() => studioEvidence(studio), [studio.id, studio.defVersion]);
   const [draft, setDraft] = useState<StudioDef>(() => structuredClone(studio.def));
   const [step, setStep] = useState<'edit' | 'review'>('edit');
+  // The evidence the impact review was shown with; publishing checks it has not changed since.
+  const [seenRev, setSeenRev] = useState<string | null>(null);
+  useEffect(() => { if (step === 'review' && data.data) setSeenRev((r) => r ?? data.data!.rev); if (step === 'edit') setSeenRev(null); }, [step, data.data]);
   const [showCurrent, setShowCurrent] = useState(false);
   const [decisions, setDecisions] = useState<Record<string, Decision>>({});
   const [msg, setMsg] = useState<{ tone: 'danger' | 'warning'; text: string } | null>(null);
@@ -80,9 +83,9 @@ export function DefinitionEditor({ studio, onDone }: { studio: Studio; onDone: (
     setBusy(true);
     setMsg(null);
     try {
-      const r = await publishVersion(studio, studio.defVersion, draft, carries);
+      const r = await publishVersion(studio, studio.defVersion, draft, carries, seenRev ?? data.data!.rev);
       if (r.ok) onDone(`Version ${r.version} published`);
-      else { setMsg({ tone: 'warning', text: r.reason }); setStep('edit'); }
+      else { setMsg({ tone: 'warning', text: r.reason }); setSeenRev(null); setStep('edit'); }
     } catch (e) {
       setMsg({ tone: 'danger', text: `Not saved: ${(e as Error).message}. Your draft is kept.` });
     } finally {

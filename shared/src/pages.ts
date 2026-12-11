@@ -109,9 +109,24 @@ export function spaceFor(template: string): Space {
 export type WikiLink = { raw: string; embed: boolean; target: string; heading: string; alias: string | null; index: number };
 const LINK_RE = /(!?)\[\[([^[\]\n]+?)\]\]/g;
 
+/**
+ * The text with fenced code blocks and inline code spans blanked out (same length, newlines kept),
+ * so a [[link]] written as an example inside code is never a link, a backlink or renamed.
+ */
+export function maskCode(body: string): string {
+  const blank = (t: string) => t.replace(/[^\n]/g, ' ');
+  // Fenced blocks: ``` or ~~~ to the matching fence (or the end of the text).
+  let out = body.replace(/^( {0,3})(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1?\2[`~]*[ \t]*$|(?![\s\S]))/gm, blank);
+  // Inline code: a run of backticks to the next run of the same length on the same paragraph.
+  out = out.replace(/(`+)(?!`)[\s\S]*?[^`]\1(?!`)|(`+)[^`\n]+?\2/g, (m) => (m.includes('\n\n') ? m : blank(m)));
+  return out;
+}
+
 export function parseLinks(body: string): WikiLink[] {
   const out: WikiLink[] = [];
-  for (const m of body.matchAll(LINK_RE)) {
+  const masked = body.includes('`') || body.includes('~~~') ? maskCode(body) : body;
+  // Outside code the masked text is the original, so the matches can be read from it directly.
+  for (const m of masked.matchAll(LINK_RE)) {
     const inner = m[2]!;
     const bar = inner.indexOf('|');
     const ref = bar >= 0 ? inner.slice(0, bar) : inner;
@@ -164,11 +179,17 @@ const write = (target: string, heading: string, alias: string | null, embed = fa
  */
 export function retarget(body: string, from: string, to: string): string {
   const f = key(from);
-  return body.replace(LINK_RE, (raw, bang: string, inner: string) => {
-    const l = parseLinks(raw)[0]!;
-    if (bang || base(l.target) !== f) return raw;
-    return write(to, l.heading, l.alias);
-  });
+  return replaceLinks(body, (l) => (l.embed || base(l.target) !== f ? l.raw : write(to, l.heading, l.alias)));
+}
+
+/** Replace each link outside code with `fn(link)`; code is left exactly as written. */
+export function replaceLinks(body: string, fn: (l: WikiLink) => string): string {
+  let out = '', at = 0;
+  for (const l of parseLinks(body)) {
+    out += body.slice(at, l.index) + fn(l);
+    at = l.index + l.raw.length;
+  }
+  return out + body.slice(at);
 }
 
 export type Backlink = { sourceId: string; excerpt: string; index: number };
@@ -312,7 +333,8 @@ export function planImport(files: SourceFile[], space: Space, existing: Existing
     const prior = existing.find((p) => p.sourcePath === f.path);
     const overlap = prior ? null : existing.find((p) => p.template && key(p.title) === key(title));
     notes.push({
-      path: f.path, title, section: section.key, type: rule?.type ?? (isIndex ? 'index' : section.type), aliases: fm.aliases, tags: fm.tags, body: fm.body, hash,
+      // A note imported before keeps the section and type the page has now (Dan may have moved it).
+      path: f.path, title, section: prior?.section ?? section.key, type: prior?.type ?? rule?.type ?? (isIndex ? 'index' : section.type), aliases: fm.aliases, tags: fm.tags, body: fm.body, hash,
       status: prior ? (prior.sourceHash === hash ? 'unchanged' : 'changed') : overlap ? 'overlap' : 'new',
       existingId: prior?.id ?? overlap?.id ?? null, suggested: !!rule, duplicateOf: []
     });
@@ -329,7 +351,7 @@ export type LinkChoice = Record<string, string | null>; // `${path}>${raw}` -> d
 
 export type Prepared = {
   create: Array<{ path: string; title: string; section: string; type: PageType; aliases: string[]; tags: string[]; body: string; hash: string }>;
-  replace: Array<{ id: string; path: string; title: string; body: string; hash: string; aliases: string[]; tags: string[] }>;
+  replace: Array<{ id: string; path: string; title: string; section: string | null; type: PageType | null; body: string; hash: string; aliases: string[]; tags: string[] }>;
   resolved: number;
   unresolved: Array<{ path: string; raw: string; reason: 'missing' | 'ambiguous' | 'unsupported'; options: string[] }>;
   unchanged: number; skipped: number; problems: string[];
@@ -378,9 +400,9 @@ export function prepareImport(plan: ImportPlan, decisions: Record<string, NoteDe
   const byPath = new Map(plan.notes.map((n) => [n.path.replace(/\.md$/i, '').toLowerCase(), n]));
   let resolved = 0;
   const unresolved: Prepared['unresolved'] = [];
-  const rewrite = (n: PlannedNote) => n.body.replace(LINK_RE, (raw, bang: string) => {
-    const l = parseLinks(raw)[0]!;
-    if (bang) {
+  const rewrite = (n: PlannedNote) => replaceLinks(n.body, (l) => {
+    const raw = l.raw;
+    if (l.embed) {
       unresolved.push({ path: n.path, raw, reason: 'unsupported', options: [] });
       return raw;
     }
@@ -411,7 +433,7 @@ export function prepareImport(plan: ImportPlan, decisions: Record<string, NoteDe
     const d = decisions[n.path] ?? {};
     const body = rewrite(n);
     const title = dest.get(n.path)!;
-    if (n.existingId && (n.status === 'changed' || d.overlap === 'replace')) replace.push({ id: n.existingId, path: n.path, title, body, hash: n.hash, aliases: n.aliases, tags: n.tags });
+    if (n.existingId && (n.status === 'changed' || d.overlap === 'replace')) replace.push({ id: n.existingId, path: n.path, title, section: d.section ?? n.section, type: d.type ?? n.type, body, hash: n.hash, aliases: n.aliases, tags: n.tags });
     else create.push({ path: n.path, title, section: d.section ?? n.section, type: d.type ?? n.type, aliases: n.aliases, tags: n.tags, body, hash: n.hash });
   }
   return { create, replace, resolved, unresolved, unchanged: plan.notes.filter((n) => n.status === 'unchanged').length, skipped: plan.notes.filter((n) => decisions[n.path]?.skip).length, problems };
@@ -459,8 +481,8 @@ export const sameTitle = (a: string, b: string) => key(a) === key(b);
  * snippet becomes a progress bar for this page. Anything else is kept as written, shown quietly.
  */
 export type PluginBlock =
-  | { kind: 'pages'; from: string; newestFirst: boolean }
-  | { kind: 'progress' }
+  | { kind: 'pages'; from: string; newestFirst: boolean; partial: string | null }
+  | { kind: 'progress'; partial: string | null }
   | { kind: 'other'; plugin: string };
 
 export const PLUGIN_LANGS = new Set(['dataview', 'dataviewjs', 'tasks', 'query', 'button', 'chart', 'tracker', 'meta-bind', 'meta-bind-button', 'kanban', 'leaflet', 'excalidraw', 'mermaid', 'contributionGraph', 'heatmap-calendar', 'calendar-heatmap', 'dv']);
@@ -469,11 +491,17 @@ export function pluginBlock(lang: string, code: string): PluginBlock | null {
   const l = lang.trim();
   if (!PLUGIN_LANGS.has(l)) return null;
   if (l === 'dataview' || l === 'dv') {
-    const m = /^\s*(LIST|TABLE)\b[^\n]*?\n?\s*FROM\s+"([^"]+)"/im.exec(code);
+    const m = /^\s*(LIST|TABLE)\b([^\n]*?)\n?\s*FROM\s+"([^"]+)"/im.exec(code);
     const extra = code.replace(/^\s*(LIST|TABLE)\b.*$/im, '').replace(/^\s*FROM\s+"[^"]+"\s*$/im, '').replace(/^\s*SORT\s+file\.(ctime|mtime|name)\s+(ASC|DESC)\s*$/im, '').trim();
-    if (m && !extra) return { kind: 'pages', from: m[2]!.replace(/\/+$/, ''), newestFirst: /SORT\s+file\.[cm]time\s+DESC/i.test(code) };
+    // Only the folder and the order are translated; TABLE columns are named as not shown.
+    const columns = m?.[1] === 'TABLE' || /^\s*TABLE\b/im.test(code) ? (m?.[2] ?? '').replace(/^\s*WITHOUT\s+ID\b/i, '').trim() : '';
+    if (m && !extra) return { kind: 'pages', from: m[3]!.replace(/\/+$/, ''), newestFirst: /SORT\s+file\.[cm]time\s+DESC/i.test(code), partial: columns ? `its columns (${columns}) aren't shown` : null };
   }
-  if (l === 'dataviewjs' && /file\.tasks/.test(code) && /completed/.test(code)) return { kind: 'progress' };
+  if (l === 'dataviewjs' && /file\.tasks/.test(code) && /completed/.test(code)) {
+    // Filters other than "completed" (a tag, a section, a date) aren't applied: say so.
+    const filters = [...code.matchAll(/\.(?:where|filter)\s*\(([^)]*)\)/g)].map((x) => x[1]!).filter((f) => !/^\s*\w+\s*=>\s*!?\s*\w+\.completed\s*$/.test(f));
+    return { kind: 'progress', partial: filters.length ? 'its extra filters aren\u2019t applied; this counts every checkbox on the page' : null };
+  }
   return { kind: 'other', plugin: l };
 }
 
