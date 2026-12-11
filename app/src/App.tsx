@@ -3,6 +3,7 @@ import { Cockpit } from './routes/Cockpit';
 import { Sanctuary } from './routes/Sanctuary';
 import { Settings } from './routes/Settings';
 import { Inbox } from './routes/Inbox';
+import { Academy } from './routes/Academy';
 import { Panel } from './ui/kit';
 import { Gauge, GraduationCap, Hammer, Inbox as InboxIcon, Library, Settings as SettingsIcon, Timer, type LucideIcon } from 'lucide-react';
 
@@ -17,7 +18,7 @@ const soon = (what: string, when: string) => () => (
 const ROUTES: Route[] = [
   { id: 'cockpit', title: 'Cockpit', heading: 'Today', render: () => <Cockpit />, nav: true, icon: Gauge },
   { id: 'sanctuary', title: 'Sanctuary', heading: 'Focus timer', render: () => <Sanctuary />, nav: true, icon: Timer },
-  { id: 'academy', title: 'Academy', heading: 'Academy', render: soon('Academy', 'week 2, with your topic tracker'), nav: true, icon: GraduationCap },
+  { id: 'academy', title: 'Academy', heading: 'Academy', render: () => <Academy />, nav: true, icon: GraduationCap },
   { id: 'forge', title: 'Forge', heading: 'Forge', render: soon('Forge', 'week 3'), nav: true, icon: Hammer },
   { id: 'athena', title: 'Athena', heading: 'Athena', render: soon('Athena', 'week 2'), nav: true, icon: Library },
   { id: 'inbox', title: 'Inbox', heading: 'Inbox', render: () => <Inbox />, nav: false, icon: InboxIcon },
