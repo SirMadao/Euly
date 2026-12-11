@@ -9,6 +9,7 @@ import { deleteExam, getMeta, listActivities, listExams, listSnapshots, saveExam
 import { readTracker, spreadsheetIdFrom } from '../google/sheets';
 import { useLive, useNow } from '../ui/hooks';
 import { Alert, Button, Field, Panel, Swatch, inputClass } from '../ui/kit';
+import { LinkedResources } from './Athena';
 import { duration } from '../ui/format';
 
 type Filter = 'all' | 'never' | 'stale' | 'overdue';
@@ -220,6 +221,7 @@ export function Academy() {
           )}
         </>
       )}
+      <LinkedResources targetType="subject" targetId={tab.key} label={`${tab.title} / ${tab.board}`} />
       <p className="m-0 text-text-muted text-[length:var(--size-caption)]">
         Euly reads your tracker but doesn't change it yet. To record a review, use the Sheet. <a href={sheetLink(sheetId, tab.sheetId)} target="_blank" rel="noreferrer">Open {tab.tab} in Google Sheets</a>
       </p>

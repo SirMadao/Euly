@@ -1,16 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ITEM_TYPES, STATUSES, STATUS_TEXT, SUBJECT_TABS, TYPE_LABEL, UNITS_FOR, formatTimestamp, matches, newId, parseTimestamp,
   progressError, progressText, spokenTimestamp, urlKey, videoAt, type Filters, type ItemStatus, type ItemType, type ProgressUnit
 } from '@euly/shared';
 import { ExternalLink, Plus } from 'lucide-react';
 import {
-  addGroup, addItem, addLink, addMember, addNote, deleteNote, findByUrl, listGroups, listItems, listLinks, listNotes, listStudios,
+  addGroup, addItem, addLink, addMember, addNote, deleteItem, deleteNote, findByUrl, listGroups, listItems, listLinks, listNotes, listStudios,
   removeLink, removeMember, setNoteFlags, swapMembers, updateItem, type Item, type Link
 } from '../db/repo';
 import { useLive } from '../ui/hooks';
 import { Alert, Button, Field, Panel, inputClass } from '../ui/kit';
 import { QuotesView } from './Quotes';
+import { canRemember, chooseFile, forgetHandle, getHandle, openFile } from '../files/handles';
 
 type View = 'library' | 'collections' | 'lists' | 'quotes';
 const VIEWS: Array<{ id: View; label: string }> = [{ id: 'library', label: 'Library' }, { id: 'collections', label: 'Collections' }, { id: 'lists', label: 'Reading lists' }, { id: 'quotes', label: 'Quotes' }];
@@ -21,7 +22,10 @@ const safeHref = (u: string) => (/^https?:\/\//i.test(u) ? u : undefined);
 export function Athena() {
   const [view, setView] = useState<View>('library');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('item'));
+  const itemInHash = () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('item');
+  const [open, setOpen] = useState<string | null>(itemInHash);
+  // Follow links to an item (or back to Athena) while Athena is already showing.
+  useEffect(() => { const f = () => { setOpen(itemInHash()); setAdding(false); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   const [adding, setAdding] = useState(false);
   const items = useLive(listItems);
   const links = useLive(listLinks);
@@ -152,6 +156,7 @@ export function QuickAdd({ onDone }: { onDone: (id: string | null) => void }) {
 function ItemDetail({ item, links, onBack }: { item: Item; links: Link[]; onBack: () => void }) {
   const [tab, setTab] = useState<'notes' | 'links'>('notes');
   const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   return (
     <div className="flex flex-col gap-[var(--space-lg)]">
       <Button variant="link" className="self-start" onClick={onBack}>Back to list</Button>
@@ -164,8 +169,19 @@ function ItemDetail({ item, links, onBack }: { item: Item; links: Link[]; onBack
           <div className="flex gap-[var(--space-sm)]">
             {safeHref(item.url) && <a className="inline-flex items-center gap-[var(--space-xs)] min-h-[var(--layout-target)]" href={safeHref(item.url)} target="_blank" rel="noreferrer"><ExternalLink aria-hidden className="icon icon-sm" />Open source</a>}
             {!editing && <Button onClick={() => setEditing(true)}>Edit</Button>}
+            {!editing && !confirming && <Button onClick={() => setConfirming(true)}>Delete</Button>}
           </div>
         </div>
+        {confirming && (
+          <Alert tone="warning">
+            Delete “{item.title}”? It is also removed from linked studios and subjects, collections, reading lists and Quotes. Its notes and highlights go with it.
+            <span className="flex gap-[var(--space-sm)] mt-[var(--space-sm)]">
+              <Button variant="primary" onClick={async () => { await deleteItem(item.id); await forgetHandle(item.id); onBack(); }}>Delete item</Button>
+              <Button onClick={() => setConfirming(false)}>Cancel</Button>
+            </span>
+          </Alert>
+        )}
+        {!editing && <FileRow item={item} />}
         {editing ? <ItemEditor item={item} onDone={() => setEditing(false)} /> : (
           <p className="m-0">{STATUS_TEXT[item.status]} · {progressText(item.progress) ?? 'No progress'} · {item.rating ? `${item.rating}/5` : 'Unrated'}{item.tags.length > 0 && ` · ${item.tags.join(', ')}`}</p>
         )}
@@ -179,6 +195,56 @@ function ItemDetail({ item, links, onBack }: { item: Item; links: Link[]; onBack
         ))}
       </nav>
       {tab === 'notes' ? <Notes item={item} /> : <Links item={item} links={links} />}
+    </div>
+  );
+}
+
+const baseName = (ref: string) => ref.split(/[\\/]/).pop()!.trim();
+
+/**
+ * The item's iCloud file. The name or path is the portable reference (in backups); the right to
+ * open the file is remembered by this browser on this PC only, so another PC or a restored backup
+ * shows Locate until the file is chosen there. Choosing again rebinds the same item.
+ */
+function FileRow({ item }: { item: Item }) {
+  const [bound, setBound] = useState<boolean | null>(null);
+  const [msg, setMsg] = useState<{ text: string; url?: string } | null>(null);
+  useEffect(() => { let live = true; getHandle(item.id).then((h) => live && setBound(!!h), () => live && setBound(false)); return () => { live = false; }; }, [item.id]);
+  if (bound === null) return null;
+  if (!item.fileRef && !bound && !canRemember()) return null;
+
+  async function locate() {
+    setMsg(null);
+    try {
+      const r = await chooseFile(item.id);
+      if (!r) return;
+      setBound(true);
+      // Keep a path the user wrote unless the file itself has a different name now.
+      if (baseName(item.fileRef) !== r.name) await updateItem(item, { ...item, fileRef: r.name });
+    } catch (e) { setMsg({ text: `Couldn't use that file: ${(e as Error).message}` }); }
+  }
+  async function open() {
+    setMsg(null);
+    const r = await openFile(item.id);
+    if (r.ok) { if (r.blockedUrl) setMsg({ text: 'Edge blocked the new tab.', url: r.blockedUrl }); return; }
+    if (r.reason === 'none') return setBound(false);
+    setMsg({ text: r.reason === 'missing' ? "Euly can't find this file any more. It may have been moved, renamed or not downloaded from iCloud yet. Locate it to reconnect this item." : 'Edge did not allow access to the file. Choose Open file again, or Locate it.' });
+  }
+  return (
+    <div className="flex flex-col gap-[var(--space-xs)]">
+      <p className="m-0 flex flex-wrap items-center gap-x-[var(--space-md)] gap-y-[var(--space-xs)]">
+        <span>{item.fileRef ? <>iCloud file: <span className="break-all">{item.fileRef}</span></> : 'No file linked.'}</span>
+        {canRemember() ? (bound ? (
+          <>
+            <Button onClick={open}>Open file</Button>
+            <Button variant="link" onClick={locate}>Choose a different file</Button>
+            <Button variant="link" onClick={async () => { await forgetHandle(item.id); setBound(false); setMsg(null); }}>Forget on this PC</Button>
+          </>
+        ) : <Button onClick={locate}>{item.fileRef ? 'Locate file' : 'Link a file on this PC'}</Button>)
+          : <span className="text-text-muted text-[length:var(--size-caption)]">This browser can't open saved files. Use Euly in Edge to locate it.</span>}
+      </p>
+      {canRemember() && !bound && item.fileRef && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Not connected on this PC yet. The file stays on your PC: Euly only remembers permission to open it, and never copies it into backups.</p>}
+      {msg && <Alert tone="warning">{msg.text}{msg.url && <> <a href={msg.url} target="_blank" rel="noreferrer">Open {baseName(item.fileRef) || 'file'}</a></>}</Alert>}
     </div>
   );
 }
@@ -404,7 +470,7 @@ function Groups({ kind, items, onOpen }: { kind: 'collection' | 'list'; items: I
   );
 }
 
-// ---------------- resources panel for Forge (and later Academy) ----------------
+// ---------------- resources panel for Forge studios and Academy subjects ----------------
 
 export function LinkedResources({ targetType, targetId, label }: { targetType: 'studio' | 'subject'; targetId: string; label: string }) {
   const items = useLive(listItems);
@@ -433,7 +499,16 @@ export function LinkedResources({ targetType, targetId, label }: { targetType: '
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
           {mine.map((l) => {
             const it = byId.get(l.itemId);
-            return <li key={l.id}>{it ? <>{safeHref(it.url) ? <a href={safeHref(it.url)} target="_blank" rel="noreferrer">{it.title}</a> : it.title} <span className="text-text-muted text-[length:var(--size-caption)]">· {TYPE_LABEL[it.type]} · {STATUS_TEXT[it.status]}</span></> : <span className="text-text-muted">{l.label} · Unavailable</span>}</li>;
+            return (
+              <li key={l.id} className="flex flex-wrap items-baseline gap-x-[var(--space-md)]">
+                {it ? <>
+                  <a href={`#/athena?item=${encodeURIComponent(it.id)}`}>{it.title}</a>
+                  <span className="text-text-muted text-[length:var(--size-caption)]">{[TYPE_LABEL[it.type], STATUS_TEXT[it.status], it.fileRef && 'File'].filter(Boolean).join(' · ')}</span>
+                  {safeHref(it.url) && <a className="text-[length:var(--size-caption)]" href={safeHref(it.url)} target="_blank" rel="noreferrer">Open source</a>}
+                </> : <span className="text-text-muted">A resource that isn't on this PC</span>}
+                <Button variant="link" aria-label={`Unlink ${it?.title ?? 'resource'} from ${label}`} onClick={() => removeLink(l.id)}>Unlink</Button>
+              </li>
+            );
           })}
         </ul>
       )}
