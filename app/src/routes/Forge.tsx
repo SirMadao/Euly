@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  SKILL_LABEL, TEMPLATES, allSkills, criterionMet, criterionProgress, loopedSkills, takeQualifies, threshold, focusSpans, focusTotals, learningDayStart, londonDate, newId,
+  ROADMAPS, SKILL_LABEL, TEMPLATES, allSkills, applyRoadmap, roadmapMissing, type Template, criterionMet, criterionProgress, loopedSkills, takeQualifies, threshold, focusSpans, focusTotals, learningDayStart, londonDate, newId,
   nextLearningDayStart, skillStatuses, validateDef, type Criterion, type Skill, type StudioDef
 } from '@euly/shared';
 import { Play } from 'lucide-react';
 import {
   addEvidence, addMeasurement, createStudio, deleteStudio, setActivityArchived, duplicateStudio, listActivities, listMeasurements, listStudios, practiceLog, sessionsBetween,
-  studioEvidence, listDefs, type EvidenceRow, type Studio
+  studioEvidence, listDefs, usedInStudio, getMeta, setMeta, type EvidenceRow, type Studio
 } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Alert, Button, Field, Panel, Swatch, activeCard, inputClass } from '../ui/kit';
@@ -43,7 +43,7 @@ export function Forge() {
         <Button variant={list.length ? 'secondary' : 'primary'} onClick={() => setCreating(true)}>Create studio</Button>
       </nav>
       {creating || !studio ? (
-        <CreateStudio onDone={(id) => { setCreating(false); if (id) location.hash = studioHref(id); }} canCancel={list.length > 0 || creating} />
+        <CreateStudio existing={list} onDone={(id) => { setCreating(false); if (id) location.hash = studioHref(id); }} canCancel={list.length > 0 || creating} />
       ) : (
         <StudioHome key={studio.id} studio={studio} />
       )}
@@ -54,15 +54,44 @@ export function Forge() {
 // ---------------- studio home ----------------
 
 function StudioHome({ studio }: { studio: Studio }) {
-  const [mode, setMode] = useState<'home' | 'edit' | 'duplicate' | { version: number }>('home');
+  const [mode, setMode] = useState<'home' | 'edit' | 'roadmap' | 'duplicate' | { version: number }>('home');
   const [notice, setNotice] = useState<string | null>(null);
+  const roadmap = roadmapFor(studio);
+  const used = useLive(() => usedInStudio(studio.id), [studio.id, studio.defVersion]);
   if (mode === 'edit') return <DefinitionEditor studio={studio} onDone={(m) => { setMode('home'); setNotice(m); }} />;
+  if (mode === 'roadmap' && roadmap && used.data) {
+    return <DefinitionEditor studio={studio} initial={applyRoadmap(studio.def, roadmap.def, used.data)} onDone={(m) => { setMode('home'); setNotice(m); }}
+      intro={`This draft brings in the full ${roadmap.name} roadmap. Your pages, notes, sessions and evidence are not touched. Skills and measurements you have recorded anything against are kept; unused ones from the earlier starter list are left out. Check the changes, then publish.`} />;
+  }
   if (mode === 'duplicate') return <DuplicateStudio studio={studio} onDone={() => setMode('home')} />;
   if (typeof mode === 'object') return <PreviousVersion studio={studio} version={mode.version} onBack={() => setMode('home')} />;
-  return <StudioSpace studio={studio} header={<StudioHeader studio={studio} notice={notice} onMode={setMode} />} home={<StudioMain studio={studio} />} />;
+  return <StudioSpace studio={studio} header={<StudioHeader studio={studio} notice={notice} onMode={setMode} roadmap={roadmap} />} home={<StudioMain studio={studio} />} />;
 }
 
-function StudioHeader({ studio, notice, onMode }: { studio: Studio; notice: string | null; onMode: (m: 'edit' | 'duplicate' | { version: number }) => void }) {
+/** The piano or chess roadmap a studio follows: by its template, or by name for one started blank. */
+function roadmapFor(s: Studio): Template | null {
+  return ROADMAPS.find((r) => r.id === s.template) ?? ROADMAPS.find((r) => r.name.toLowerCase() === s.name.trim().toLowerCase() && !TEMPLATES.some((t) => t.id === s.template && t.id !== 'blank')) ?? null;
+}
+
+/** Offers the studio's roadmap while parts of it are missing, until applied or dismissed. */
+function RoadmapOffer({ studio, roadmap, onReview }: { studio: Studio; roadmap: Template; onReview: () => void }) {
+  const key = `forge.roadmap.dismissed.${studio.id}`;
+  const missing = roadmapMissing(studio.def, roadmap.def);
+  const dismissed = useLive(() => getMeta(key), [key]);
+  const stamp = String(allSkills(roadmap.def).length) + ':' + roadmap.def.stages.length;
+  if (!missing || dismissed.data === undefined || dismissed.data === stamp) return null;
+  return (
+    <Alert tone="warning">
+      <p className="m-0">The full {roadmap.name} roadmap is ready for this studio: {roadmap.def.stages.length} stages and {allSkills(roadmap.def).length} skills, each with its own test.</p>
+      <div className="flex flex-wrap gap-[var(--space-sm)] mt-[var(--space-sm)]">
+        <Button variant="primary" onClick={onReview}>Review and apply</Button>
+        <Button onClick={() => void setMeta(key, stamp)}>Not now</Button>
+      </div>
+    </Alert>
+  );
+}
+
+function StudioHeader({ studio, notice, onMode, roadmap }: { studio: Studio; notice: string | null; onMode: (m: 'edit' | 'roadmap' | 'duplicate' | { version: number }) => void; roadmap: Template | null }) {
   const now = useNow(1000);
   const acts = useLive(() => listActivities(true));
   const activity = acts.data?.find((a) => a.id === studio.activityId) ?? null;
@@ -106,6 +135,7 @@ function StudioHeader({ studio, notice, onMode }: { studio: Studio; notice: stri
         )}
       </div>
       {notice && <Alert tone="success">{notice}</Alert>}
+      {roadmap && <RoadmapOffer studio={studio} roadmap={roadmap} onReview={() => onMode('roadmap')} />}
       {deleting && (
         <div role="alertdialog" aria-label={`Delete ${studio.name}`} className="rounded-control border border-border p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
           <p className="m-0">Delete {studio.name}? It leaves Forge with its pages, skills, evidence and measurements, and Athena links to it are removed. Practice time already recorded stays in Sanctuary, Observatory and your XP.</p>
@@ -344,12 +374,14 @@ function MeasurementForm({ studio, today, onDone }: { studio: Studio; today: str
 
 // ---------------- create studio ----------------
 
-function CreateStudio({ onDone, canCancel }: { onDone: (id: string | null) => void; canCancel: boolean }) {
+function CreateStudio({ onDone, canCancel, existing }: { onDone: (id: string | null) => void; canCancel: boolean; existing: Studio[] }) {
+  // Piano and chess are one studio each, not templates: offered only while there isn't one.
+  const options = useMemo(() => [...ROADMAPS.filter((r) => !existing.some((s) => roadmapFor(s) === r)), ...TEMPLATES], [existing]);
   const [id] = useState(newId);
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [template, setTemplate] = useState(TEMPLATES[0]!.id);
-  const [name, setName] = useState(TEMPLATES[0]!.name);
-  const [def, setDef] = useState<StudioDef>(TEMPLATES[0]!.def);
+  const [template, setTemplate] = useState(options[0]!.id);
+  const [name, setName] = useState(options[0]!.name);
+  const [def, setDef] = useState<StudioDef>(options[0]!.def);
   const acts = useLive(() => listActivities());
   const practice = (acts.data ?? []).filter((a) => a.kind === 'practice');
   const [actChoice, setActChoice] = useState<string>('new');
@@ -360,7 +392,7 @@ function CreateStudio({ onDone, canCancel }: { onDone: (id: string | null) => vo
   useEffect(() => heading.current?.focus(), [step]);
 
   const pick = (tid: string) => {
-    const t = TEMPLATES.find((x) => x.id === tid)!;
+    const t = options.find((x) => x.id === tid)!;
     setTemplate(tid);
     setName(tid === 'blank' ? '' : t.name);
     setDef(structuredClone(t.def));
@@ -399,7 +431,7 @@ function CreateStudio({ onDone, canCancel }: { onDone: (id: string | null) => vo
 
       {step === 1 && (
         <div role="radiogroup" aria-label="Template" className="grid gap-[var(--space-md)] sm:grid-cols-2">
-          {TEMPLATES.map((t) => (
+          {options.map((t) => (
             <label key={t.id} className={`flex gap-[var(--space-sm)] items-start cursor-pointer rounded-panel border p-[var(--space-md)] ${template === t.id ? 'border-accent bg-surface-raised' : 'border-border'}`}>
               <input type="radio" name="template" className="mt-1" checked={template === t.id} onChange={() => pick(t.id)} />
               <span className="flex flex-col gap-[var(--space-xs)]">

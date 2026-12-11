@@ -154,7 +154,8 @@ const skill = (key: string, name: string, requires: string[], criteria: C[]): Sk
 // Piano and chess follow Dan's own vaults (Piano Roadmap with its five stages and Song Ladder;
 // the Zero chess vault with four stages). Every count is an editable starting threshold, and
 // practice time, hours, puzzle volume or pages read never demonstrate a skill on their own.
-export const TEMPLATES: Template[] = [
+// They are not templates: there is one studio of each, and these are their roadmaps (Dan, 2026-12-11).
+export const ROADMAPS: Template[] = [
   {
     id: 'piano', name: 'Piano', summary: 'Read music, play favourite songs and classical pieces, improvise and prepare for grades. Judged by clean dated takes.',
     def: {
@@ -281,7 +282,11 @@ export const TEMPLATES: Template[] = [
         ] }
       ]
     }
-  },
+  }
+];
+
+/** The templates a new studio can start from. */
+export const TEMPLATES: Template[] = [
   {
     id: 'software', name: 'Software development', summary: 'Projects judged by passing acceptance checks at a linked revision.',
     def: {
@@ -299,6 +304,51 @@ export const TEMPLATES: Template[] = [
   },
   { id: 'blank', name: 'Blank', summary: 'An empty studio with one stage to fill in.', def: { measures: [], stages: [{ key: 'stage-1', name: 'Stage 1', skills: [] }] } }
 ];
+
+/** Every studio kind, for import vocabulary and lookups. */
+export const STUDIO_KINDS: Template[] = [...ROADMAPS, ...TEMPLATES];
+
+/**
+ * Whether a studio's current definition is missing part of its roadmap: a stage, skill,
+ * criterion or measure the roadmap has and the studio does not (by key).
+ */
+export function roadmapMissing(def: StudioDef, roadmap: StudioDef): number {
+  const have = new Set([...def.measures.map((m) => `m:${m.key}`), ...def.stages.map((s) => `s:${s.key}`), ...allSkills(def).flatMap((k) => [`k:${k.key}`, ...k.criteria.map((c) => `c:${k.key}/${c.key}`)])]);
+  const want = [...roadmap.measures.map((m) => `m:${m.key}`), ...roadmap.stages.map((s) => `s:${s.key}`), ...allSkills(roadmap).flatMap((k) => [`k:${k.key}`, ...k.criteria.map((c) => `c:${k.key}/${c.key}`)])];
+  return want.filter((w) => !have.has(w)).length;
+}
+
+/** Skills and measures the earlier piano and chess templates started with (before the roadmaps). */
+const EARLIER_TEMPLATE = new Set(['posture', 'c-major', 'first-piece', 'all-majors', 'forks', 'mate-patterns', 'kq-k', 'kp-k', 'repertoire', 'm:scale-tempo', 'm:pieces']);
+
+/**
+ * The roadmap applied to an existing studio: the roadmap's stages, skills and measures, followed
+ * by anything of Dan's own that the roadmap does not have. A skill or measure from the earlier
+ * template is dropped only when nothing was ever recorded against it (`used` holds skill keys and
+ * `m:<measure key>`); everything else is kept, so no evidence loses its skill. The editor's review
+ * shows every change before anything is published.
+ */
+export function applyRoadmap(def: StudioDef, roadmap: StudioDef, used: Set<string>): StudioDef {
+  const next = structuredClone(roadmap);
+  const keys = new Set(allSkills(next).map((k) => k.key));
+  const stageKeys = new Set(next.stages.map((s) => s.key));
+  const keep = (key: string) => !keys.has(key) && (!EARLIER_TEMPLATE.has(key) || used.has(key));
+  for (const st of def.stages) {
+    const extra = st.skills.filter((k) => keep(k.key));
+    if (!extra.length) continue;
+    extra.forEach((k) => keys.add(k.key));
+    const same = next.stages.find((s) => s.key === st.key);
+    if (same) same.skills.push(...structuredClone(extra));
+    else next.stages.push({ key: stageKeys.has(st.key) ? `${st.key}-earlier` : st.key, name: st.name, skills: structuredClone(extra) });
+  }
+  // A kept skill may require one that was dropped: drop that requirement rather than block the skill.
+  const all = new Set(allSkills(next).map((k) => k.key));
+  for (const k of allSkills(next)) k.requires = k.requires.filter((r) => all.has(r));
+  const mKeys = new Set(next.measures.map((m) => m.key));
+  const neededM = new Set(allSkills(next).flatMap((k) => k.criteria.flatMap((c) => (c.measure ? [c.measure.key] : []))));
+  next.measures.push(...structuredClone(def.measures.filter((m) => !mKeys.has(m.key) && (!EARLIER_TEMPLATE.has(`m:${m.key}`) || used.has(`m:${m.key}`) || neededM.has(m.key)))));
+  return next;
+}
 
 // ---------- definition versions ----------
 
@@ -389,6 +439,52 @@ export function diffDefs(base: StudioDef, draft: StudioDef): DefChange[] {
     if (!old) out.push({ kind: 'added', what: 'measure', text: `Measurement “${m.name}” (${m.unit}) added.` });
     else if (m.retired && !old.retired) out.push({ kind: 'retired', what: 'measure', text: `Measurement “${m.name}” retired.` });
     else if (JSON.stringify(old) !== JSON.stringify(m)) out.push({ kind: 'changed', what: 'measure', text: `Measurement “${m.name}” changed.` });
+  }
+  return out;
+}
+
+// ---------- demonstration history (review 2026-12: one history for Forge, Odyssey and Observatory) ----------
+
+export type Demonstration = {
+  skill: string;
+  /** The skill's name in the version it was demonstrated under. */
+  name: string;
+  /** When Euly recorded it: the evidence's recording instant, or the publication that carried evidence in. */
+  at: number;
+  /** The observation date of the latest take that completed it (as typed with the evidence). */
+  observedOn: string;
+  version: number;
+  /** True when a published definition (with Dan's carry decisions) completed it, not a new take. */
+  viaCarry: boolean;
+};
+
+/**
+ * Each skill's first demonstration, judged at every event in order: each evidence record (against
+ * the version in force when it was recorded) and each publication (against the new version, with
+ * its carry decisions). A demonstration, once made, is never erased or re-dated by a later
+ * threshold change or a new version.
+ */
+export function demonstrationHistory<E extends Evidence & { createdAt: number }>(versions: DefVersion[], evidence: E[], carries: Carry[]): Demonstration[] {
+  const vs = [...versions].sort((a, b) => a.version - b.version);
+  if (!vs.length) return [];
+  const ev = [...evidence].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  type Ev = { at: number; kind: 'evidence' | 'publish'; v: DefVersion };
+  const events: Ev[] = [
+    ...ev.map((e) => ({ at: e.createdAt, kind: 'evidence' as const, v: [...vs].reverse().find((x) => x.createdAt <= e.createdAt) ?? vs[0]! })),
+    ...vs.slice(1).map((v) => ({ at: v.createdAt, kind: 'publish' as const, v }))
+  ].sort((a, b) => a.at - b.at || (a.kind === b.kind ? 0 : a.kind === 'publish' ? -1 : 1));
+  const out: Demonstration[] = [];
+  const seen = new Set<string>();
+  for (const x of events) {
+    const known = ev.filter((e) => e.createdAt <= x.at);
+    const counted = evidenceFor(vs, x.v.version, known, carries.filter((c) => c.version <= x.v.version));
+    for (const s of allSkills(x.v.def)) {
+      if (seen.has(s.key) || !s.criteria.length) continue;
+      const met = s.criteria.map((c) => criterionMet(c, s.key, counted));
+      if (met.some((m) => !m)) continue;
+      seen.add(s.key);
+      out.push({ skill: s.key, name: s.name, at: x.at, observedOn: met.map((m) => m!.observedOn).sort().pop()!, version: x.v.version, viaCarry: x.kind === 'publish' });
+    }
   }
   return out;
 }

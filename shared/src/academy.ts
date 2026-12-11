@@ -287,3 +287,28 @@ export function countdown(examDate: string, today: string): string {
 
 /** Today's calendar date in Europe/London as YYYY-MM-DD. */
 export const londonDate = (now: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(now);
+
+// ---------- review events (review 2026-12: topic quests from durable review events) ----------
+
+export type ReviewEvent = { id: string; topicId: string; subject: string; reviewedOn: string; at: number };
+
+/**
+ * Reviews seen between two reads of the same tab: a topic already present before whose review
+ * count went up, or whose last-reviewed date moved later (not into the future). The first read of
+ * a tab is a baseline and yields nothing, and a date moved back or a row moved never does.
+ * `at` is when Euly saw it, which is what quests count, so editing dates later cannot re-earn.
+ */
+export function reviewEvents(subject: string, before: Topic[] | null, after: Topic[], at: number, today: string): ReviewEvent[] {
+  if (!before) return [];
+  const prev = new Map(before.filter((t) => !t.duplicateOf).map((t) => [t.id, t]));
+  const out: ReviewEvent[] = [];
+  for (const t of after) {
+    const p = prev.get(t.id);
+    if (t.duplicateOf || !p || !t.lastReviewed || t.lastReviewed > today) continue;
+    const counted = t.reviews !== null && p.reviews !== null && t.reviews > p.reviews;
+    const dated = p.lastReviewed === null || t.lastReviewed > p.lastReviewed;
+    if (!counted && !dated) continue;
+    out.push({ id: derivedId('academy-review', t.id, String(t.reviews ?? ''), t.lastReviewed), topicId: t.id, subject, reviewedOn: t.lastReviewed, at });
+  }
+  return out;
+}

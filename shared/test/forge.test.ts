@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { TEMPLATES, practiceSuggestions, skillStatuses, validateDef, type Evidence, type StudioDef } from '../src/forge';
+import { ROADMAPS, STUDIO_KINDS, TEMPLATES, applyRoadmap, roadmapMissing, practiceSuggestions, skillStatuses, validateDef, type Evidence, type StudioDef } from '../src/forge';
 
-const piano = TEMPLATES.find((t) => t.id === 'piano')!.def;
+const piano = ROADMAPS.find((t) => t.id === 'piano')!.def;
 const ev = (skill: string, criterion: string, value: number | null = null, observedOn = '2026-12-11', qualityOk: boolean | null = null): Evidence =>
   ({ id: skill + criterion + value, skill, criterion, observedOn, note: '', selfAssessed: true, measurementId: null, value, qualityOk });
 
 describe('forge', () => {
   it('templates are valid', () => {
-    for (const t of TEMPLATES) expect(validateDef(t.name, t.def), t.id).toEqual([]);
+    for (const t of STUDIO_KINDS) expect(validateDef(t.name, t.def), t.id).toEqual([]);
   });
 
   it('rejects unknown prerequisites, self-dependencies, cycles and duplicate measures', () => {
@@ -40,8 +40,36 @@ describe('forge', () => {
     expect(practiceSuggestions(piano, []).map((s) => s.key)).toEqual(['read-keyboard', 'hear-repeat', 'build-chord']);
   });
   it('the chess template starts with the two entry skills and follows the vault stages', () => {
-    const chess = TEMPLATES.find((t) => t.id === 'chess')!.def;
+    const chess = ROADMAPS.find((t) => t.id === 'chess')!.def;
     expect(chess.stages.map((s) => s.name)).toEqual(['1 · Stop giving pieces away', '2 · See tactics coming', '3 · Make a plan', '4 · Become solid']);
     expect(practiceSuggestions(chess, []).map((s) => s.key)).toEqual(['threat-scan', 'basic-mates']);
+  });
+});
+
+describe('roadmaps for the existing piano and chess studios', () => {
+  it('only Software development and Blank are templates', () => {
+    expect(TEMPLATES.map((t) => t.id)).toEqual(['software', 'blank']);
+  });
+  it('brings in the roadmap, keeps used and own skills, drops unused earlier starters', () => {
+    const roadmap = ROADMAPS.find((t) => t.id === 'chess')!.def;
+    const earlier: StudioDef = {
+      measures: [{ key: 'rapid', name: 'Rapid rating', unit: 'rating', precision: 0, context: '' }],
+      stages: [
+        { key: 'tactics', name: 'Tactics', skills: [
+          { key: 'forks', name: 'Forks and pins', requires: [], criteria: [{ key: 'c1', text: 'x', evidence: 'y' }] },
+          { key: 'mate-patterns', name: 'Basic mating patterns', requires: ['forks'], criteria: [{ key: 'c1', text: 'x', evidence: 'y' }] }
+        ] },
+        { key: 'mine', name: 'My stage', skills: [{ key: 'blitz-habits', name: 'Blitz habits', requires: ['kq-k'], criteria: [{ key: 'c1', text: 'x', evidence: 'y' }] }] }
+      ]
+    };
+    expect(roadmapMissing(earlier, roadmap)).toBeGreaterThan(0);
+    const next = applyRoadmap(earlier, roadmap, new Set(['forks']));
+    expect(roadmapMissing(next, roadmap)).toBe(0);
+    const keys = next.stages.flatMap((s) => s.skills.map((k) => k.key));
+    expect(keys).toContain('forks');
+    expect(keys).not.toContain('mate-patterns');
+    expect(keys).toContain('blitz-habits');
+    expect(next.stages.find((s) => s.key === 'mine')!.skills[0]!.requires).toEqual([]);
+    expect(validateDef('Chess', next)).toEqual([]);
   });
 });
