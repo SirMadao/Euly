@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EXAMS_2027, ageLine, checkReasons, coverage, countdown, parseTab, parseUkDate, rank, reviseNext, score, scopeToPaper, scoreSentence, statusOf } from '../src/academy';
+import { EXAMS_2027, ageLine, checkReasons, coverage, countdown, parseTab, parseUkDate, rank, reviseNext, score, papersFor, scopeToPaper, scoreSentence, statusOf } from '../src/academy';
 
 // Synthetic rows shaped like the tracker (no real data).
 const rows = (body: string[][]) => [
@@ -171,6 +171,21 @@ describe('academy edge states (design/screens/academy-edge-states.md)', () => {
   });
   it('paper scope uses confirmed mappings only', () => {
     expect(scopeToPaper(tab.topics, 'fm-fm1')!.topics.map((x) => x.name)).toEqual(['Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Beta']);
-    expect(scopeToPaper(tab.topics, 'ma-p1')).toBeNull();
+    expect(scopeToPaper(tab.topics, 'my-own-paper')).toBeNull();
+  });
+});
+
+describe('paper mapping from spec sections', () => {
+  const m = (section: string, ref = 'x') => papersFor({ subject: 'maths', strand: null, section, ref });
+  it('maths by section heading; ambiguous or unknown sections stay unmapped', () => {
+    expect(m('Pure: Algebra and functions')).toEqual(['ma-p1', 'ma-p2', 'ma-p3']);
+    expect(m('Mechanics: Kinematics')).toEqual(['ma-p2']);
+    expect(m('Statistics')).toEqual(['ma-p3']);
+    expect(m('Overarching themes')).toEqual([]);
+    expect(m('Pure and Mechanics')).toEqual([]);
+  });
+  it('computer science by spec ref', () => {
+    const c = (ref: string) => papersFor({ subject: 'computer-science', strand: null, section: '', ref });
+    expect([c('1.1.1'), c('2.3.1'), c('3.1')]).toEqual([['cs-01'], ['cs-02'], []]);
   });
 });

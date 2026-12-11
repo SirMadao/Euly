@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FOCUS_RULE, clipOff, dailyFocusXp, explainLedger, focusLedger, learningDayKey, learningDayStart, levelFor, nextLearningDayStart,
-  settledIntervals, totalXp, type Interval, type LedgerEntry
+  achievements, eligibleSpans, explainSpans, settledIntervals, totalXp, type Interval, type LedgerEntry
 } from '../src';
 
 const MIN = 60000;
@@ -77,5 +77,41 @@ describe('progression review regressions', () => {
     expect(totalXp(l)).toBe(255);
     expect(learningDayKey(Z('2027-07-01T02:59:00Z'))).toBe('2027-06-30');
     expect(learningDayKey(Z('2027-07-01T03:00:00Z'))).toBe('2027-07-01');
+  });
+});
+
+// Module review (docs/reviews/2026-12-modules-review.md) reward and ownership cases.
+describe('module review: rewards follow settled, eligible time', () => {
+  it('off/on keeps overlap ownership: A (09:30) keeps 10:00-11:00 when off 09:45-10:00', () => {
+    const d = (h: number, m = 0) => Z(`2026-12-10T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`);
+    const z = iv('z', d(9), d(11)), a = iv('a', d(9, 30), d(11));
+    const l = focusLedger([z, a], d(12), [{ from: d(9, 45), to: d(10) }]);
+    expect(Object.fromEntries(l.map((e) => [e.sourceId, e.units / MIN]))).toEqual({ 's-z': 30, 's-a': 75 });
+  });
+  it('farm resistance: practice and a demonstration while off unlock nothing after switching on', () => {
+    const t = Z('2026-12-10T10:00:00Z');
+    const off = [{ from: t - MIN, to: t + 70 * MIN }];
+    const a = achievements([iv('p', t, t + 65 * MIN)], [t + 66 * MIN], t + 2 * 60 * MIN, off);
+    expect(a.find((x) => x.key === 'first-session')!.unlockedOn).toBeNull();
+    expect(a.find((x) => x.key === 'first-skill')!.unlockedOn).toBeNull();
+  });
+  it('a running stopwatch cannot unlock First step before Finish', () => {
+    const t = Z('2026-12-10T10:00:00Z');
+    const settled = settledIntervals([{ id: 's-r', mode: 'stopwatch', endedAt: null }], [iv('r', t, null)], t + 5 * MIN);
+    expect(achievements(settled, [], t + 5 * MIN).find((x) => x.key === 'first-session')!.unlockedOn).toBeNull();
+  });
+});
+
+describe('module review: cap explanation in time order', () => {
+  it('230 settled, A 10:00-10:05, B 10:30-10:40, A 11:00-11:15: A 12 XP, B 8 XP, day 250', () => {
+    const d = (h: number, m = 0) => Z(`2026-12-10T${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`);
+    const ivs = [
+      iv('p', d(5), d(5) + 230 * MIN),
+      iv('a1', d(10), d(10, 5), { sessionId: 'A' }), iv('b', d(10, 30), d(10, 40), { sessionId: 'B' }), iv('a2', d(11), d(11, 15), { sessionId: 'A' })
+    ];
+    const day = explainSpans(eligibleSpans(ivs, [], d(12))).get('2026-12-10')!;
+    const by = Object.fromEntries(day.map((r) => [r.sessionId, r.xp]));
+    expect([by.A, by.B]).toEqual([12, 8]);
+    expect(day.reduce((n, r) => n + r.xp, 0)).toBe(250);
   });
 });

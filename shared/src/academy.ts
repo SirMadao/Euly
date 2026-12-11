@@ -249,20 +249,33 @@ export const EXAMS_2027: Exam[] = [
 ];
 
 /**
- * Confirmed topic-to-paper mappings, by exam id. Edexcel Further Maths: Core Pure 1 and 2 both
- * examine all Core Pure content; papers 3C and 4C are Further Mechanics 1 and 2. Other subjects
- * have no confirmed mapping yet, so their papers show "Topic mapping unavailable".
- * Never inferred from a topic name.
+ * Topic-to-paper mappings from the spec structure (confirmed by Dan, 2026-12-11). Never inferred
+ * from a topic name: a topic whose section heading or spec ref doesn't clearly match is unmapped.
+ * - Edexcel Further Maths: Core Pure 1 and 2 examine all Core Pure; 3C = FM1, 4C = FM2.
+ * - AQA Maths: Pure on all three papers; Mechanics on Paper 2; Statistics on Paper 3.
+ * - OCR Computer Science: spec refs 1.x on H446/01, 2.x on H446/02.
  */
-export const PAPER_STRANDS: Record<string, string[]> = {
-  'fm-cp1': ['Core Pure'], 'fm-cp2': ['Core Pure'], 'fm-fm1': ['Further Mechanics 1'], 'fm-fm2': ['Further Mechanics 2']
-};
-export const hasMapping = (examId: string) => examId in PAPER_STRANDS;
+export function papersFor(t: Pick<Topic, 'subject' | 'strand' | 'section' | 'ref'>): string[] {
+  if (t.subject === 'further-maths') {
+    return t.strand === 'Core Pure' ? ['fm-cp1', 'fm-cp2'] : t.strand === 'Further Mechanics 1' ? ['fm-fm1'] : t.strand === 'Further Mechanics 2' ? ['fm-fm2'] : [];
+  }
+  if (t.subject === 'maths') {
+    const hits = [/\bpure\b/i, /\bmechanics\b/i, /\bstatistics\b/i].map((r) => r.test(t.section));
+    if (hits.filter(Boolean).length !== 1) return [];
+    return hits[0] ? ['ma-p1', 'ma-p2', 'ma-p3'] : hits[1] ? ['ma-p2'] : ['ma-p3'];
+  }
+  if (t.subject === 'computer-science') {
+    const m = /^([12])\./.exec(t.ref.trim());
+    return m ? [m[1] === '1' ? 'cs-01' : 'cs-02'] : [];
+  }
+  return [];
+}
+const MAPPED_PAPERS = new Set(['fm-cp1', 'fm-cp2', 'fm-fm1', 'fm-fm2', 'ma-p1', 'ma-p2', 'ma-p3', 'cs-01', 'cs-02']);
+export const hasMapping = (examId: string) => MAPPED_PAPERS.has(examId);
 /** Topics mapped to a paper; unmapped topics are left out (and counted separately). */
 export function scopeToPaper(topics: Topic[], examId: string): { topics: Topic[]; unmapped: number } | null {
-  const strands = PAPER_STRANDS[examId];
-  if (!strands) return null;
-  return { topics: topics.filter((t) => t.strand !== null && strands.includes(t.strand)), unmapped: topics.filter((t) => t.strand === null).length };
+  if (!hasMapping(examId)) return null;
+  return { topics: topics.filter((t) => papersFor(t).includes(examId)), unmapped: topics.filter((t) => papersFor(t).length === 0).length };
 }
 /** Papers within the next `days` London calendar days (today included) get a "Focus on" shortcut. */
 export const FOCUS_WINDOW_DAYS = 28;

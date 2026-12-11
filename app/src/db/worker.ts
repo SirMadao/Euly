@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 // The only code that touches the database file. Runs in the leader window's worker.
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
-import { MIGRATIONS, SCHEMA_VERSION } from '@euly/shared';
+import { MIGRATIONS, SCHEMA_VERSION, reviewReasons, type Interval, type Session } from '@euly/shared';
 import type { BackupSummary, DbRequest, DbResponse, Stmt } from './protocol';
 
 const DB = '/euly.db';
@@ -28,26 +28,61 @@ async function open(): Promise<{ integrity: string; migratedFrom: number; versio
   }
   if (db) return { integrity: 'ok', migratedFrom: version(), version: version() };
   const d = new pool.OpfsSAHPoolDb(DB);
-  const check = integrity(d);
-  if (check !== 'ok') {
+  // The handle is published only after integrity and every migration succeed (module review H2),
+  // so a failed open is reported again on retry instead of returning a half-migrated database.
+  try {
+    const check = integrity(d);
+    if (check !== 'ok') throw new Error(`DAMAGED: ${check}`);
+    d.exec('PRAGMA foreign_keys = ON');
+    const from = d.selectValue('PRAGMA user_version') as number;
+    const pending = MIGRATIONS.filter((m) => m.version > from);
+    if (pending.length && from > 0) {
+      // Keep a copy of the database before every migration.
+      await pool.importDb(`/pre-migration-v${from}.db`, pool.exportFile(DB));
+    }
+    migrate(d, from);
+    db = d;
+    return { integrity: check, migratedFrom: from, version: version() };
+  } catch (e) {
     d.close();
-    throw new Error(`DAMAGED: ${check}`);
+    throw e;
   }
-  db = d;
-  db.exec('PRAGMA foreign_keys = ON');
-  const from = version();
-  const pending = MIGRATIONS.filter((m) => m.version > from);
-  if (pending.length && from > 0) {
-    // Keep a copy of the database before every migration.
-    await pool.importDb(`/pre-migration-v${from}.db`, pool.exportFile(DB));
+}
+
+/** Apply every migration after `from`, each in its own transaction. Names the version that failed. */
+function migrate(d: any, from: number) {
+  for (const m of MIGRATIONS.filter((x) => x.version > from)) {
+    try {
+      d.transaction(() => {
+        d.exec(m.sql);
+        d.exec(`PRAGMA user_version = ${m.version}`);
+      });
+    } catch (e) {
+      throw new Error(`Upgrading your data to version ${m.version} failed: ${(e as Error).message}`);
+    }
   }
-  for (const m of pending) {
-    db.transaction(() => {
-      db.exec(m.sql);
-      db.exec(`PRAGMA user_version = ${m.version}`);
-    });
+}
+
+/** Tables and columns that a database at `v` must have, built by running migrations 1..v in memory. */
+const expected = new Map<number, Map<string, Set<string>>>();
+function schemaAt(v: number): Map<string, Set<string>> {
+  if (!expected.has(v)) {
+    const m = new sqlite3.oo1.DB(':memory:');
+    try {
+      for (const x of MIGRATIONS.filter((y) => y.version <= v)) m.exec(x.sql);
+      expected.set(v, tablesOf(m));
+    } finally {
+      m.close();
+    }
   }
-  return { integrity: check, migratedFrom: from, version: version() };
+  return expected.get(v)!;
+}
+function tablesOf(d: any): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const t of d.selectValues("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'") as string[]) {
+    out.set(t, new Set((d.selectObjects(`PRAGMA table_info("${t.replace(/"/g, '""')}")`) as Array<{ name: string }>).map((c) => c.name)));
+  }
+  return out;
 }
 
 const version = (): number => db.selectValue('PRAGMA user_version') as number;
@@ -89,8 +124,12 @@ function tx(stmts: Stmt[], guard: boolean, mutationId: string): { applied: boole
   return { applied };
 }
 
-/** Validate a candidate file in a separate slot without touching the live database (review H1). */
-async function loadCandidate(bytes: Uint8Array): Promise<{ ok: true; summary: BackupSummary } | { ok: false; reason: string }> {
+/**
+ * Validate a candidate file in a separate slot without touching the live database. The file
+ * must have every table and column its declared version requires (module review H1); it is then
+ * migrated in that slot and every module's tables are read before it can replace live data.
+ */
+async function loadCandidate(bytes: Uint8Array): Promise<{ ok: true; summary: BackupSummary; migrated: Uint8Array } | { ok: false; reason: string }> {
   if (bytes.length > 512 * 1024 * 1024) return { ok: false, reason: 'File is too large to be an Euly backup.' };
   try {
     await pool.importDb(CANDIDATE, bytes);
@@ -104,22 +143,48 @@ async function loadCandidate(bytes: Uint8Array): Promise<{ ok: true; summary: Ba
       if (check !== 'ok') return { ok: false, reason: `The file is damaged: ${check.slice(0, 200)}` };
       const v = c.selectValue('PRAGMA user_version') as number;
       if (v < 1 || v > SCHEMA_VERSION) return { ok: false, reason: `Unsupported Euly data version ${v}.` };
-      const tables = c.selectValues("SELECT name FROM sqlite_master WHERE type = 'table'") as string[];
-      const missing = REQUIRED_TABLES.filter((t) => !tables.includes(t));
-      if (missing.length) return { ok: false, reason: 'This file is not an Euly backup.' };
+      const have = tablesOf(c);
+      if (REQUIRED_TABLES.some((t) => !have.has(t))) return { ok: false, reason: 'This file is not an Euly backup.' };
+      const gaps: string[] = [];
+      for (const [t, cols] of schemaAt(v)) {
+        const got = have.get(t);
+        if (!got) gaps.push(`table ${t}`);
+        else for (const col of cols) if (!got.has(col)) gaps.push(`${t}.${col}`);
+      }
+      if (gaps.length) return { ok: false, reason: `This version ${v} backup is incomplete (missing ${gaps.slice(0, 4).join(', ')}${gaps.length > 4 ? ` and ${gaps.length - 4} more` : ''}). Your current data was not changed.` };
       if ((c.selectArrays('PRAGMA foreign_key_check') as unknown[]).length) return { ok: false, reason: 'The file has broken links between records.' };
       if (c.selectValue('SELECT count(*) FROM interval WHERE end_at IS NOT NULL AND end_at < start_at')) return { ok: false, reason: 'The file has sessions that end before they start.' };
-      const n = (sql: string) => c.selectValue(sql) as number;
+      c.exec('PRAGMA foreign_keys = ON');
+      migrate(c, v);
+      // Exercise every module's reads on the migrated copy.
+      for (const t of schemaAt(SCHEMA_VERSION).keys()) c.selectValue(`SELECT count(*) FROM "${t}"`);
+      const n = (sql: string) => (c.selectValue(sql) as number | null) ?? 0;
+      const exportedAt = (c.selectValue("SELECT value FROM meta WHERE key = 'backup.exported_at'") as string | undefined) ?? null;
+      const open = c.selectObject('SELECT id, mode, started_at FROM session WHERE ended_at IS NULL LIMIT 1') as { id: string; mode: string; started_at: number } | undefined;
+      let running: BackupSummary['running'] = null;
+      if (open) {
+        const at = exportedAt ? Number(exportedAt) : null;
+        const close = at === null ? null : (c.selectValue('SELECT max(start_at, min(coalesce(deadline_at, ?), ?)) FROM interval WHERE session_id = ? AND end_at IS NULL', [at, at, open.id]) as number | null) ?? at;
+        const focus = close === null ? null : (n(`SELECT coalesce(sum(min(coalesce(end_at, ${close}), coalesce(deadline_at, ${close}), ${close}) - start_at), 0) FROM interval WHERE session_id = '${open.id.replace(/'/g, "''")}' AND phase = 'focus' AND start_at < ${close}`));
+        running = { mode: open.mode, startedAt: open.started_at, closeAt: close, focusMs: focus };
+      }
+      const migrated: Uint8Array = pool.exportFile(CANDIDATE);
       return {
         ok: true,
+        migrated,
         summary: {
           version: v,
           activities: n('SELECT count(*) FROM activity'),
           sessions: n('SELECT count(*) FROM session'),
           captures: n('SELECT count(*) FROM capture WHERE deleted = 0'),
-          firstAt: n('SELECT min(started_at) FROM session') ?? null,
-          lastAt: n('SELECT max(coalesce(ended_at, started_at)) FROM session') ?? null,
-          openSession: n('SELECT count(*) FROM session WHERE ended_at IS NULL') > 0
+          studios: n('SELECT count(*) FROM studio WHERE deleted = 0'),
+          evidence: n('SELECT count(*) FROM forge_evidence WHERE deleted = 0'),
+          items: n('SELECT count(*) FROM athena_item WHERE deleted = 0'),
+          notes: n('SELECT count(*) FROM athena_note WHERE deleted = 0'),
+          firstAt: n('SELECT min(started_at) FROM session') || null,
+          lastAt: n('SELECT max(coalesce(ended_at, started_at)) FROM session') || null,
+          exportedAt: exportedAt ? Number(exportedAt) : null,
+          running
         }
       };
     } finally {
@@ -133,7 +198,7 @@ async function loadCandidate(bytes: Uint8Array): Promise<{ ok: true; summary: Ba
 async function inspect(bytes: Uint8Array) {
   const r = await loadCandidate(bytes);
   pool.unlink(CANDIDATE);
-  return r;
+  return r.ok ? { ok: true, summary: r.summary } : r;
 }
 
 /**
@@ -151,19 +216,9 @@ async function importDb(bytes: Uint8Array): Promise<{ accepted: boolean; reason:
     db = null;
   }
   try {
-    await pool.importDb(DB, bytes);
+    await pool.importDb(DB, r.migrated);
     await open();
-    // A session running when the backup was made is closed at the last recorded instant,
-    // so a backup restored weeks later doesn't credit weeks of time.
-    const last = db.selectValue(
-      'SELECT max(x) FROM (SELECT max(start_at) AS x FROM interval UNION ALL SELECT max(end_at) FROM interval UNION ALL SELECT max(started_at) FROM session)'
-    ) as number | null;
-    if (last) {
-      db.transaction(() => {
-        db.exec({ sql: 'UPDATE interval SET end_at = max(start_at, min(coalesce(deadline_at, ?), ?)) WHERE end_at IS NULL', bind: [last, last] });
-        db.exec({ sql: 'UPDATE session SET ended_at = max(started_at, ?) WHERE ended_at IS NULL', bind: [last] });
-      });
-    }
+    closeRestoredSession(r.summary.exportedAt);
     return { accepted: true, reason: 'ok' };
   } catch (e) {
     if (db) {
@@ -178,6 +233,40 @@ async function importDb(bytes: Uint8Array): Promise<{ accepted: boolean; reason:
   }
 }
 
+/**
+ * A session still running in the backup (module review H3). With the export instant recorded,
+ * it is closed there (a timer no later than its deadline), and a long or 04:00-crossing
+ * stopwatch goes to review as usual. An older backup without that instant keeps the original
+ * observations and goes to review with an unknown finish, earning nothing until Dan decides.
+ */
+function closeRestoredSession(exportedAt: number | null) {
+  const s = db.selectObject('SELECT id, mode, started_at FROM session WHERE ended_at IS NULL LIMIT 1') as { id: string; mode: Session['mode']; started_at: number } | undefined;
+  if (!s) return;
+  const ivs = (db.selectObjects('SELECT * FROM interval WHERE session_id = ? ORDER BY start_at', [s.id]) as any[]).map((r) => ({
+    id: r.id, sessionId: r.session_id, activityId: r.activity_id, kind: r.kind, phase: r.phase, block: r.block, scheduled: r.scheduled === 1, startAt: r.start_at, endAt: r.end_at, deadlineAt: r.deadline_at
+  })) as Interval[];
+  const last = Math.max(s.started_at, ...ivs.map((i) => Math.max(i.startAt, i.endAt ?? i.startAt)));
+  const at = exportedAt !== null && exportedAt >= last ? exportedAt : null;
+  const close = at ?? last;
+  const reasons: string[] = at === null ? ['restored'] : reviewReasons({ mode: s.mode, startedAt: s.started_at }, at);
+  db.transaction(() => {
+    db.exec({ sql: 'UPDATE interval SET end_at = max(start_at, min(coalesce(deadline_at, ?), ?)) WHERE session_id = ? AND end_at IS NULL', bind: [close, close, s.id] });
+    db.exec({ sql: 'UPDATE session SET ended_at = max(started_at, ?) WHERE id = ?', bind: [close, s.id] });
+    if (reasons.length) {
+      const observed = { finishAt: at ?? last, intervals: ivs, startedAt: s.started_at, endedAt: null };
+      db.exec({ sql: 'INSERT OR IGNORE INTO session_review (session_id, reasons, observed, decision, decided_at, created_at) VALUES (?, ?, ?, NULL, NULL, ?)', bind: [s.id, JSON.stringify(reasons), JSON.stringify(observed), Date.now()] });
+    }
+  });
+}
+
+/** Export the live file, recording the instant so a session running now can be closed correctly on restore. */
+function exportDb(at: number): Uint8Array {
+  const d = requireDb();
+  // The page's clock, the same one that recorded the session facts.
+  d.exec({ sql: "INSERT INTO meta (key, value) VALUES ('backup.exported_at', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value", bind: [String(at)] });
+  return pool.exportFile(DB);
+}
+
 async function handle(req: DbRequest): Promise<unknown> {
   switch (req.op) {
     case 'open':
@@ -187,8 +276,7 @@ async function handle(req: DbRequest): Promise<unknown> {
     case 'tx':
       return tx(req.stmts, req.guard ?? false, req.mutationId);
     case 'export':
-      requireDb();
-      return pool.exportFile(DB);
+      return exportDb(req.at);
     case 'inspect':
       return inspect(req.bytes);
     case 'import':

@@ -18,8 +18,26 @@ export interface LedgerEntry {
 
 export const FOCUS_RULE = { id: 'focus-time', version: 2 } as const;
 
-/** One entry per session per learning day, from the shared allocation. */
-export function focusLedger(intervals: Interval[], now: number): LedgerEntry[] {
+/** A period with gamification off: [from, to), open-ended while still off. */
+export type OffPeriod = { from: number; to: number | null };
+
+/**
+ * Remove off periods from already-allocated spans. Allocation runs first, on the original
+ * intervals, so switching rewards off and on never changes which overlapping activity owns
+ * the remaining time (module review: off/on ownership).
+ */
+export function subtractOff<T extends { start: number; end: number }>(spans: T[], off: OffPeriod[]): T[] {
+  if (!off.length) return spans;
+  let out = spans;
+  for (const p of off) {
+    const pe = p.to ?? Infinity;
+    out = out.flatMap((s) => (pe <= s.start || p.from >= s.end ? [s] : [...(p.from > s.start ? [{ ...s, end: p.from }] : []), ...(pe < s.end ? [{ ...s, start: pe }] : [])]));
+  }
+  return out;
+}
+
+/** One entry per session per learning day, from the shared allocation, less any time with gamification off. */
+export function focusLedger(intervals: Interval[], now: number, off: OffPeriod[] = []): LedgerEntry[] {
   const focus = intervals.filter((i) => i.phase === 'focus');
   if (!focus.length) return [];
   const from = Math.min(...focus.map((i) => i.startAt));
@@ -27,7 +45,7 @@ export function focusLedger(intervals: Interval[], now: number): LedgerEntry[] {
   const out: LedgerEntry[] = [];
   for (const day of learningDaysBetween(from, Math.max(to, from + 1))) {
     const perSession = new Map<string, number>();
-    for (const p of allocate(focusSpans(focus, day.start, day.end, now))) {
+    for (const p of subtractOff(allocate(focusSpans(focus, day.start, day.end, now)), off)) {
       perSession.set(p.sessionId, (perSession.get(p.sessionId) ?? 0) + (p.end - p.start));
     }
     for (const [sessionId, ms] of perSession) {

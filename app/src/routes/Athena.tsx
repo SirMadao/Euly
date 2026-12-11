@@ -182,8 +182,14 @@ function ItemDetail({ item, links, onBack }: { item: Item; links: Link[]; onBack
   );
 }
 
+const FIELD_LABEL: Record<string, string> = { type: 'Type', title: 'Title', author: 'Author', url: 'Web link', url_key: 'Web link', file_ref: 'iCloud file', status: 'Status', rating: 'Rating', progress_unit: 'Progress', progress_value: 'Progress', progress_total: 'Progress', tags: 'Tags', quote_text: 'Quotation', in_cockpit: 'Cockpit rotation' };
+
 function ItemEditor({ item, onDone }: { item: Item; onDone: () => void }) {
+  // The values this draft started from: saving changes only the fields edited here, and only
+  // if another window hasn't changed them meanwhile.
+  const [base, setBase] = useState(item);
   const [d, setD] = useState(item);
+  const [conflict, setConflict] = useState<string | null>(null);
   const [raw, setRaw] = useState({ value: item.progress.value === null ? '' : item.progress.unit === 'time' ? formatTimestamp(item.progress.value) : String(item.progress.value), total: item.progress.total === null ? '' : item.progress.unit === 'time' ? formatTimestamp(item.progress.total) : String(item.progress.total) });
   const [tags, setTags] = useState(item.tags.join(', '));
   const [err, setErr] = useState<string | null>(null);
@@ -198,9 +204,17 @@ function ItemEditor({ item, onDone }: { item: Item; onDone: () => void }) {
       const pe = progressError(progress);
       if (pe) return setErr(pe);
       if (d.url.trim() && !urlKey(d.url)) return setErr('Enter a full web link starting with https://.');
-      try { await updateItem(item, { ...d, progress, tags: tags.split(',').map((t) => t.trim()).filter(Boolean) }); onDone(); } catch (x) { setErr((x as Error).message); }
+      try {
+        const r = await updateItem(base, { ...d, progress, tags: tags.split(',').map((t) => t.trim()).filter(Boolean) });
+        if (r.ok) return onDone();
+        if (!r.current) return setErr('This item was deleted in another window. Your draft was not saved.');
+        const names = [...new Set(r.fields.map((f) => FIELD_LABEL[f] ?? f))];
+        setConflict(`Changed in another window: ${names.join(', ')}. Now: ${r.fields.includes('title') ? `title “${r.current.title}”` : names.join(', ')}. Your draft is kept; Save again to replace it with yours.`);
+        setBase(r.current);
+      } catch (x) { setErr((x as Error).message); }
     }}>
       {err && <Alert>{err}</Alert>}
+      {conflict && <Alert tone="warning">{conflict}</Alert>}
       <div className="grid gap-[var(--space-md)] sm:grid-cols-2">
         <Field label="Title"><input className={inputClass} value={d.title} onChange={(e) => setD({ ...d, title: e.target.value })} /></Field>
         <Field label="Author or source"><input className={inputClass} value={d.author} onChange={(e) => setD({ ...d, author: e.target.value })} /></Field>

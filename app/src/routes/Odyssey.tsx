@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
-  SUBJECT_TABS, achievements, countdown, daysSince, explainLedger, focusSpans, focusTotals, learningDayKey, learningDayStart, levelFor,
-  levelMilestones, londonDate, nextLearningDayStart, statusOf, totalXp, weekEnd, weekStart, type Award, type Interval, type Session
+  SUBJECT_TABS, achievements, countdown, daysSince, explainSpans, focusSpans, focusTotals, learningDayKey, learningDayStart, levelFor,
+  eligibleSpans, levelMilestones, londonDate, nextLearningDayStart, statusOf, totalXp, weekEnd, weekStart, type SpanAward, type Interval, type OffPeriod, type Session
 } from '@euly/shared';
-import { allSessions, demonstratedDates, gameOn, ledger, listActivities, listEvidence, listExams, listStudios, setGame, type Activity } from '../db/repo';
+import { allSessions, demonstrations, gameOn, rewardFacts, ledger, listActivities, listEvidence, listExams, listStudios, setGame, type Activity } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Button, LevelMeter, Panel, Swatch } from '../ui/kit';
 import { duration, time } from '../ui/format';
@@ -13,17 +13,20 @@ const dayLabel = (key: string) => new Date(key + 'T12:00:00').toLocaleDateString
 const RARITY_TEXT = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' } as const;
 
 /** Ledger awards with their session and activity, shared by Odyssey and XP history. */
-function useAwards() {
+function useAwards(now: number) {
   const l = useLive(ledger);
   const s = useLive(allSessions);
+  const f = useLive(rewardFacts);
   const acts = useLive(() => listActivities(true));
+  const minute = Math.floor(now / 60000);
   return useMemo(() => {
-    if (!l.data || !s.data || !acts.data) return null;
+    if (!l.data || !s.data || !acts.data || !f.data) return null;
     const sessions = new Map(s.data.sessions.map((x) => [x.id, x]));
-    const days = explainLedger(l.data, (id) => sessions.get(id)?.startedAt ?? 0);
-    const rows = [...days.entries()].flatMap(([day, awards]) => awards.map((a) => ({ day, award: a, session: sessions.get(a.entry.sourceId) ?? null })));
-    return { rows, xp: totalXp(l.data), ledger: l.data, intervals: s.data.intervals, sessions: s.data.sessions, activities: acts.data };
-  }, [l.data, s.data, acts.data]);
+    // Explained from chronological credited spans, with each minute's own activity.
+    const days = explainSpans(eligibleSpans(f.data.settled, f.data.off, minute * 60000 + 59999));
+    const rows = [...days.entries()].flatMap(([day, awards]) => awards.map((a) => ({ day, award: a, session: sessions.get(a.sessionId) ?? null })));
+    return { rows, xp: totalXp(l.data), ledger: l.data, sessions: s.data.sessions, activities: acts.data, facts: f.data };
+  }, [l.data, s.data, acts.data, f.data, minute]);
 }
 
 export function GameOff() {
@@ -37,17 +40,18 @@ export function GameOff() {
 export function Odyssey() {
   const on = useLive(gameOn);
   const now = useNow(60000);
-  const data = useAwards();
-  const demo = useLive(demonstratedDates);
+  const data = useAwards(now);
+  const demo = useLive(demonstrations);
   if (on.data === false) return <GameOff />;
   if (!data || !demo.data) return <p className="text-text-muted">Loading…</p>;
+  const facts = { data: data.facts };
   const lvl = levelFor(data.xp);
   const byActivity = new Map<string, number>();
   for (const r of data.rows) {
-    const a = r.session?.activityId ?? 'unassigned';
+    const a = r.award.activityId;
     byActivity.set(a, (byActivity.get(a) ?? 0) + r.award.xp);
   }
-  const ach = achievements(data.intervals, demo.data, now);
+  const ach = achievements(facts.data.settled, demo.data, now, facts.data.off);
   const hall = [
     ...levelMilestones(data.ledger).map((m) => ({ day: m.day, text: `Reached level ${m.level}`, href: `#/xp?day=${m.day}` })),
     ...ach.filter((a) => a.unlockedOn).map((a) => ({ day: a.unlockedOn!, text: `${a.name} (${RARITY_TEXT[a.rarity]})`, href: '' }))
@@ -74,7 +78,7 @@ export function Odyssey() {
           )}
         </Panel>
       </div>
-      <Quests now={now} sessions={data.sessions} intervals={data.intervals} />
+      <Quests now={now} sessions={data.sessions} settled={facts.data.settled} off={facts.data.off} />
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <Panel title="Campaigns"><p className="m-0 text-text-muted">The Scholar, The Return and other campaigns arrive in a later update.</p></Panel>
         <ExamBosses now={now} />
@@ -100,7 +104,7 @@ export function Odyssey() {
   );
 }
 
-function Quests({ now, sessions, intervals }: { now: number; sessions: Session[]; intervals: Interval[] }) {
+function Quests({ now, sessions, settled, off }: { now: number; sessions: Session[]; settled: Interval[]; off: OffPeriod[] }) {
   const dayStart = learningDayStart(now);
   const dayEnd = nextLearningDayStart(dayStart);
   const wk = weekStart(now);
@@ -108,12 +112,19 @@ function Quests({ now, sessions, intervals }: { now: number; sessions: Session[]
   const today = londonDate(now);
   const evidence = useLive(async () => (await Promise.all((await listStudios()).map((s) => listEvidence(s.id)))).flat());
   const { parsed } = useTracker();
-  const finishedToday = sessions.filter((s) => s.endedAt !== null && s.endedAt >= dayStart && s.endedAt < dayEnd && focusTotals(focusSpans(intervals.filter((i) => i.sessionId === s.id), dayStart, dayEnd, now)).total > 0);
-  const evToday = (evidence.data ?? []).filter((e) => e.observedOn === today);
-  const focusDays = new Set<string>();
-  for (let d = wk; d < wkEnd && d <= now; d = nextLearningDayStart(d)) if (focusTotals(focusSpans(intervals, d, nextLearningDayStart(d), now)).total > 0) focusDays.add(learningDayKey(d));
+  // Quests use the same settled, eligible spans as XP: allocated once across sessions, finished,
+  // reviewed and outside gamification-off periods (module review H5 and quest findings).
+  const spans = eligibleSpans(settled, off, now);
+  const credited = new Set(spans.filter((p) => p.end > dayStart && p.start < dayEnd).map((p) => p.sessionId));
+  const finishedToday = sessions.filter((s) => s.endedAt !== null && s.endedAt >= dayStart && s.endedAt < dayEnd && credited.has(s.id));
+  const isOff = (t: number) => off.some((p) => t >= p.from && (p.to === null || t < p.to));
+  // Evidence counts on the learning day it was recorded (04:00 reset), not the date typed as observed.
+  const evToday = (evidence.data ?? []).filter((e) => e.createdAt >= dayStart && e.createdAt < dayEnd && !isOff(e.createdAt));
+  const focusDays = new Set(spans.filter((p) => p.end > wk && p.start < Math.min(wkEnd, now)).flatMap((p) => [learningDayKey(Math.max(p.start, wk)), learningDayKey(Math.min(p.end, wkEnd, now) - 1)]));
   const wkFrom = learningDayKey(wk), wkTo = learningDayKey(wkEnd - 1);
-  const reviewed = parsed.flatMap((p) => p.topics).filter((t) => t.lastReviewed && t.lastReviewed >= wkFrom && t.lastReviewed <= wkTo);
+  const upTo = today < wkTo ? today : wkTo;
+  // Distinct, valid topic identities reviewed this week up to today; future dates never count.
+  const reviewed = [...new Set(parsed.flatMap((p) => p.topics).filter((t) => !t.duplicateOf && statusOf(t, today) !== 'check' && t.lastReviewed && t.lastReviewed >= wkFrom && t.lastReviewed <= upTo).map((t) => t.id))];
   const quest = (name: string, done: number, of: number, source: string) => (
     <li className="flex flex-col">
       <span className="flex justify-between gap-[var(--space-md)]"><span>{name}</span><span className="clock" style={{ color: done >= of ? 'var(--success)' : undefined }}>{Math.min(done, of)} of {of}</span></span>
@@ -174,7 +185,7 @@ function ExamBosses({ now }: { now: number }) {
 export function XpHistory() {
   const on = useLive(gameOn);
   const now = useNow(60000);
-  const data = useAwards();
+  const data = useAwards(now);
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
   const [day, setDay] = useState<string | null>(q.get('day') ?? learningDayKey(now));
   const [activity, setActivity] = useState<string | null>(q.get('activity'));
@@ -182,7 +193,7 @@ export function XpHistory() {
   if (on.data === false) return <GameOff />;
   if (!data) return <p className="text-text-muted">Loading…</p>;
   const shift = (n: number) => { const d = new Date((day ?? learningDayKey(now)) + 'T12:00:00'); d.setDate(d.getDate() + n); setDay(learningDayKey(learningDayStart(d.getTime()))); };
-  const rows = data.rows.filter((r) => (!day || r.day === day) && (!activity || (r.session?.activityId ?? 'unassigned') === activity)).sort((a, b) => b.award.at - a.award.at);
+  const rows = data.rows.filter((r) => (!day || r.day === day) && (!activity || r.award.activityId === activity)).sort((a, b) => b.award.at - a.award.at);
   const total = rows.reduce((a, r) => a + r.award.xp, 0);
   const running = data.sessions.find((s) => s.endedAt === null);
   const actName = (id: string | undefined) => data.activities.find((a: Activity) => a.id === id)?.name ?? 'Unassigned';
@@ -205,20 +216,21 @@ export function XpHistory() {
           </label>
           <Button onClick={() => { setDay(learningDayKey(now)); setActivity(null); }}>Clear filters</Button>
         </div>
-        <h2 role="status">{rows.length} entr{rows.length === 1 ? 'y' : 'ies'} · {total} XP credited{day ? ` on ${dayLabel(day)}` : ''}{activity ? ` for ${actName(activity)}` : ''}</h2>
-        {running && <p className="m-0 text-text-muted">Session in progress. Its XP is shown as it is credited. <a href="#/sanctuary">Open Sanctuary</a></p>}
+        <h2>{rows.length} entr{rows.length === 1 ? 'y' : 'ies'} · {total} XP credited{day ? ` on ${dayLabel(day)}` : ''}{activity ? ` for ${actName(activity)}` : ''}</h2>
+        <p role="status" className="sr-only">{rows.length} entries, {total} XP</p>
+        {running && <p className="m-0 text-text-muted">Session in progress. Its XP is provisional and appears here once you finish it. <a href="#/sanctuary">Open Sanctuary</a></p>}
         {rows.length === 0 ? <p className="m-0 text-text-muted">{day && !activity ? 'No XP recorded. Rest days cost no XP.' : 'No XP entries match these filters.'}</p> : (
           <ul className="m-0 p-0 list-none flex flex-col">
             {rows.map((r) => (
-              <li key={r.award.entry.id} className="border-t border-border py-[var(--space-sm)] flex flex-col gap-[var(--space-xs)]">
+              <li key={r.award.key} className="border-t border-border py-[var(--space-sm)] flex flex-col gap-[var(--space-xs)]">
                 <div className="grid gap-x-[var(--space-md)] sm:grid-cols-[1fr_6rem_10rem_10rem] items-baseline">
-                  <span>{dayLabel(r.day)} · {r.session ? time(r.session.startedAt) : '—'} <span className="text-text-muted">· {actName(r.session?.activityId)} · Sanctuary</span></span>
-                  <span className="clock" aria-label={`${r.award.xp} XP credited for ${actName(r.session?.activityId)}, ${r.award.cap.toLowerCase()}`}>{r.award.xp > 0 ? `+${r.award.xp}` : '0'} XP</span>
-                  <span className="text-text-muted">Focus time v{r.award.entry.ruleVersion}</span>
+                  <span>{dayLabel(r.day)} · {time(r.award.at)} <span className="text-text-muted">· {actName(r.award.activityId)} · Sanctuary</span></span>
+                  <span className="clock" aria-label={`${r.award.xp} XP credited for ${actName(r.award.activityId)}, ${r.award.cap.toLowerCase()}`}>{r.award.xp > 0 ? `+${r.award.xp}` : '0'} XP</span>
+                  <span className="text-text-muted">Focus time v2</span>
                   <span className="text-text-muted">{r.award.cap}</span>
                 </div>
-                <Button variant="link" className="self-start" aria-expanded={open === r.award.entry.id} onClick={() => setOpen(open === r.award.entry.id ? null : r.award.entry.id)}>{open === r.award.entry.id ? 'Hide calculation' : 'View calculation'}</Button>
-                {open === r.award.entry.id && <Calculation a={r.award} />}
+                <Button variant="link" className="self-start" aria-expanded={open === r.award.key} onClick={() => setOpen(open === r.award.key ? null : r.award.key)}>{open === r.award.key ? 'Hide calculation' : 'View calculation'}</Button>
+                {open === r.award.key && <Calculation a={r.award} />}
               </li>
             ))}
           </ul>
@@ -228,16 +240,16 @@ export function XpHistory() {
   );
 }
 
-function Calculation({ a }: { a: Award }) {
+function Calculation({ a }: { a: SpanAward }) {
   const row = (k: string, v: string) => <><dt className="text-text-muted">{k}</dt><dd className="m-0">{v}</dd></>;
   return (
     <section aria-label="Calculation" className="rounded-control bg-canvas p-[var(--space-md)]">
       <dl className="grid grid-cols-[max-content_1fr] gap-x-[var(--space-lg)] gap-y-[var(--space-xs)] m-0">
-        {row('Eligible focus', `${duration(a.entry.units)} credited this learning day (breaks and overlaps excluded)`)}
-        {row('Already counted that day', `${a.minutesBefore} min before this session`)}
+        {row('Eligible focus', `${duration(a.ms)} credited this learning day (breaks, overlaps and time with gamification off excluded)`)}
+        {row('Already counted that day', `${a.minutesBefore} min before this entry's first minute (minutes count in time order)`)}
         {row('Rule', 'Focus time v2: first 240 min a day at 1 XP/min, next 240 min at ½ XP/min, then 0')}
         {row('This session', `${a.fullMin} min full rate + ${a.halfMin} min half rate${a.noneMin ? ` + ${a.noneMin} min past the daily limit` : ''}`)}
-        {row('Credited', `${a.xp} XP (day total goes from ${a.minutesBefore} to ${a.minutesAfter} counted minutes)`)}
+        {row('Credited', `${a.xp} XP`)}
       </dl>
     </section>
   );

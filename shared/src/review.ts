@@ -2,15 +2,16 @@
 // long or across 04:00 is saved on Finish but its XP waits until Dan keeps or trims it.
 // Contradictory clock readings are kept as observed and never turned into credit.
 import { learningDayKey, learningDaysBetween } from './day';
-import { dailyFocusXp, focusLedger } from './xp';
+import { dailyFocusXp, focusLedger, type OffPeriod } from './xp';
 import type { Interval, Session } from './session';
 
 export const REVIEW_LONG_MS = 3 * 3600000;
-export type ReviewReason = 'long' | 'crosses-4am' | 'clock';
+export type ReviewReason = 'long' | 'crosses-4am' | 'clock' | 'restored';
 export const REASON_TEXT: Record<ReviewReason, string> = {
   long: 'this session ran for more than three hours',
   'crosses-4am': 'this session crossed 04:00',
-  clock: 'the recorded times contradict each other'
+  clock: 'the recorded times contradict each other',
+  restored: 'this session was still running in a restored backup'
 };
 
 /** Why a finished session needs review. Exactly three hours alone does not trigger it. */
@@ -35,8 +36,13 @@ export type ClockIssue = { intervalId: string | null; message: string };
 export type Observed = { finishAt: number; intervals: Interval[]; startedAt: number; endedAt: number | null };
 
 /** Contradictions in what was recorded, judged against the current time. */
-export function clockIssues(observed: Observed, now: number, fmt: (ms: number) => string): ClockIssue[] {
+export function clockIssues(observed: Observed, now: number, fmt: (ms: number) => string, reasons: ReviewReason[] = ['clock']): ClockIssue[] {
   const out: ClockIssue[] = [];
+  if (reasons.includes('restored')) {
+    const open = observed.intervals.find((i) => i.endAt === null) ?? null;
+    out.push({ intervalId: open?.id ?? null, message: `It was still running when the backup was made, and the backup doesn't record when that was; the last recorded time is ${fmt(observed.finishAt)}` });
+    return out;
+  }
   const last = Math.max(observed.startedAt, ...observed.intervals.map((i) => Math.max(i.startAt, i.endAt ?? i.startAt)));
   if (observed.finishAt < last) {
     const open = observed.intervals.find((i) => i.endAt === null) ?? null;
@@ -61,13 +67,13 @@ const dayXp = (ms: number | undefined) => dailyFocusXp(Math.floor((ms ?? 0) / 60
 
 /**
  * Day-by-day effect of adding one session's focus intervals to the settled ledger.
- * `baseline` is every other session's settled focus time (already clipped for gamification
- * off periods). XP is the difference between whole-day awards before and after, so caps,
+ * `baseline` is every other session's settled focus time; time with gamification off is removed
+ * after allocation. XP is the difference between whole-day awards before and after, so caps,
  * overlap and rounding are handled exactly as in the real ledger.
  */
-export function dayImpact(sessionId: string, baseline: Interval[], candidate: Interval[], from: number, to: number, now: number): DayImpact[] {
-  const before = perDay(focusLedger(baseline, now));
-  const afterLedger = focusLedger([...baseline, ...candidate], now);
+export function dayImpact(sessionId: string, baseline: Interval[], candidate: Interval[], from: number, to: number, now: number, off: OffPeriod[] = []): DayImpact[] {
+  const before = perDay(focusLedger(baseline, now, off));
+  const afterLedger = focusLedger([...baseline, ...candidate], now, off);
   const after = perDay(afterLedger);
   const mine = new Map<string, number>();
   for (const e of afterLedger) if (e.sourceId === sessionId) mine.set(e.period, (mine.get(e.period) ?? 0) + e.units);
