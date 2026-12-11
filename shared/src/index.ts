@@ -13,3 +13,4 @@ export * from './pages';
 export * from './quotes';
 export * from './calendar';
 export * from './quests';
+export * from './topicReview';

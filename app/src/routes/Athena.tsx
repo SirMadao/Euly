@@ -13,8 +13,9 @@ import { Alert, Button, Field, Panel, inputClass } from '../ui/kit';
 import { QuotesView } from './Quotes';
 import { canRemember, chooseFile, forgetHandle, getHandle, openFile } from '../files/handles';
 
-type View = 'library' | 'collections' | 'lists' | 'quotes';
-const VIEWS: Array<{ id: View; label: string }> = [{ id: 'library', label: 'Library' }, { id: 'collections', label: 'Collections' }, { id: 'lists', label: 'Reading lists' }, { id: 'quotes', label: 'Quotes' }];
+// Reading lists were removed from the UI (Dan, 2026-12-11). Existing list rows stay in the database untouched.
+type View = 'library' | 'collections' | 'quotes';
+const VIEWS: Array<{ id: View; label: string }> = [{ id: 'library', label: 'Library' }, { id: 'collections', label: 'Collections' }, { id: 'quotes', label: 'Quotes' }];
 const NO_FILTERS: Filters = { type: null, status: null, tag: null, studio: null };
 const UNIT_LABEL: Record<ProgressUnit, string> = { pages: 'Pages', chapters: 'Chapters', time: 'Time (h:mm:ss)', lessons: 'Lessons', percent: 'Percent' };
 const safeHref = (u: string) => (/^https?:\/\//i.test(u) ? u : undefined);
@@ -48,7 +49,6 @@ export function Athena() {
       </div>
       {view === 'library' && <Library items={items.data} links={links.data} filters={filters} setFilters={setFilters} onOpen={setOpen} />}
       {view === 'collections' && <Groups kind="collection" items={items.data} onOpen={setOpen} />}
-      {view === 'lists' && <Groups kind="list" items={items.data} onOpen={setOpen} />}
       {view === 'quotes' && <QuotesView items={items.data} onOpenItem={setOpen} />}
     </div>
   );
@@ -174,7 +174,7 @@ function ItemDetail({ item, links, onBack }: { item: Item; links: Link[]; onBack
         </div>
         {confirming && (
           <Alert tone="warning">
-            Delete “{item.title}”? It is also removed from linked studios and subjects, collections, reading lists and Quotes. Its notes and highlights go with it.
+            Delete “{item.title}”? It is also removed from linked studios and subjects, collections and Quotes. Its notes and highlights go with it.
             <span className="flex gap-[var(--space-sm)] mt-[var(--space-sm)]">
               <Button variant="primary" onClick={async () => { await deleteItem(item.id); await forgetHandle(item.id); onBack(); }}>Delete item</Button>
               <Button onClick={() => setConfirming(false)}>Cancel</Button>
@@ -384,7 +384,7 @@ function Links({ item, links }: { item: Item; links: Link[] }) {
     ...SUBJECT_TABS.map((s) => ({ key: `subject:${s.key}`, type: 'subject' as const, id: s.key, label: `${s.title} / ${s.board}`, group: 'Academy subjects' }))
   ];
   const linked = new Set(links.map((l) => `${l.targetType}:${l.targetId}`));
-  const memberOf = (groups.data ?? []).filter((g) => g.items.some((m) => m.itemId === item.id));
+  const memberOf = (groups.data ?? []).filter((g) => g.kind === 'collection' && g.items.some((m) => m.itemId === item.id));
   return (
     <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
       <Panel title="Linked to">
@@ -405,11 +405,11 @@ function Links({ item, links }: { item: Item; links: Link[] }) {
         </div>
         <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Goal links arrive with goals.</p>
       </Panel>
-      <Panel title="Collections and reading lists">
-        {memberOf.length === 0 ? <p className="m-0 text-text-muted">Not in any collection or reading list.</p> : (
+      <Panel title="Collections">
+        {memberOf.length === 0 ? <p className="m-0 text-text-muted">Not in any collection.</p> : (
           <ul className="m-0 p-0 list-none">{memberOf.map((g) => <li key={g.id}>{g.name} <span className="text-text-muted text-[length:var(--size-caption)]">{g.kind === 'list' ? 'Reading list' : 'Collection'}</span></li>)}</ul>
         )}
-        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Add items from the Collections or Reading lists view.</p>
+        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Add items from the Collections view.</p>
       </Panel>
     </div>
   );
