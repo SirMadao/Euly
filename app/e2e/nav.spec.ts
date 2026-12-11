@@ -34,7 +34,8 @@ test('main menu: six v3 groups, collapsible, parent highlight, Ctrl+K search', a
   await page.keyboard.press('Control+k');
   const box = page.getByRole('combobox');
   await expect(box).toBeFocused();
-  await box.fill('rhy');
+  await box.pressSequentially('rhy');
+  await expect(box).toHaveValue('rhy');
   await expect(page.getByRole('option')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/#\/rhythm/);
