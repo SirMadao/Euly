@@ -3,7 +3,7 @@ import {
   allocate, focusInBlock, focusSpans, focusTotals, learningDayStart, nextLearningDayStart, pause, reconcile, resume,
   sessionFocusMs, start, startNextBlock, stateOf, type Interval, type Mode, type Session
 } from '@euly/shared';
-import { addActivity, applySessionOps, finishSession, listActivities, openSession, pendingReviews, sessionsBetween, type Activity, type Kind } from '../db/repo';
+import { activityUse, addActivity, deleteActivity, setActivityArchived, applySessionOps, finishSession, listActivities, openSession, pendingReviews, sessionsBetween, type Activity, type Kind } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Pause, Play, Square } from 'lucide-react';
 import { Alert, Button, Field, Instrument, Panel, Swatch, activeCard, inputClass } from '../ui/kit';
@@ -62,7 +62,7 @@ export function Sanctuary() {
   const { session, intervals, state, completed, clearCompleted, error } = useSession(now);
 
   // Forge's "Practise" preselects its activity; the timer still starts only on Start.
-  const [selected, setSelected] = useState<string | null>(() => {
+  const [picked, setSelected] = useState<string | null>(() => {
     const id = sessionStorage.getItem('euly-preselect');
     sessionStorage.removeItem('euly-preselect');
     return id;
@@ -74,8 +74,10 @@ export function Sanctuary() {
   const [showIntervals, setShowIntervals] = useState(false);
 
   const running = state.kind !== 'idle' && state.kind !== 'complete';
-  const activityId = running ? session!.activityId : selected;
   const list = activities.data ?? [];
+  // A subject removed or archived (here or in another window) can't stay selected.
+  const selected = picked && list.some((a) => a.id === picked) ? picked : null;
+  const activityId = running ? session!.activityId : selected;
   const current = list.find((a) => a.id === activityId) ?? null;
 
   const spans = useMemo(
@@ -136,6 +138,7 @@ export function Sanctuary() {
             ))}
           </div>
           <AddActivity />
+          <ManageActivities busyId={running ? session?.activityId ?? null : null} />
         </Panel>
 
         <Panel title={current ? current.name : 'Focus timer'} className="order-1 xl:order-2 xl:col-span-2" style={state.kind === 'focusing' && current ? activeCard(current.colour) : undefined}>
@@ -249,6 +252,64 @@ export function PendingReviews() {
         </span>
       ))}
     </Alert>
+  );
+}
+
+/** Delete an unused subject or activity; archive one with recorded sessions so history and XP stay. */
+function ManageActivities({ busyId }: { busyId: string | null }) {
+  const all = useLive(() => listActivities(true));
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState<{ a: Activity; sessions: number; studios: string[] } | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  if (!open) return <Button variant="link" onClick={() => setOpen(true)}>Manage subjects and activities</Button>;
+  const list = all.data ?? [];
+  const live = list.filter((a) => !a.archived), archived = list.filter((a) => a.archived);
+  const ask = async (a: Activity) => { setMsg(null); setConfirm({ a, ...(await activityUse(a.id)) }); };
+  return (
+    <div className="flex flex-col gap-[var(--space-sm)] border-t border-border pt-[var(--space-sm)]">
+      <h3 className="m-0">Manage subjects and activities</h3>
+      {msg && <p role="status" className="m-0">{msg}</p>}
+      <ul className="m-0 p-0 list-none flex flex-col">
+        {live.map((a) => (
+          <li key={a.id} className="flex flex-wrap items-center gap-[var(--space-sm)] border-t border-surface-raised py-[var(--space-xs)]">
+            <Swatch colour={a.colour} /><span className="flex-1">{a.name}</span>
+            <Button variant="link" disabled={busyId === a.id} aria-label={`Remove ${a.name}`} onClick={() => ask(a)}>Remove</Button>
+            {confirm?.a.id === a.id && (
+              <div role="alertdialog" aria-label={`Remove ${a.name}`} className="w-full rounded-control border border-border p-[var(--space-sm)] flex flex-col gap-[var(--space-sm)]">
+                {confirm.studios.length > 0 ? (
+                  <p className="m-0">{a.name} is the practice activity of {confirm.studios.join(', ')}. Delete {confirm.studios.length === 1 ? 'that studio' : 'those studios'} in Forge first.</p>
+                ) : confirm.sessions > 0 ? (
+                  <p className="m-0">{a.name} has {confirm.sessions} recorded session{confirm.sessions === 1 ? '' : 's'}. Archiving hides it here and in pickers; its time, history and XP stay. You can restore it later.</p>
+                ) : <p className="m-0">Delete {a.name}? It has no sessions, so nothing else changes.</p>}
+                <span className="flex flex-wrap gap-[var(--space-sm)]">
+                  {confirm.studios.length === 0 && (confirm.sessions > 0
+                    ? <Button variant="primary" onClick={async () => { await setActivityArchived(a.id, true); setConfirm(null); setMsg(`${a.name} archived.`); }}>Archive {a.name}</Button>
+                    : <Button variant="primary" onClick={async () => {
+                        const ok = await deleteActivity(a.id);
+                        if (ok) { setConfirm(null); setMsg(`${a.name} deleted.`); } else await ask(a);
+                      }}>Delete {a.name}</Button>)}
+                  <Button onClick={() => setConfirm(null)}>Cancel</Button>
+                </span>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {archived.length > 0 && (
+        <>
+          <h4 className="m-0 text-text-muted">Archived</h4>
+          <ul className="m-0 p-0 list-none flex flex-col">
+            {archived.map((a) => (
+              <li key={a.id} className="flex items-center gap-[var(--space-sm)] py-[var(--space-xs)]">
+                <Swatch colour={a.colour} /><span className="flex-1 text-text-muted">{a.name}</span>
+                <Button variant="link" aria-label={`Restore ${a.name}`} onClick={async () => { await setActivityArchived(a.id, false); setMsg(`${a.name} restored.`); }}>Restore</Button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <Button variant="link" className="self-start" onClick={() => { setOpen(false); setConfirm(null); setMsg(null); }}>Done</Button>
+    </div>
   );
 }
 

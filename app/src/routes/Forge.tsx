@@ -5,7 +5,7 @@ import {
 } from '@euly/shared';
 import { Play } from 'lucide-react';
 import {
-  addEvidence, addMeasurement, createStudio, duplicateStudio, listActivities, listMeasurements, listStudios, practiceLog, sessionsBetween,
+  addEvidence, addMeasurement, createStudio, deleteStudio, setActivityArchived, duplicateStudio, listActivities, listMeasurements, listStudios, practiceLog, sessionsBetween,
   studioEvidence, listDefs, type EvidenceRow, type Studio
 } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
@@ -73,6 +73,9 @@ function StudioHeader({ studio, notice, onMode }: { studio: Studio; notice: stri
   const running = state.kind !== 'idle' && state.kind !== 'complete';
   const here = running && session?.activityId === studio.activityId;
 
+  const [deleting, setDeleting] = useState(false);
+  const [alsoArchive, setAlsoArchive] = useState(true);
+
   function practise() {
     if (studio.activityId) sessionStorage.setItem('euly-preselect', studio.activityId);
     location.hash = '#/sanctuary';
@@ -88,6 +91,7 @@ function StudioHeader({ studio, notice, onMode }: { studio: Studio; notice: stri
         <div className="flex flex-wrap gap-[var(--space-sm)]">
           <Button onClick={() => onMode('edit')}>Edit definition</Button>
           <Button onClick={() => onMode('duplicate')}>Duplicate studio</Button>
+          <Button disabled={here} title={here ? 'Finish the running session first' : undefined} onClick={() => setDeleting(true)}>Delete studio</Button>
           {(ev.data?.versions.length ?? 0) > 1 && (
             <select aria-label="View previous version" className={inputClass} value="" onChange={(e) => e.target.value && onMode({ version: Number(e.target.value) })}>
               <option value="">View previous version…</option>
@@ -102,6 +106,25 @@ function StudioHeader({ studio, notice, onMode }: { studio: Studio; notice: stri
         )}
       </div>
       {notice && <Alert tone="success">{notice}</Alert>}
+      {deleting && (
+        <div role="alertdialog" aria-label={`Delete ${studio.name}`} className="rounded-control border border-border p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
+          <p className="m-0">Delete {studio.name}? It leaves Forge with its pages, skills, evidence and measurements, and Athena links to it are removed. Practice time already recorded stays in Sanctuary, Observatory and your XP.</p>
+          {activity && !activity.archived && (
+            <label className="flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)]">
+              <input type="checkbox" checked={alsoArchive} onChange={(e) => setAlsoArchive(e.target.checked)} />
+              Also archive its practice activity, {activity.name}, in Sanctuary
+            </label>
+          )}
+          <span className="flex flex-wrap gap-[var(--space-sm)]">
+            <Button variant="primary" onClick={async () => {
+              await deleteStudio(studio.id);
+              if (alsoArchive && activity && !activity.archived) await setActivityArchived(activity.id, true);
+              location.hash = '#/forge';
+            }}>Delete studio</Button>
+            <Button onClick={() => setDeleting(false)}>Cancel</Button>
+          </span>
+        </div>
+      )}
     </div>
   );
 }

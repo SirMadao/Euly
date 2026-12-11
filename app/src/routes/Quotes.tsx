@@ -6,6 +6,7 @@ import {
   type Candidate, type CockpitMode, type NoteMapping, type Quote, type QuoteCollection, type QuoteSource
 } from '@euly/shared';
 import {
+  deleteItem, setNoteFlags,
   addQuote, addQuoteCollection, addQuoteMemberships, applyQuoteImport, deleteQuoteCollection, getMeta, listAllQuotes, listQuoteCollections, seedQuoteCollections,
   setFavourite, setMembership, setMeta, setQuoteCockpit, updateQuoteCollection, type Item
 } from '../db/repo';
@@ -129,6 +130,7 @@ function Cards({ quotes, collections, items, onOpenItem, onCollection }: { quote
 
 function QuoteCard({ q, collections, items, onOpenItem, onCollection }: { q: Quote; collections: QuoteCollection[]; items: Item[]; onOpenItem: (id: string) => void; onCollection: (id: string) => void }) {
   const [managing, setManaging] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const who = displayAuthor(q.author);
   const linked = q.sourceItemId ? items.find((i) => i.id === q.sourceItemId) : null;
   const mine = collections.filter((c) => q.collections.includes(c.id));
@@ -156,7 +158,17 @@ function QuoteCard({ q, collections, items, onOpenItem, onCollection }: { q: Quo
         <select aria-label={`Cockpit, quote by ${who}`} className={inputClass} value={q.cockpit} onChange={(e) => setQuoteCockpit(q.id, e.target.value as CockpitMode)}>
           {(Object.keys(COCKPIT_MODE_LABEL) as CockpitMode[]).map((m) => <option key={m} value={m}>{COCKPIT_MODE_LABEL[m]}</option>)}
         </select>
+        <Button variant="link" aria-label={`${q.kind === 'note' ? 'Remove from Quotes' : 'Delete'}, quote by ${who}`} onClick={() => setRemoving(true)}>{q.kind === 'note' ? 'Remove from Quotes' : 'Delete'}</Button>
       </div>
+      {removing && (
+        <div role="alertdialog" aria-label={`Delete quote by ${who}`} className="rounded-control border border-border p-[var(--space-sm)] flex flex-col gap-[var(--space-sm)]">
+          <p className="m-0">{q.kind === 'note' ? 'Remove this highlight from Quotes? It stays as a highlight on its Athena item.' : 'Delete this quote? It leaves every collection and Cockpit.'}</p>
+          <span className="flex flex-wrap gap-[var(--space-sm)]">
+            <Button variant="primary" onClick={async () => { if (q.kind === 'note') await setNoteFlags(q.id, { inQuotes: false }); else await deleteItem(q.id); }}>{q.kind === 'note' ? 'Remove from Quotes' : 'Delete quote'}</Button>
+            <Button onClick={() => setRemoving(false)}>Cancel</Button>
+          </span>
+        </div>
+      )}
       {managing && (
         <div role="group" aria-label={`Collections for quote by ${who}`} className="flex flex-wrap gap-[var(--space-sm)]">
           {[...mine, ...collections.filter((c) => !q.collections.includes(c.id))].map((c) => {
