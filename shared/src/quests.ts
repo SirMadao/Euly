@@ -9,7 +9,7 @@ import type { FocusSpan } from './session';
 import type { LedgerEntry, OffPeriod } from './xp';
 
 export const QUEST_RULE = { id: 'quest', version: 1 } as const;
-/** A daily quest is worth 10 minutes of focus, a weekly one 30 (proposed 2026-12-11, awaiting Dan's choice). */
+/** A daily quest is worth 10 minutes of focus, a weekly one 30 (Dan chose these, 2026-12-11). */
 export const QUEST_XP = { daily: 10, weekly: 30 } as const;
 
 export type QuestKey = 'session' | 'evidence' | 'focus-days' | 'topics';
