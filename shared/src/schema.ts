@@ -170,6 +170,70 @@ CREATE TABLE forge_evidence (
   deleted INTEGER NOT NULL DEFAULT 0
 );
 `
+  },
+  {
+    // Athena: library catalogue, notes and highlights, links, collections and reading lists.
+    version: 5,
+    sql: `
+CREATE TABLE athena_item (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL CHECK (type IN ('book', 'article', 'paper', 'video', 'podcast', 'course', 'website', 'quotation')),
+  title TEXT NOT NULL,
+  author TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  url_key TEXT,
+  file_ref TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'want' CHECK (status IN ('want', 'in-progress', 'finished')),
+  rating INTEGER CHECK (rating BETWEEN 1 AND 5),
+  progress_unit TEXT,
+  progress_value REAL,
+  progress_total REAL,
+  tags TEXT NOT NULL DEFAULT '[]',
+  quote_text TEXT NOT NULL DEFAULT '',
+  in_cockpit INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX athena_item_url ON athena_item (url_key) WHERE url_key IS NOT NULL;
+CREATE TABLE athena_note (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL REFERENCES athena_item (id),
+  kind TEXT NOT NULL CHECK (kind IN ('note', 'highlight')),
+  text TEXT NOT NULL DEFAULT '',
+  excerpt TEXT NOT NULL DEFAULT '',
+  locator TEXT NOT NULL DEFAULT '',
+  seconds INTEGER,
+  in_quotes INTEGER NOT NULL DEFAULT 0,
+  in_cockpit INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE athena_link (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL REFERENCES athena_item (id),
+  target_type TEXT NOT NULL CHECK (target_type IN ('studio', 'subject')),
+  target_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE athena_group (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('collection', 'list')),
+  name TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE athena_member (
+  id TEXT PRIMARY KEY,
+  group_id TEXT NOT NULL REFERENCES athena_group (id),
+  item_id TEXT NOT NULL REFERENCES athena_item (id),
+  position REAL NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+`
   }
 ];
 

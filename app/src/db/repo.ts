@@ -2,7 +2,7 @@
 // so sync can be added later without migrating data.
 import {
   focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
-  type StudioDef, type Evidence,
+  type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
@@ -284,4 +284,116 @@ export async function sessionsForActivity(activityId: string, limit = 10): Promi
   const ids = ss.map((s) => s.id);
   const ivs = await db.select<IntervalRow>(`SELECT * FROM interval WHERE session_id IN (${ids.map(() => '?').join(',')}) ORDER BY start_at`, ids);
   return { sessions: ss.map(toSession), intervals: ivs.map(toInterval) };
+}
+
+// ---------- athena ----------
+
+export type Item = {
+  id: string; type: ItemType; title: string; author: string; url: string; fileRef: string; status: ItemStatus; rating: number | null;
+  progress: Progress; tags: string[]; quoteText: string; inCockpit: boolean; createdAt: number; updatedAt: number;
+};
+export type Note = { id: string; itemId: string; kind: 'note' | 'highlight'; text: string; excerpt: string; locator: string; seconds: number | null; inQuotes: boolean; inCockpit: boolean; createdAt: number };
+export type Link = { id: string; itemId: string; targetType: 'studio' | 'subject'; targetId: string; label: string };
+export type Group = { id: string; kind: 'collection' | 'list'; name: string; items: Array<{ memberId: string; itemId: string; position: number }> };
+
+type ItemRow = { id: string; type: ItemType; title: string; author: string; url: string; file_ref: string; status: ItemStatus; rating: number | null; progress_unit: ProgressUnit | null; progress_value: number | null; progress_total: number | null; tags: string; quote_text: string; in_cockpit: number; created_at: number; updated_at: number };
+const toItem = (r: ItemRow): Item => ({
+  id: r.id, type: r.type, title: r.title, author: r.author, url: r.url, fileRef: r.file_ref, status: r.status, rating: r.rating,
+  progress: { unit: r.progress_unit, value: r.progress_value, total: r.progress_total }, tags: JSON.parse(r.tags) as string[],
+  quoteText: r.quote_text, inCockpit: r.in_cockpit === 1, createdAt: r.created_at, updatedAt: r.updated_at
+});
+
+export async function listItems(): Promise<Item[]> {
+  return (await db.select<ItemRow>('SELECT * FROM athena_item WHERE deleted = 0 ORDER BY created_at DESC, id')).map(toItem);
+}
+export async function findByUrl(url: string): Promise<Item | null> {
+  const k = urlKey(url);
+  if (!k) return null;
+  const r = await db.select<ItemRow>('SELECT * FROM athena_item WHERE url_key = ? AND deleted = 0 LIMIT 1', [k]);
+  return r[0] ? toItem(r[0]) : null;
+}
+
+const itemFields = (i: Omit<Item, 'id' | 'createdAt' | 'updatedAt'>) => ({
+  type: i.type, title: i.title.trim(), author: i.author.trim(), url: i.url.trim(), url_key: urlKey(i.url), file_ref: i.fileRef.trim(), status: i.status, rating: i.rating,
+  progress_unit: i.progress.unit, progress_value: i.progress.value, progress_total: i.progress.total, tags: JSON.stringify(i.tags), quote_text: i.quoteText, in_cockpit: i.inCockpit ? 1 : 0
+});
+
+export async function addItem(id: string, i: Omit<Item, 'id' | 'createdAt' | 'updatedAt'>): Promise<void> {
+  const now = Date.now();
+  const f = { ...itemFields(i), created_at: now, updated_at: now, deleted: 0 };
+  await db.tx([{ sql: `INSERT OR IGNORE INTO athena_item (id, ${Object.keys(f).join(', ')}) VALUES (?, ${Object.keys(f).map(() => '?').join(', ')})`, bind: [id, ...Object.values(f)] as Array<string | number | null>, }, outbox('athena_item', id, f)]);
+}
+
+/** Saves only fields that changed against `before`. */
+export async function updateItem(before: Item, after: Item): Promise<void> {
+  const a = itemFields(after), b = itemFields(before);
+  const changed = Object.fromEntries(Object.entries(a).filter(([k, v]) => b[k as keyof typeof b] !== v));
+  if (!Object.keys(changed).length) return;
+  const f = { ...changed, updated_at: Date.now() };
+  await db.tx([{ sql: `UPDATE athena_item SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, bind: [...Object.values(f), after.id] as Array<string | number | null> }, outbox('athena_item', after.id, f)]);
+}
+
+export async function deleteItem(id: string): Promise<void> {
+  await db.tx([{ sql: 'UPDATE athena_item SET deleted = 1, updated_at = ? WHERE id = ?', bind: [Date.now(), id] }, outbox('athena_item', id, { deleted: 1 }, true)]);
+}
+
+type NoteRow = { id: string; item_id: string; kind: 'note' | 'highlight'; text: string; excerpt: string; locator: string; seconds: number | null; in_quotes: number; in_cockpit: number; created_at: number };
+const toNote = (r: NoteRow): Note => ({ id: r.id, itemId: r.item_id, kind: r.kind, text: r.text, excerpt: r.excerpt, locator: r.locator, seconds: r.seconds, inQuotes: r.in_quotes === 1, inCockpit: r.in_cockpit === 1, createdAt: r.created_at });
+export async function listNotes(itemId?: string): Promise<Note[]> {
+  return (await db.select<NoteRow>(`SELECT * FROM athena_note WHERE deleted = 0 ${itemId ? 'AND item_id = ?' : ''} ORDER BY coalesce(seconds, 1e12), created_at`, itemId ? [itemId] : [])).map(toNote);
+}
+export async function addNote(id: string, n: Omit<Note, 'id' | 'createdAt'>): Promise<void> {
+  const now = Date.now();
+  const f = { item_id: n.itemId, kind: n.kind, text: n.text, excerpt: n.excerpt, locator: n.locator.trim(), seconds: n.seconds, in_quotes: n.inQuotes ? 1 : 0, in_cockpit: n.inCockpit ? 1 : 0, created_at: now, updated_at: now, deleted: 0 };
+  await db.tx([{ sql: `INSERT OR IGNORE INTO athena_note (id, ${Object.keys(f).join(', ')}) VALUES (?, ${Object.keys(f).map(() => '?').join(', ')})`, bind: [id, ...Object.values(f)] as Array<string | number | null> }, outbox('athena_note', id, f)]);
+}
+export async function setNoteFlags(id: string, flags: { inQuotes?: boolean; inCockpit?: boolean }): Promise<void> {
+  const f: Record<string, number> = { updated_at: Date.now() };
+  if (flags.inQuotes !== undefined) f.in_quotes = flags.inQuotes ? 1 : 0;
+  if (flags.inCockpit !== undefined) f.in_cockpit = flags.inCockpit ? 1 : 0;
+  if (flags.inQuotes === false) f.in_cockpit = 0;
+  await db.tx([{ sql: `UPDATE athena_note SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, bind: [...Object.values(f), id] }, outbox('athena_note', id, f)]);
+}
+export async function deleteNote(id: string): Promise<void> {
+  await db.tx([{ sql: 'UPDATE athena_note SET deleted = 1, updated_at = ? WHERE id = ?', bind: [Date.now(), id] }, outbox('athena_note', id, { deleted: 1 }, true)]);
+}
+
+export async function listLinks(): Promise<Link[]> {
+  return (await db.select<{ id: string; item_id: string; target_type: 'studio' | 'subject'; target_id: string; label: string }>('SELECT id, item_id, target_type, target_id, label FROM athena_link WHERE deleted = 0 ORDER BY created_at'))
+    .map((r) => ({ id: r.id, itemId: r.item_id, targetType: r.target_type, targetId: r.target_id, label: r.label }));
+}
+/** One relationship per item and target: the id is derived, so a retried link is a no-op. */
+export async function addLink(itemId: string, targetType: 'studio' | 'subject', targetId: string, label: string): Promise<void> {
+  const id = derivedId('athena-link', itemId, targetType, targetId);
+  const f = { item_id: itemId, target_type: targetType, target_id: targetId, label, created_at: Date.now(), deleted: 0 };
+  await db.tx([{ sql: 'INSERT INTO athena_link (id, item_id, target_type, target_id, label, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET deleted = 0, label = excluded.label', bind: [id, ...Object.values(f)] }, outbox('athena_link', id, f)]);
+}
+export async function removeLink(id: string): Promise<void> {
+  await db.tx([{ sql: 'UPDATE athena_link SET deleted = 1 WHERE id = ?', bind: [id] }, outbox('athena_link', id, { deleted: 1 }, true)]);
+}
+
+export async function listGroups(): Promise<Group[]> {
+  const gs = await db.select<{ id: string; kind: 'collection' | 'list'; name: string }>('SELECT id, kind, name FROM athena_group WHERE deleted = 0 ORDER BY created_at');
+  const ms = await db.select<{ id: string; group_id: string; item_id: string; position: number }>('SELECT m.id, m.group_id, m.item_id, m.position FROM athena_member m JOIN athena_item i ON i.id = m.item_id AND i.deleted = 0 WHERE m.deleted = 0 ORDER BY m.position');
+  return gs.map((g) => ({ ...g, items: ms.filter((m) => m.group_id === g.id).map((m) => ({ memberId: m.id, itemId: m.item_id, position: m.position })) }));
+}
+export async function addGroup(id: string, kind: 'collection' | 'list', name: string): Promise<void> {
+  const f = { kind, name: name.trim(), created_at: Date.now(), deleted: 0 };
+  await db.tx([{ sql: 'INSERT OR IGNORE INTO athena_group (id, kind, name, created_at, deleted) VALUES (?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('athena_group', id, f)]);
+}
+export async function addMember(groupId: string, itemId: string): Promise<void> {
+  const id = derivedId('athena-member', groupId, itemId);
+  const [{ p }] = (await db.select<{ p: number }>('SELECT coalesce(max(position), 0) + 1 AS p FROM athena_member WHERE group_id = ? AND deleted = 0', [groupId])) as [{ p: number }];
+  const f = { group_id: groupId, item_id: itemId, position: p, deleted: 0 };
+  await db.tx([{ sql: 'INSERT INTO athena_member (id, group_id, item_id, position, deleted) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET deleted = 0, position = CASE WHEN athena_member.deleted = 1 THEN excluded.position ELSE athena_member.position END', bind: [id, ...Object.values(f)] }, outbox('athena_member', id, f)]);
+}
+export async function removeMember(memberId: string): Promise<void> {
+  await db.tx([{ sql: 'UPDATE athena_member SET deleted = 1 WHERE id = ?', bind: [memberId] }, outbox('athena_member', memberId, { deleted: 1 }, true)]);
+}
+/** Swaps two members' positions (Move up / Move down). */
+export async function swapMembers(a: { memberId: string; position: number }, b: { memberId: string; position: number }): Promise<void> {
+  await db.tx([
+    { sql: 'UPDATE athena_member SET position = ? WHERE id = ?', bind: [b.position, a.memberId] }, outbox('athena_member', a.memberId, { position: b.position }),
+    { sql: 'UPDATE athena_member SET position = ? WHERE id = ?', bind: [a.position, b.memberId] }, outbox('athena_member', b.memberId, { position: a.position })
+  ]);
 }

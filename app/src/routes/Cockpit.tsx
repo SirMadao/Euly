@@ -8,7 +8,8 @@ import { readout, useSession } from './Sanctuary';
 import { useTracker } from './Academy';
 import { SUBJECT_TABS, countdown, londonDate, reviseNext } from '@euly/shared';
 import { listEvidence, listExams, listStudios } from '../db/repo';
-import { practiceSuggestions } from '@euly/shared';
+import { practiceSuggestions, quoteOfDay } from '@euly/shared';
+import { listQuotes } from './Athena';
 
 export function Cockpit() {
   const now = useNow(1000);
@@ -70,6 +71,7 @@ export function Cockpit() {
           <ForgeSuggestions />
         </div>
       </div>
+      <DailyQuote dayStart={dayStart} />
       <QuickCapture />
     </div>
   );
@@ -152,5 +154,18 @@ function ForgeSuggestions() {
         <ol className="m-0 pl-[var(--space-lg)]">{s.data.items.map((i) => <li key={i.studio + i.skill}>{i.skill} <span className="text-text-muted text-[length:var(--size-caption)]">· {i.studio} · Ready to demonstrate</span></li>)}</ol>
       )}
     </Panel>
+  );
+}
+
+function DailyQuote({ dayStart }: { dayStart: number }) {
+  const quotes = useLive(listQuotes);
+  // One quote per learning day, steady across reloads, cycling through all before repeating.
+  const q = quoteOfDay((quotes.data ?? []).filter((x) => x.inCockpit), Math.floor((dayStart + 6 * 3600000) / 86400000));
+  if (!q) return null;
+  return (
+    <figure className="m-0 rounded-panel bg-surface p-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">
+      <blockquote className="m-0 whitespace-pre-wrap">“{q.text}”</blockquote>
+      <figcaption className="text-text-muted text-[length:var(--size-caption)]">{q.attribution} · <a href="#/athena">Open in Athena</a></figcaption>
+    </figure>
   );
 }

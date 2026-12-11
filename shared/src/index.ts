@@ -6,3 +6,4 @@ export * from './xp';
 export * from './schema';
 export * from './academy';
 export * from './forge';
+export * from './athena';
