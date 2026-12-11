@@ -74,6 +74,13 @@ export function totalXp(ledger: LedgerEntry[]): number {
   }
   let xp = 0;
   for (const ms of perDay.values()) xp += dailyFocusXp(Math.floor(ms / 60000));
+  return xp + questXp(unique.values());
+}
+
+/** Quest rewards in the ledger (current rule version), counted once per id. Units are XP. */
+export function questXp(entries: Iterable<LedgerEntry>): number {
+  let xp = 0;
+  for (const e of entries) if (e.ruleId === 'quest' && e.ruleVersion === 1) xp += e.units;
   return xp;
 }
 
