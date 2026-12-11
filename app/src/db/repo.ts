@@ -1,7 +1,7 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  focusLedger, questLedger, eligibleSpans, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
+  focusLedger, questLedger, eligibleSpans, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, demonstrationHistory, type Demonstration, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
@@ -1247,6 +1247,74 @@ export async function focusFacts(now: number): Promise<{ all: Interval[]; settle
 export async function rewardFacts(): Promise<{ settled: Interval[]; off: OffPeriod[] }> {
   const st = await settledState(Date.now());
   return { settled: st.baseline, off: st.off };
+}
+
+// ---------- Ascension ----------
+
+/** Attributes, seeding the five starters (stable ids) the first time. */
+export async function listAttributes(): Promise<Attribute[]> {
+  const now = Date.now();
+  const have = await db.select<{ n: number }>('SELECT count(*) AS n FROM asc_attribute');
+  if (!have[0]!.n) {
+    await db.tx(STARTER_ATTRIBUTES.flatMap((name, i) => {
+      const id = attributeId(name);
+      const f = { name, position: i, retired: 0, created_at: now, updated_at: now, deleted: 0 };
+      return [{ sql: 'INSERT OR IGNORE INTO asc_attribute (id, name, position, retired, created_at, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('asc_attribute', id, f)];
+    }));
+  }
+  return (await db.select<{ id: string; name: string; position: number; retired: number }>('SELECT id, name, position, retired FROM asc_attribute WHERE deleted = 0 ORDER BY position, name'))
+    .map((r) => ({ id: r.id, name: r.name, position: r.position, retired: r.retired === 1 }));
+}
+/** Rename (guarded on the name shown) or create an attribute. An id never changes, so history stays addressable. */
+export async function saveAttribute(a: { id?: string; name: string; before?: string }): Promise<boolean> {
+  const now = Date.now();
+  const name = a.name.trim();
+  if (a.id) return db.tx([{ sql: 'UPDATE asc_attribute SET name = ?, updated_at = ? WHERE id = ? AND name = ?', bind: [name, now, a.id, a.before ?? ''] }, outbox('asc_attribute', a.id, { name, updated_at: now })], true);
+  const id = newId();
+  const pos = (await db.select<{ p: number }>('SELECT coalesce(max(position), -1) + 1 AS p FROM asc_attribute'))[0]!.p;
+  const f = { name, position: pos, retired: 0, created_at: now, updated_at: now, deleted: 0 };
+  return db.tx([{ sql: 'INSERT INTO asc_attribute (id, name, position, retired, created_at, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('asc_attribute', id, f)], true);
+}
+/** Retire from new mappings (or bring back). Its history and units stay. */
+export async function setAttributeRetired(id: string, retired: boolean): Promise<void> {
+  const now = Date.now();
+  await db.tx([{ sql: 'UPDATE asc_attribute SET retired = ?, updated_at = ? WHERE id = ?', bind: [retired ? 1 : 0, now, id] }, outbox('asc_attribute', id, { retired: retired ? 1 : 0, updated_at: now })]);
+}
+export async function listMappings(): Promise<Mapping[]> {
+  return (await db.select<{ id: string; family: Family; scope: string | null; shares: string; effective_from: number }>('SELECT id, family, scope, shares, effective_from FROM asc_mapping ORDER BY effective_from'))
+    .map((r) => ({ id: r.id, family: r.family, scope: r.scope, shares: JSON.parse(r.shares) as Record<string, number>, effectiveFrom: r.effective_from }));
+}
+/** Save new mapping versions, effective from now (changes apply going forward). Empty shares unmap a source. */
+export async function saveMappings(list: Array<{ family: Family; scope: string | null; shares: Record<string, number> }>): Promise<void> {
+  const now = Date.now();
+  await db.tx(list.flatMap((m) => {
+    const id = newId();
+    const f = { family: m.family, scope: m.scope, shares: JSON.stringify(m.shares), effective_from: now, created_at: now };
+    return [{ sql: 'INSERT INTO asc_mapping (id, family, scope, shares, effective_from, created_at) VALUES (?, ?, ?, ?, ?, ?)', bind: [id, f.family, f.scope, f.shares, f.effective_from, f.created_at] }, outbox('asc_mapping', id, f)];
+  }));
+}
+
+/** Every eligible source event for Ascension, from the same settled facts as XP. */
+export async function ascensionSources(now: number): Promise<{ events: SourceEvent[]; off: OffPeriod[]; running: boolean; names: Map<string, string> }> {
+  const st = await settledState(now);
+  const acts = await listActivities(true);
+  const names = new Map<string, string>(acts.map((a) => [a.id, a.name]));
+  const spans = eligibleSpans(st.baseline, st.off, now);
+  const topics = new Map((await listSnapshots()).flatMap((sn) => parseTab(sn.subject, sn.rows).topics).map((t) => [t.id, `${t.ref} ${t.name}`.trim()]));
+  const reviews = (await db.select<{ topic_id: string; subject: string; at: number }>('SELECT topic_id, subject, at FROM academy_review')).map((r) => ({ topicId: r.topic_id, subject: r.subject, at: r.at, name: topics.get(r.topic_id) }));
+  const studios = await db.select<{ id: string; name: string }>('SELECT id, name FROM studio');
+  const demos = (await Promise.all(studios.map(async (s) => (await studioDemonstrations(s.id)).map((d) => ({ studioId: s.id, studioName: s.name, skill: d.skill, name: d.name, at: d.at }))))).flat();
+  for (const s of studios) names.set(s.id, s.name);
+  const items = await db.select<{ id: string; title: string; type: string }>('SELECT id, title, type FROM athena_item');
+  for (const i of items) names.set(i.id, i.title);
+  const events = [
+    ...sanctuaryEvents(spans, (id) => names.get(id) ?? 'Activity'),
+    ...academyEvents(reviews),
+    ...forgeEvents(demos),
+    ...athenaEvents((await readingHistory()).map((h) => ({ itemId: h.itemId, observedAt: h.observedAt, status: h.status })), new Map(items.map((i) => [i.id, i])))
+  ];
+  const running = st.sessions.some((x) => x.endedAt === null) || st.pending.size > 0;
+  return { events, off: st.off, running, names };
 }
 
 // ---------- Mission Control ----------

@@ -437,6 +437,31 @@ CREATE TABLE academy_review (
 );
 CREATE INDEX academy_review_at ON academy_review (at);
 `
+  },
+  {
+    // Ascension (design/screens/ascension.md): attributes and versioned mappings. A mapping row is
+    // one version, effective from its instant; attributed units are derived, never stored or synced.
+    version: 13,
+    sql: `
+CREATE TABLE asc_attribute (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  retired INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE asc_mapping (
+  id TEXT PRIMARY KEY,
+  family TEXT NOT NULL,
+  scope TEXT,
+  shares TEXT NOT NULL,
+  effective_from INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX asc_mapping_source ON asc_mapping (family, scope, effective_from);
+`
   }
 ];
 
