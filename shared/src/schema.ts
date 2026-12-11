@@ -370,6 +370,58 @@ CREATE TABLE athena_progress (
 );
 CREATE INDEX athena_progress_item ON athena_progress (item_id, observed_at);
 `
+  },
+  {
+    // Mission Control (design/screens/mission-control.md): goals and their ordered milestones
+    // (each with a JSON source: Academy coverage, Sanctuary time, a Forge criterion or measure),
+    // weekly intentions and the daily top three.
+    version: 11,
+    sql: `
+CREATE TABLE mc_goal (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  horizon TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL DEFAULT '',
+  position INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE mc_milestone (
+  id TEXT PRIMARY KEY,
+  goal_id TEXT NOT NULL REFERENCES mc_goal (id),
+  position INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  source TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX mc_milestone_goal ON mc_milestone (goal_id, position);
+CREATE TABLE mc_intention (
+  id TEXT PRIMARY KEY,
+  week TEXT NOT NULL,
+  milestone_id TEXT,
+  title TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX mc_intention_week ON mc_intention (week);
+CREATE TABLE mc_priority (
+  id TEXT PRIMARY KEY,
+  day TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  deferred_to TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX mc_priority_day ON mc_priority (day);
+`
   }
 ];
 

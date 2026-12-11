@@ -7,6 +7,8 @@ import {
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
   observeTopics, readingChanged, cleanQuoteText, type AcademyObservation, type TopicObs, type ReadingObs,
   type Interval, type LedgerEntry, type Op, type Session
+,
+  TOP, type Goal, type Milestone, type MilestoneSource, type Priority, type PriorityOrigin, type PriorityStatus
 } from '@euly/shared';
 import { db } from './client';
 import type { Stmt } from './protocol';
@@ -1230,4 +1232,107 @@ export async function focusFacts(now: number): Promise<{ all: Interval[]; settle
 export async function rewardFacts(): Promise<{ settled: Interval[]; off: OffPeriod[] }> {
   const st = await settledState(Date.now());
   return { settled: st.baseline, off: st.off };
+}
+
+// ---------- Mission Control ----------
+
+type GoalRow = { id: string; title: string; horizon: string; outcome: string; position: number };
+export async function listGoals(): Promise<Goal[]> {
+  return db.select<GoalRow>('SELECT id, title, horizon, outcome, position FROM mc_goal WHERE deleted = 0 ORDER BY position, created_at');
+}
+export async function saveGoal(g: { id: string; title: string; horizon: string; outcome: string }, isNew: boolean): Promise<void> {
+  const now = Date.now();
+  if (isNew) {
+    const [{ n }] = (await db.select<{ n: number }>('SELECT coalesce(max(position), 0) AS n FROM mc_goal')) as [{ n: number }];
+    const f = { title: g.title.trim(), horizon: g.horizon.trim(), outcome: g.outcome.trim(), position: n + 1, created_at: now, updated_at: now, deleted: 0 };
+    await db.tx([{ sql: `INSERT INTO mc_goal (id, ${Object.keys(f).join(', ')}) VALUES (?, ${Object.keys(f).map(() => '?').join(', ')})`, bind: [g.id, ...Object.values(f)] }, outbox('mc_goal', g.id, f)]);
+  } else {
+    const f = { title: g.title.trim(), horizon: g.horizon.trim(), outcome: g.outcome.trim(), updated_at: now };
+    await db.tx([{ sql: 'UPDATE mc_goal SET title = ?, horizon = ?, outcome = ?, updated_at = ? WHERE id = ?', bind: [...Object.values(f), g.id] }, outbox('mc_goal', g.id, f)]);
+  }
+}
+/** Delete a goal with its milestones; plan items that pointed at them keep their text. */
+export async function deleteGoal(id: string): Promise<void> {
+  const now = Date.now();
+  const ms = await db.select<{ id: string }>('SELECT id FROM mc_milestone WHERE goal_id = ? AND deleted = 0', [id]);
+  await db.tx([
+    { sql: 'UPDATE mc_goal SET deleted = 1, updated_at = ? WHERE id = ?', bind: [now, id] }, outbox('mc_goal', id, { deleted: 1, updated_at: now }, true),
+    ...ms.flatMap((m) => [{ sql: 'UPDATE mc_milestone SET deleted = 1, updated_at = ? WHERE id = ?', bind: [now, m.id] }, outbox('mc_milestone', m.id, { deleted: 1, updated_at: now }, true)])
+  ]);
+}
+
+export async function listMilestones(): Promise<Milestone[]> {
+  return (await db.select<{ id: string; goal_id: string; position: number; title: string; source: string }>('SELECT id, goal_id, position, title, source FROM mc_milestone WHERE deleted = 0 ORDER BY position, created_at'))
+    .map((r) => ({ id: r.id, goalId: r.goal_id, position: r.position, title: r.title, source: JSON.parse(r.source) as MilestoneSource }));
+}
+export async function saveMilestone(m: { id: string; goalId: string; title: string; source: MilestoneSource }, isNew: boolean): Promise<void> {
+  const now = Date.now();
+  if (isNew) {
+    const [{ n }] = (await db.select<{ n: number }>('SELECT coalesce(max(position), 0) AS n FROM mc_milestone WHERE goal_id = ?', [m.goalId])) as [{ n: number }];
+    const f = { goal_id: m.goalId, position: n + 1, title: m.title.trim(), source: JSON.stringify(m.source), created_at: now, updated_at: now, deleted: 0 };
+    await db.tx([{ sql: `INSERT INTO mc_milestone (id, ${Object.keys(f).join(', ')}) VALUES (?, ${Object.keys(f).map(() => '?').join(', ')})`, bind: [m.id, ...Object.values(f)] }, outbox('mc_milestone', m.id, f)]);
+  } else {
+    const f = { title: m.title.trim(), source: JSON.stringify(m.source), updated_at: now };
+    await db.tx([{ sql: 'UPDATE mc_milestone SET title = ?, source = ?, updated_at = ? WHERE id = ?', bind: [...Object.values(f), m.id] }, outbox('mc_milestone', m.id, f)]);
+  }
+}
+export async function deleteMilestone(id: string): Promise<void> {
+  const now = Date.now();
+  await db.tx([{ sql: 'UPDATE mc_milestone SET deleted = 1, updated_at = ? WHERE id = ?', bind: [now, id] }, outbox('mc_milestone', id, { deleted: 1, updated_at: now }, true)]);
+}
+/** Write new positions (reordering is presentation only). */
+export async function reposition(table: 'mc_goal' | 'mc_milestone' | 'mc_priority', moves: Array<{ id: string; position: number }>): Promise<void> {
+  const now = Date.now();
+  await db.tx(moves.flatMap((m) => [{ sql: `UPDATE ${table} SET position = ?, updated_at = ? WHERE id = ?`, bind: [m.position, now, m.id] }, outbox(table, m.id, { position: m.position, updated_at: now })]));
+}
+
+export type Intention = { id: string; week: string; milestoneId: string | null; title: string };
+export async function listIntentions(week: string): Promise<Intention[]> {
+  return (await db.select<{ id: string; week: string; milestone_id: string | null; title: string }>('SELECT id, week, milestone_id, title FROM mc_intention WHERE week = ? AND deleted = 0 ORDER BY created_at', [week]))
+    .map((r) => ({ id: r.id, week: r.week, milestoneId: r.milestone_id, title: r.title }));
+}
+export async function addIntention(id: string, week: string, title: string, milestoneId: string | null): Promise<void> {
+  const now = Date.now();
+  const f = { week, milestone_id: milestoneId, title: title.trim(), created_at: now, updated_at: now, deleted: 0 };
+  await db.tx([{ sql: 'INSERT OR IGNORE INTO mc_intention (id, week, milestone_id, title, created_at, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('mc_intention', id, f)]);
+}
+export async function deleteIntention(id: string): Promise<void> {
+  const now = Date.now();
+  await db.tx([{ sql: 'UPDATE mc_intention SET deleted = 1, updated_at = ? WHERE id = ?', bind: [now, id] }, outbox('mc_intention', id, { deleted: 1, updated_at: now }, true)]);
+}
+
+/** Priorities from `since` (a learning-day key) on, so today's list and earlier open items can be shown. */
+export async function listPriorities(since: string): Promise<Priority[]> {
+  return (await db.select<{ id: string; day: string; position: number; title: string; origin: string; status: PriorityStatus; deferred_to: string | null }>(
+    'SELECT id, day, position, title, origin, status, deferred_to FROM mc_priority WHERE day >= ? AND deleted = 0 ORDER BY day, position', [since]
+  )).map((r) => ({ id: r.id, day: r.day, position: r.position, title: r.title, origin: JSON.parse(r.origin) as PriorityOrigin, status: r.status, deferredTo: r.deferred_to }));
+}
+/**
+ * Put an action on a day's list. With three already, `replace` names the one it takes the place
+ * of (removed from the list). The guard keeps two windows from making a fourth.
+ */
+export async function addPriority(id: string, day: string, title: string, origin: PriorityOrigin, replace: string | null): Promise<boolean> {
+  const now = Date.now();
+  const stmts: Stmt[] = [];
+  if (replace) stmts.push({ sql: 'UPDATE mc_priority SET deleted = 1, updated_at = ? WHERE id = ? AND deleted = 0', bind: [now, replace], must: true }, outbox('mc_priority', replace, { deleted: 1, updated_at: now }, true));
+  const f = { day, title: title.trim(), origin: JSON.stringify(origin), status: 'open', deferred_to: null, created_at: now, updated_at: now, deleted: 0 };
+  stmts.push(
+    {
+      sql: `INSERT INTO mc_priority (id, day, position, title, origin, status, deferred_to, created_at, updated_at, deleted)
+            SELECT ?, ?, coalesce((SELECT max(position) FROM mc_priority WHERE day = ? AND deleted = 0 AND status <> 'deferred'), 0) + 1, ?, ?, ?, ?, ?, ?, ?
+            WHERE (SELECT count(*) FROM mc_priority WHERE day = ? AND deleted = 0 AND status <> 'deferred') < ${TOP}`,
+      bind: [id, day, day, f.title, f.origin, f.status, f.deferred_to, now, now, 0, day], must: true
+    },
+    outbox('mc_priority', id, f)
+  );
+  return db.tx(stmts);
+}
+export async function setPriorityStatus(p: Priority, status: PriorityStatus, deferredTo: string | null = null): Promise<void> {
+  const now = Date.now();
+  const stmts: Stmt[] = [{ sql: 'UPDATE mc_priority SET status = ?, deferred_to = ?, updated_at = ? WHERE id = ?', bind: [status, deferredTo, now, p.id] }, outbox('mc_priority', p.id, { status, deferred_to: deferredTo, updated_at: now })];
+  await db.tx(stmts);
+}
+export async function removePriority(id: string): Promise<void> {
+  const now = Date.now();
+  await db.tx([{ sql: 'UPDATE mc_priority SET deleted = 1, updated_at = ? WHERE id = ?', bind: [now, id] }, outbox('mc_priority', id, { deleted: 1, updated_at: now }, true)]);
 }

@@ -22,6 +22,14 @@ function dayBounds(now: number) {
   return { day: londonDate(now), from, to: londonInstant(next.y, next.mo, next.d, 0) };
 }
 
+/** Today's events from the saved agenda, if it was read today from the calendars now chosen; else null. */
+export async function cachedToday(now: number): Promise<CalEvent[] | null> {
+  const [sel, raw] = await Promise.all([getMeta(CAL_SELECTED), getMeta(CAL_CACHE)]);
+  if (!sel || !raw) return null;
+  const c = JSON.parse(raw) as Cache;
+  return c.selection === selectionKey(JSON.parse(sel) as CalendarInfo[]) && c.day === dayBounds(now).day ? c.events : null;
+}
+
 export async function refreshCalendar(now = Date.now()): Promise<void> {
   const sel = await getMeta(CAL_SELECTED);
   if (!sel) return;

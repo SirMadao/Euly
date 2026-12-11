@@ -15,3 +15,4 @@ export * from './calendar';
 export * from './quests';
 export * from './topicReview';
 export * from './observatory';
+export * from './mission';
