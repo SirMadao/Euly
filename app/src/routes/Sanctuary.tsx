@@ -61,7 +61,12 @@ export function Sanctuary() {
   const today = useLive(() => sessionsBetween(dayStart, dayEnd), [dayStart]);
   const { session, intervals, state, completed, clearCompleted, error } = useSession(now);
 
-  const [selected, setSelected] = useState<string | null>(null);
+  // Forge's "Practise" preselects its activity; the timer still starts only on Start.
+  const [selected, setSelected] = useState<string | null>(() => {
+    const id = sessionStorage.getItem('euly-preselect');
+    sessionStorage.removeItem('euly-preselect');
+    return id;
+  });
   const [mode, setMode] = useState<Mode>('stopwatch');
   const [focusMin, setFocusMin] = useState('25');
   const [breakMin, setBreakMin] = useState('5');

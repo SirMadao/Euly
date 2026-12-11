@@ -7,7 +7,8 @@ import { clock, duration } from '../ui/format';
 import { readout, useSession } from './Sanctuary';
 import { useTracker } from './Academy';
 import { SUBJECT_TABS, countdown, londonDate, reviseNext } from '@euly/shared';
-import { listExams } from '../db/repo';
+import { listEvidence, listExams, listStudios } from '../db/repo';
+import { practiceSuggestions } from '@euly/shared';
 
 export function Cockpit() {
   const now = useNow(1000);
@@ -63,9 +64,7 @@ export function Cockpit() {
         </Panel>
         <div className="flex flex-col gap-[var(--space-xl)]">
           <AcademyPriorities now={now} />
-          <Panel title="Forge practice suggestions" description="Arrives with Forge in week 3.">
-            <p className="m-0 text-text-muted">Not built yet.</p>
-          </Panel>
+          <ForgeSuggestions />
         </div>
       </div>
       <QuickCapture />
@@ -130,6 +129,24 @@ function AcademyPriorities({ now }: { now: number }) {
             <li key={r.topic.id}>{r.topic.name} <span className="text-text-muted text-[length:var(--size-caption)]">· {title(r.topic.subject)} · {r.reason}</span></li>
           ))}
         </ol>
+      )}
+    </Panel>
+  );
+}
+
+async function forgeSuggestions() {
+  const studios = await listStudios();
+  const out: Array<{ studio: string; skill: string }> = [];
+  for (const st of studios) for (const sk of practiceSuggestions(st.def, await listEvidence(st.id)).slice(0, 1)) out.push({ studio: st.name, skill: sk.name });
+  return { studios: studios.length, items: out.slice(0, 3) };
+}
+
+function ForgeSuggestions() {
+  const s = useLive(forgeSuggestions);
+  return (
+    <Panel title="Forge practice suggestions" actions={<a href="#/forge" className="text-accent">Open Forge</a>}>
+      {!s.data ? <p className="m-0 text-text-muted">Loading…</p> : s.data.studios === 0 ? <p className="m-0 text-text-muted">Create a studio in Forge.</p> : s.data.items.length === 0 ? <p className="m-0 text-text-muted">No practice suggestions.</p> : (
+        <ol className="m-0 pl-[var(--space-lg)]">{s.data.items.map((i) => <li key={i.studio + i.skill}>{i.skill} <span className="text-text-muted text-[length:var(--size-caption)]">· {i.studio} · Ready to demonstrate</span></li>)}</ol>
       )}
     </Panel>
   );

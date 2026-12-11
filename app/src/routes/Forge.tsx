@@ -1,0 +1,387 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  SKILL_LABEL, TEMPLATES, allSkills, criterionMet, focusSpans, focusTotals, learningDayStart, londonDate, newId,
+  nextLearningDayStart, skillStatuses, validateDef, type Criterion, type Skill, type StudioDef
+} from '@euly/shared';
+import { Play } from 'lucide-react';
+import {
+  addEvidence, addMeasurement, createStudio, listActivities, listEvidence, listMeasurements, listStudios, sessionsBetween,
+  sessionsForActivity, type Studio
+} from '../db/repo';
+import { useLive, useNow } from '../ui/hooks';
+import { Alert, Button, Field, Panel, Swatch, activeCard, inputClass } from '../ui/kit';
+import { duration, time } from '../ui/format';
+import { SUBJECT_COLOURS, type SubjectColour } from '../styles/subjects';
+import { useSession } from './Sanctuary';
+
+const longDate = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+export function Forge() {
+  const studios = useLive(listStudios);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  if (!studios.data) return <p className="text-text-muted">Loading…</p>;
+  const list = studios.data;
+  const studio = list.find((s) => s.id === current) ?? list[0] ?? null;
+  return (
+    <div className="flex flex-col gap-[var(--space-xl)]">
+      <nav aria-label="Studios" className="flex flex-wrap gap-[var(--space-sm)]">
+        {list.map((s) => {
+          const cur = !creating && s.id === studio?.id;
+          return (
+            <button key={s.id} type="button" aria-current={cur ? 'true' : undefined} onClick={() => { setCurrent(s.id); setCreating(false); }}
+              className={`min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control border cursor-pointer text-text ${cur ? 'border-accent bg-surface-raised' : 'border-border bg-transparent'}`}>
+              {s.name}{cur && <span className="sr-only"> (current)</span>}
+            </button>
+          );
+        })}
+        <Button variant={list.length ? 'secondary' : 'primary'} onClick={() => setCreating(true)}>Create studio</Button>
+      </nav>
+      {creating || !studio ? (
+        <CreateStudio onDone={(id) => { setCreating(false); if (id) setCurrent(id); }} canCancel={list.length > 0 || creating} />
+      ) : (
+        <StudioHome key={studio.id} studio={studio} />
+      )}
+    </div>
+  );
+}
+
+// ---------------- studio home ----------------
+
+function StudioHome({ studio }: { studio: Studio }) {
+  const now = useNow(1000);
+  const today = londonDate(now);
+  const acts = useLive(() => listActivities(true));
+  const activity = acts.data?.find((a) => a.id === studio.activityId) ?? null;
+  const evidence = useLive(() => listEvidence(studio.id), [studio.id]);
+  const measurements = useLive(() => listMeasurements(studio.id), [studio.id]);
+  const log = useLive(() => (studio.activityId ? sessionsForActivity(studio.activityId) : Promise.resolve({ sessions: [], intervals: [] })), [studio.activityId]);
+  const dayStart = learningDayStart(now);
+  const todays = useLive(() => sessionsBetween(dayStart, nextLearningDayStart(dayStart)), [dayStart]);
+  const { session, state } = useSession(now);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [studio.id]);
+
+  const statuses = useMemo(() => skillStatuses(studio.def, evidence.data ?? []), [studio.def, evidence.data]);
+  const practiceToday = useMemo(() => {
+    if (!todays.data || !studio.activityId) return null;
+    return focusTotals(focusSpans(todays.data.intervals, dayStart, nextLearningDayStart(dayStart), now)).byActivity[studio.activityId] ?? 0;
+  }, [todays.data, studio.activityId, dayStart, now]);
+  const running = state.kind !== 'idle' && state.kind !== 'complete';
+  const here = running && session?.activityId === studio.activityId;
+
+  function practise() {
+    if (studio.activityId) sessionStorage.setItem('euly-preselect', studio.activityId);
+    location.hash = '#/sanctuary';
+  }
+
+  return (
+    <div className="flex flex-col gap-[var(--space-xl)]">
+      <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
+        <h2 ref={heading} tabIndex={-1} className="flex items-center gap-[var(--space-sm)]">{activity && <Swatch colour={activity.colour} />}{studio.name}</h2>
+        {running && !here ? (
+          <a href="#/sanctuary">Open current session</a>
+        ) : (
+          <Button variant="primary" icon={<Play aria-hidden className="icon icon-sm" />} onClick={practise}>{here ? 'Open session' : 'Practise'}</Button>
+        )}
+      </div>
+      <div className="grid gap-[var(--space-xl)] xl:grid-cols-3">
+        <Panel title="Skill roadmap" className="xl:col-span-2">
+          <ol className="m-0 p-0 list-none flex flex-col gap-[var(--space-lg)]">
+            {studio.def.stages.map((st, i) => (
+              <li key={st.key}>
+                <h3 className="text-[length:var(--size-body)] text-text-muted mb-[var(--space-sm)]">Stage {i + 1} · {st.name}</h3>
+                {st.skills.length === 0 ? <p className="m-0 text-text-muted">No skills in this stage yet.</p> : (
+                  <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
+                    {st.skills.map((sk) => <SkillRow key={sk.key} studio={studio} skill={sk} status={statuses.get(sk.key)!} statuses={statuses} evidence={evidence.data ?? []} today={today} />)}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ol>
+        </Panel>
+        <div className="flex flex-col gap-[var(--space-xl)]">
+          <Panel title="Effort this learning day" style={here && state.kind === 'focusing' && activity ? activeCard(activity.colour) : undefined}>
+            <div><p className="m-0 text-text-muted">Practice</p><p className="m-0 clock text-[length:var(--size-page)]">{practiceToday === null ? '—' : duration(practiceToday)}</p></div>
+            <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Studio XP unavailable: XP is earned across all activities and isn't split by studio yet.</p>
+            {here && <p className="m-0">{state.kind === 'focusing' ? 'Focusing now' : 'On a break'} · <a href="#/sanctuary">Sanctuary</a></p>}
+          </Panel>
+          <Panel title="Practice log">
+            {!log.data?.sessions.length ? <p className="m-0 text-text-muted">No practice recorded.</p> : (
+              <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
+                {log.data.sessions.map((s) => {
+                  const ivs = log.data!.intervals.filter((i) => i.sessionId === s.id);
+                  const end = s.endedAt ?? now;
+                  const focus = focusTotals(focusSpans(ivs, s.startedAt, end + 1, now)).total;
+                  const brk = ivs.filter((i) => i.phase === 'break').reduce((a, i) => a + ((i.endAt ?? now) - i.startAt), 0);
+                  return (
+                    <li key={s.id} className="flex flex-wrap gap-x-[var(--space-sm)]">
+                      <span>{new Date(s.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} {time(s.startedAt)}</span>
+                      <span className="clock">{duration(focus)}</span>
+                      {brk > 0 && <span className="text-text-muted">· break {duration(brk)} (not counted)</span>}
+                      {s.endedAt === null && <span className="text-text-muted">· running</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Panel>
+        </div>
+      </div>
+      <div className="grid gap-[var(--space-xl)] xl:grid-cols-3">
+        <Measurements studio={studio} list={measurements.data ?? []} today={today} />
+        <Panel title="Resources from Athena"><p className="m-0 text-text-muted">No linked resources. Athena is being built next.</p></Panel>
+        <Panel title="Milestones and achievements"><p className="m-0 text-text-muted">No milestones yet.</p></Panel>
+      </div>
+    </div>
+  );
+}
+
+function SkillRow({ studio, skill, status, statuses, evidence, today }: { studio: Studio; skill: Skill; status: 'blocked' | 'ready' | 'demonstrated'; statuses: Map<string, string>; evidence: Awaited<ReturnType<typeof listEvidence>>; today: string }) {
+  const [open, setOpen] = useState(false);
+  const [recording, setRecording] = useState<Criterion | null>(null);
+  const byKey = new Map(allSkills(studio.def).map((s) => [s.key, s]));
+  const unmet = skill.requires.filter((r) => statuses.get(r) !== 'demonstrated');
+  const tone = status === 'demonstrated' ? 'var(--success)' : status === 'ready' ? 'var(--accent)' : 'var(--text-muted)';
+  return (
+    <li className="rounded-control border border-border p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
+      <div className="flex flex-wrap items-baseline gap-x-[var(--space-md)]">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex-1 text-left bg-transparent border-0 p-0 text-text cursor-pointer font-[number:var(--weight-medium)]">{skill.name}</button>
+        <span className="text-[length:var(--size-caption)]" style={{ color: tone }}>{SKILL_LABEL[status]}</span>
+      </div>
+      {status === 'blocked' && (
+        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Requires: {unmet.map((r) => byKey.get(r)?.name ?? r).join(', ')}</p>
+      )}
+      {open && (
+        <ul className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-sm)]">
+          {skill.criteria.length === 0 && <li className="text-text-muted">No criteria yet, so this skill can't be demonstrated.</li>}
+          {skill.criteria.map((c) => {
+            const met = criterionMet(c, skill.key, evidence);
+            const all = evidence.filter((e) => e.skill === skill.key && e.criterion === c.key);
+            return (
+              <li key={c.key} className="flex flex-col gap-[var(--space-xs)]">
+                <span><span className="text-text-muted">Criterion:</span> {c.text}</span>
+                <span className="text-text-muted text-[length:var(--size-caption)]">Expected evidence: {c.evidence}</span>
+                {all.length === 0 ? <span className="text-text-muted">No evidence yet.</span> : all.map((e) => (
+                  <span key={e.id} className="text-[length:var(--size-caption)]">
+                    {longDate(e.observedOn)}{e.value !== null && ` · ${e.value}`} · {e.note || 'No note'}{e.reference && <> · <a href={/^https?:\/\//.test(e.reference) ? e.reference : undefined} target="_blank" rel="noreferrer">{e.reference}</a></>}
+                    {e.selfAssessed && ' · Self-assessed'}{met?.id === e.id && <span style={{ color: 'var(--success)' }}> · Meets criterion</span>}
+                  </span>
+                ))}
+                {recording?.key === c.key ? (
+                  <EvidenceForm studio={studio} skill={skill} criterion={c} today={today} onDone={() => setRecording(null)} />
+                ) : status !== 'blocked' && <Button variant="link" className="self-start" onClick={() => setRecording(c)}>Record evidence</Button>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function EvidenceForm({ studio, skill, criterion, today, onDone }: { studio: Studio; skill: Skill; criterion: Criterion; today: string; onDone: () => void }) {
+  const [id] = useState(newId);
+  const measure = criterion.measure ? studio.def.measures.find((m) => m.key === criterion.measure!.key) : undefined;
+  const [date, setDate] = useState(today);
+  const [note, setNote] = useState('');
+  const [reference, setReference] = useState('');
+  const [value, setValue] = useState('');
+  const [self, setSelf] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <form className="flex flex-col gap-[var(--space-sm)] rounded-control bg-canvas p-[var(--space-md)]" onSubmit={async (e) => {
+      e.preventDefault();
+      if (!note.trim() && !reference.trim()) return setErr('Describe what you demonstrated or link to it.');
+      if (measure && !/^\d+(\.\d+)?$/.test(value)) return setErr(`Enter the ${measure.name.toLowerCase()} in ${measure.unit}.`);
+      if (date > today) return setErr('The date can’t be in the future.');
+      try {
+        await addEvidence(id, studio, { skill: skill.key, criterion: criterion.key, observedOn: date, note, reference, selfAssessed: self, value: measure ? Number(value) : null, measureKey: measure?.key ?? null });
+        onDone();
+      } catch (x) { setErr(`Not saved: ${(x as Error).message}. Your entry is still here.`); }
+    }}>
+      <Field label="What you demonstrated" error={err}><textarea rows={2} className={`${inputClass} py-[var(--space-sm)]`} value={note} onChange={(e) => setNote(e.target.value)} autoFocus /></Field>
+      <div className="grid gap-[var(--space-sm)] sm:grid-cols-2">
+        <Field label="Date observed"><input type="date" max={today} className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        {measure && <Field label={`${measure.name} (${measure.unit})${criterion.measure?.atLeast !== undefined ? `, target ${criterion.measure.atLeast}` : ''}`}><input inputMode="decimal" className={inputClass} value={value} onChange={(e) => setValue(e.target.value)} /></Field>}
+        <Field label="Link or reference (optional)"><input className={inputClass} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
+      </div>
+      <label className="flex items-center gap-[var(--space-xs)]"><input type="checkbox" checked={self} onChange={(e) => setSelf(e.target.checked)} />Self-assessed</label>
+      <div className="flex gap-[var(--space-sm)]"><Button variant="primary" type="submit">Save evidence</Button><Button onClick={onDone}>Cancel</Button></div>
+    </form>
+  );
+}
+
+function Measurements({ studio, list, today }: { studio: Studio; list: Awaited<ReturnType<typeof listMeasurements>>; today: string }) {
+  const [adding, setAdding] = useState(false);
+  const fmt = (v: number, p: number) => v.toFixed(p);
+  return (
+    <Panel title="Measurements" actions={studio.def.measures.length > 0 && !adding && <Button onClick={() => setAdding(true)}>Record</Button>}>
+      {studio.def.measures.length === 0 && <p className="m-0 text-text-muted">This studio has no measurements.</p>}
+      {adding && <MeasurementForm studio={studio} today={today} onDone={() => setAdding(false)} />}
+      <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
+        {studio.def.measures.map((m) => {
+          const ms = list.filter((x) => x.measureKey === m.key);
+          const [latest] = ms;
+          const prev = latest && ms.find((x) => x.id !== latest.id && x.context === latest.context);
+          return (
+            <li key={m.key}>
+              <p className="m-0">{m.name}</p>
+              {latest ? (
+                <p className="m-0 text-text-muted text-[length:var(--size-caption)]">
+                  <span className="clock text-text text-[length:var(--size-section)]">{fmt(latest.value, m.precision)}</span> {m.unit}{latest.context && ` · ${latest.context}`} · {longDate(latest.observedOn)}
+                  {prev && ` · previously ${fmt(prev.value, m.precision)} on ${longDate(prev.observedOn)}`}
+                </p>
+              ) : <p className="m-0 text-text-muted">No measurement yet.</p>}
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
+function MeasurementForm({ studio, today, onDone }: { studio: Studio; today: string; onDone: () => void }) {
+  const [id] = useState(newId);
+  const [key, setKey] = useState(studio.def.measures[0]!.key);
+  const m = studio.def.measures.find((x) => x.key === key)!;
+  const [value, setValue] = useState('');
+  const [context, setContext] = useState('');
+  const [date, setDate] = useState(today);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <form className="flex flex-col gap-[var(--space-sm)]" onSubmit={async (e) => {
+      e.preventDefault();
+      if (!/^-?\d+(\.\d+)?$/.test(value)) return setErr(`Enter a number in ${m.unit}.`);
+      try { await addMeasurement(id, studio, { measureKey: key, value: Number(value), context, observedOn: date }); onDone(); } catch (x) { setErr((x as Error).message); }
+    }}>
+      <Field label="Measurement"><select className={inputClass} value={key} onChange={(e) => setKey(e.target.value)}>{studio.def.measures.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select></Field>
+      <Field label={`Value (${m.unit})`} error={err}><input inputMode="decimal" className={inputClass} value={value} onChange={(e) => setValue(e.target.value)} autoFocus /></Field>
+      <Field label={m.context || 'Context'}><input className={inputClass} value={context} onChange={(e) => setContext(e.target.value)} /></Field>
+      <Field label="Date observed"><input type="date" max={today} className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+      <div className="flex gap-[var(--space-sm)]"><Button variant="primary" type="submit">Save</Button><Button onClick={onDone}>Cancel</Button></div>
+    </form>
+  );
+}
+
+// ---------------- create studio ----------------
+
+function CreateStudio({ onDone, canCancel }: { onDone: (id: string | null) => void; canCancel: boolean }) {
+  const [id] = useState(newId);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [template, setTemplate] = useState(TEMPLATES[0]!.id);
+  const [name, setName] = useState(TEMPLATES[0]!.name);
+  const [def, setDef] = useState<StudioDef>(TEMPLATES[0]!.def);
+  const acts = useLive(() => listActivities());
+  const practice = (acts.data ?? []).filter((a) => a.kind === 'practice');
+  const [actChoice, setActChoice] = useState<string>('new');
+  const [colour, setColour] = useState<SubjectColour>('amber');
+  const [problems, setProblems] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [step]);
+
+  const pick = (tid: string) => {
+    const t = TEMPLATES.find((x) => x.id === tid)!;
+    setTemplate(tid);
+    setName(tid === 'blank' ? '' : t.name);
+    setDef(structuredClone(t.def));
+    const match = practice.find((a) => a.name.toLowerCase() === t.name.toLowerCase());
+    setActChoice(match ? match.id : 'new');
+  };
+  const renameSkill = (key: string, v: string) => setDef((d) => ({ ...d, stages: d.stages.map((s) => ({ ...s, skills: s.skills.map((k) => (k.key === key ? { ...k, name: v } : k)) })) }));
+  const renameStage = (key: string, v: string) => setDef((d) => ({ ...d, stages: d.stages.map((s) => (s.key === key ? { ...s, name: v } : s)) }));
+  const nameTaken = practice.some((a) => a.name.trim().toLowerCase() === name.trim().toLowerCase());
+  const actProblem = actChoice === 'new' && nameTaken ? `A Practice activity called "${name.trim()}" already exists. Choose it instead.` : null;
+
+  async function save() {
+    const p = validateDef(name, def);
+    if (actProblem) p.push(actProblem);
+    setProblems(p);
+    if (p.length) return;
+    setSaving(true);
+    try {
+      await createStudio(id, name, template, def, actChoice === 'new' ? { create: { name, colour } } : { id: actChoice });
+      onDone(id);
+    } catch (e) {
+      setProblems([`Not saved: ${(e as Error).message}. Your draft is still here.`]);
+    } finally { setSaving(false); }
+  }
+
+  const steps = ['Choose template', 'Define studio', 'Review'];
+  return (
+    <Panel>
+      <ol aria-label="Steps" className="m-0 p-0 list-none flex flex-wrap gap-[var(--space-md)] text-[length:var(--size-caption)]">
+        {steps.map((s, i) => <li key={s} aria-current={step === i + 1 ? 'step' : undefined} className={step === i + 1 ? 'text-text' : 'text-text-muted'}>{i + 1}. {s}</li>)}
+      </ol>
+      <h2 ref={heading} tabIndex={-1}>{steps[step - 1]}</h2>
+      {problems.length > 0 && <Alert>{problems.map((p) => <p key={p} className="m-0">{p}</p>)}</Alert>}
+
+      {step === 1 && (
+        <div role="radiogroup" aria-label="Template" className="grid gap-[var(--space-md)] sm:grid-cols-2">
+          {TEMPLATES.map((t) => (
+            <label key={t.id} className={`flex gap-[var(--space-sm)] items-start cursor-pointer rounded-panel border p-[var(--space-md)] ${template === t.id ? 'border-accent bg-surface-raised' : 'border-border'}`}>
+              <input type="radio" name="template" className="mt-1" checked={template === t.id} onChange={() => pick(t.id)} />
+              <span className="flex flex-col gap-[var(--space-xs)]">
+                <span>{t.name}</span>
+                <span className="text-text-muted text-[length:var(--size-caption)]">{t.summary}</span>
+                <span className="text-text-muted text-[length:var(--size-caption)]">{t.def.stages.length} stage{t.def.stages.length === 1 ? '' : 's'} · {allSkills(t.def).length} skills · {t.def.measures.map((m) => m.name).join(', ') || 'no measurements'}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="flex flex-col gap-[var(--space-md)]">
+          <Field label="Studio name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <fieldset className="border-0 p-0 m-0 flex flex-col gap-[var(--space-xs)]">
+            <legend className="text-text-muted text-[length:var(--size-caption)]">Sanctuary Practice activity</legend>
+            {practice.map((a) => (
+              <label key={a.id} className="flex items-center gap-[var(--space-sm)]"><input type="radio" name="act" checked={actChoice === a.id} onChange={() => setActChoice(a.id)} /><Swatch colour={a.colour} />{a.name}</label>
+            ))}
+            <label className="flex items-center gap-[var(--space-sm)]"><input type="radio" name="act" checked={actChoice === 'new'} onChange={() => setActChoice('new')} />Create a new Practice activity called “{name.trim() || '…'}”</label>
+            {actChoice === 'new' && (
+              <div className="flex flex-wrap gap-[var(--space-xs)] pl-[var(--space-lg)]" role="radiogroup" aria-label="Colour">
+                {SUBJECT_COLOURS.map((c) => (
+                  <label key={c} className="cursor-pointer p-[var(--space-xs)]" title={c}>
+                    <input type="radio" name="colour" className="sr-only peer" checked={colour === c} onChange={() => setColour(c)} />
+                    <span className="block rounded-full peer-checked:outline peer-checked:outline-2 peer-checked:outline-text peer-focus-visible:outline-focus" style={{ width: 20, height: 20, background: `var(--subject-${c})` }} />
+                    <span className="sr-only">{c}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            {actProblem && <span className="text-danger">{actProblem}</span>}
+          </fieldset>
+          <fieldset className="border-0 p-0 m-0 flex flex-col gap-[var(--space-sm)]">
+            <legend className="text-text-muted text-[length:var(--size-caption)]">Stages and skills (names can be edited; criteria are editable starting points you can change later)</legend>
+            {def.stages.map((st) => (
+              <div key={st.key} className="flex flex-col gap-[var(--space-xs)]">
+                <input aria-label="Stage name" className={`${inputClass} font-[number:var(--weight-medium)]`} value={st.name} onChange={(e) => renameStage(st.key, e.target.value)} />
+                {st.skills.map((k) => <input key={k.key} aria-label={`Skill name in ${st.name}`} className={`${inputClass} ml-[var(--space-lg)]`} value={k.name} onChange={(e) => renameSkill(k.key, e.target.value)} />)}
+              </div>
+            ))}
+          </fieldset>
+        </div>
+      )}
+
+      {step === 3 && (
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-[var(--space-lg)] gap-y-[var(--space-xs)] m-0">
+          <dt className="text-text-muted">Studio</dt><dd className="m-0">{name.trim() || '—'}</dd>
+          <dt className="text-text-muted">Activity</dt><dd className="m-0">{actChoice === 'new' ? `New Practice activity “${name.trim()}” will be created` : practice.find((a) => a.id === actChoice)?.name}</dd>
+          <dt className="text-text-muted">Roadmap</dt>
+          <dd className="m-0"><ol className="m-0 pl-[var(--space-lg)]">{def.stages.map((s) => <li key={s.key}>{s.name}: {s.skills.map((k) => k.name).join(', ') || 'no skills yet'}</li>)}</ol></dd>
+          <dt className="text-text-muted">Measurements</dt><dd className="m-0">{def.measures.map((m) => `${m.name} (${m.unit})`).join(', ') || 'None'}</dd>
+        </dl>
+      )}
+
+      <div className="flex flex-wrap gap-[var(--space-sm)]">
+        {step > 1 && <Button onClick={() => setStep((s) => (s - 1) as 1 | 2)}>Back</Button>}
+        {canCancel && <Button onClick={() => onDone(null)}>Cancel</Button>}
+        <span className="flex-1" />
+        {step < 3 ? <Button variant="primary" onClick={() => { setProblems([]); setStep((s) => (s + 1) as 2 | 3); }}>Continue</Button> : <Button variant="primary" disabled={saving} onClick={save}>Create studio</Button>}
+      </div>
+    </Panel>
+  );
+}

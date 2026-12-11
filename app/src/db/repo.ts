@@ -1,7 +1,8 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027,
+  focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
+  type StudioDef, type Evidence,
   type Exam,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
@@ -206,4 +207,81 @@ export async function getMeta(key: string): Promise<string | null> {
 }
 export async function setMeta(key: string, value: string): Promise<void> {
   await db.tx([{ sql: 'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', bind: [key, value] }]);
+}
+
+// ---------- forge ----------
+
+export type Studio = { id: string; name: string; template: string; activityId: string | null; defVersion: number; def: StudioDef };
+export type Measurement = { id: string; measureKey: string; value: number; context: string; observedOn: string; createdAt: number };
+
+export async function listStudios(): Promise<Studio[]> {
+  const rows = await db.select<{ id: string; name: string; template: string; activity_id: string | null; def_version: number; definition: string }>(
+    'SELECT s.id, s.name, s.template, s.activity_id, s.def_version, d.definition FROM studio s JOIN studio_def d ON d.studio_id = s.id AND d.version = s.def_version WHERE s.deleted = 0 ORDER BY s.created_at'
+  );
+  return rows.map((r) => ({ id: r.id, name: r.name, template: r.template, activityId: r.activity_id, defVersion: r.def_version, def: JSON.parse(r.definition) as StudioDef }));
+}
+
+/**
+ * Creates a studio, its first definition and (optionally) a new Practice activity in one
+ * transaction. Pass the same id on retry: INSERT OR IGNORE makes a retried save a no-op.
+ */
+export async function createStudio(id: string, name: string, template: string, def: StudioDef, activity: { id: string } | { create: { name: string; colour: SubjectColour } }): Promise<void> {
+  const now = Date.now();
+  const stmts: Stmt[] = [];
+  let activityId: string;
+  if ('create' in activity) {
+    activityId = derivedId('studio-activity', id);
+    const [{ n }] = (await db.select<{ n: number }>('SELECT coalesce(max(sort), 0) + 1 AS n FROM activity')) as [{ n: number }];
+    const f = { name: activity.create.name.trim(), kind: 'practice', colour: activity.create.colour, sort: n, archived: 0, created_at: now, updated_at: now };
+    stmts.push({ sql: 'INSERT OR IGNORE INTO activity (id, name, kind, colour, sort, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [activityId, ...Object.values(f)] }, outbox('activity', activityId, f));
+  } else activityId = activity.id;
+  const sf = { name: name.trim(), template, activity_id: activityId, def_version: 1, created_at: now, updated_at: now, deleted: 0 };
+  const df = { studio_id: id, version: 1, definition: JSON.stringify(def), created_at: now };
+  stmts.push(
+    { sql: 'INSERT OR IGNORE INTO studio (id, name, template, activity_id, def_version, created_at, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(sf)] },
+    outbox('studio', id, sf),
+    { sql: 'INSERT OR IGNORE INTO studio_def (studio_id, version, definition, created_at) VALUES (?, ?, ?, ?)', bind: Object.values(df) as Array<string | number> },
+    outbox('studio_def', `${id}:1`, df)
+  );
+  await db.tx(stmts);
+}
+
+export async function listMeasurements(studioId: string): Promise<Measurement[]> {
+  return (await db.select<{ id: string; measure_key: string; value: number; context: string; observed_on: string; created_at: number }>(
+    'SELECT id, measure_key, value, context, observed_on, created_at FROM forge_measurement WHERE studio_id = ? AND deleted = 0 ORDER BY observed_on DESC, created_at DESC', [studioId]
+  )).map((r) => ({ id: r.id, measureKey: r.measure_key, value: r.value, context: r.context, observedOn: r.observed_on, createdAt: r.created_at }));
+}
+
+export async function addMeasurement(id: string, studio: Studio, m: { measureKey: string; value: number; context: string; observedOn: string }): Promise<void> {
+  const f = { studio_id: studio.id, def_version: studio.defVersion, measure_key: m.measureKey, value: m.value, context: m.context.trim(), observed_on: m.observedOn, created_at: Date.now(), deleted: 0 };
+  await db.tx([{ sql: 'INSERT OR IGNORE INTO forge_measurement (id, studio_id, def_version, measure_key, value, context, observed_on, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_measurement', id, f)]);
+}
+
+export async function listEvidence(studioId: string): Promise<Array<Evidence & { reference: string }>> {
+  return (await db.select<{ id: string; skill_key: string; criterion_key: string; observed_on: string; note: string; reference: string; self_assessed: number; measurement_id: string | null; value: number | null }>(
+    'SELECT id, skill_key, criterion_key, observed_on, note, reference, self_assessed, measurement_id, value FROM forge_evidence WHERE studio_id = ? AND deleted = 0 ORDER BY observed_on DESC', [studioId]
+  )).map((r) => ({ id: r.id, skill: r.skill_key, criterion: r.criterion_key, observedOn: r.observed_on, note: r.note, reference: r.reference, selfAssessed: r.self_assessed === 1, measurementId: r.measurement_id, value: r.value }));
+}
+
+export async function addEvidence(id: string, studio: Studio, e: { skill: string; criterion: string; observedOn: string; note: string; reference: string; selfAssessed: boolean; value: number | null; measureKey: string | null }): Promise<void> {
+  const now = Date.now();
+  const stmts: Stmt[] = [];
+  let measurementId: string | null = null;
+  if (e.value !== null && e.measureKey) {
+    measurementId = derivedId('evidence-measurement', id);
+    const mf = { studio_id: studio.id, def_version: studio.defVersion, measure_key: e.measureKey, value: e.value, context: e.note.slice(0, 80), observed_on: e.observedOn, created_at: now, deleted: 0 };
+    stmts.push({ sql: 'INSERT OR IGNORE INTO forge_measurement (id, studio_id, def_version, measure_key, value, context, observed_on, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [measurementId, ...Object.values(mf)] }, outbox('forge_measurement', measurementId, mf));
+  }
+  const f = { studio_id: studio.id, def_version: studio.defVersion, skill_key: e.skill, criterion_key: e.criterion, observed_on: e.observedOn, note: e.note.trim(), reference: e.reference.trim(), self_assessed: e.selfAssessed ? 1 : 0, measurement_id: measurementId, value: e.value, created_at: now, deleted: 0 };
+  stmts.push({ sql: 'INSERT OR IGNORE INTO forge_evidence (id, studio_id, def_version, skill_key, criterion_key, observed_on, note, reference, self_assessed, measurement_id, value, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_evidence', id, f));
+  await db.tx(stmts);
+}
+
+/** Sessions of one activity, newest first, for a studio's practice log. */
+export async function sessionsForActivity(activityId: string, limit = 10): Promise<{ sessions: Session[]; intervals: Interval[] }> {
+  const ss = await db.select<SessionRow>('SELECT * FROM session WHERE activity_id = ? ORDER BY started_at DESC LIMIT ?', [activityId, limit]);
+  if (!ss.length) return { sessions: [], intervals: [] };
+  const ids = ss.map((s) => s.id);
+  const ivs = await db.select<IntervalRow>(`SELECT * FROM interval WHERE session_id IN (${ids.map(() => '?').join(',')}) ORDER BY start_at`, ids);
+  return { sessions: ss.map(toSession), intervals: ivs.map(toInterval) };
 }
