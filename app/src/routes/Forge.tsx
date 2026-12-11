@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  SKILL_LABEL, TEMPLATES, allSkills, criterionMet, focusSpans, focusTotals, learningDayStart, londonDate, newId,
+  SKILL_LABEL, TEMPLATES, allSkills, criterionMet, criterionProgress, loopedSkills, takeQualifies, threshold, focusSpans, focusTotals, learningDayStart, londonDate, newId,
   nextLearningDayStart, skillStatuses, validateDef, type Criterion, type Skill, type StudioDef
 } from '@euly/shared';
 import { Play } from 'lucide-react';
 import {
-  addEvidence, addMeasurement, createStudio, listActivities, listEvidence, listMeasurements, listStudios, sessionsBetween,
-  sessionsForActivity, type Studio
+  addEvidence, addMeasurement, createStudio, duplicateStudio, listActivities, listMeasurements, listStudios, practiceLog, sessionsBetween,
+  studioEvidence, type EvidenceRow, type Studio
 } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Alert, Button, Field, Panel, Swatch, activeCard, inputClass } from '../ui/kit';
@@ -15,6 +15,8 @@ import { SUBJECT_COLOURS, type SubjectColour } from '../styles/subjects';
 import { useSession } from './Sanctuary';
 import { gameOn } from '../db/repo';
 import { LinkedResources } from './Athena';
+import { DefinitionEditor, EvidenceLine, Roadmap, criterionSummary } from './ForgeEditor';
+
 
 const longDate = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -51,13 +53,23 @@ export function Forge() {
 // ---------------- studio home ----------------
 
 function StudioHome({ studio }: { studio: Studio }) {
+  const [mode, setMode] = useState<'home' | 'edit' | 'duplicate' | { version: number }>('home');
+  const [notice, setNotice] = useState<string | null>(null);
+  if (mode === 'edit') return <DefinitionEditor studio={studio} onDone={(m) => { setMode('home'); setNotice(m); }} />;
+  if (mode === 'duplicate') return <DuplicateStudio studio={studio} onDone={() => setMode('home')} />;
+  if (typeof mode === 'object') return <PreviousVersion studio={studio} version={mode.version} onBack={() => setMode('home')} />;
+  return <StudioMain studio={studio} notice={notice} onMode={setMode} />;
+}
+
+function StudioMain({ studio, notice, onMode }: { studio: Studio; notice: string | null; onMode: (m: 'edit' | 'duplicate' | { version: number }) => void }) {
   const now = useNow(1000);
   const today = londonDate(now);
   const acts = useLive(() => listActivities(true));
   const activity = acts.data?.find((a) => a.id === studio.activityId) ?? null;
-  const evidence = useLive(() => listEvidence(studio.id), [studio.id]);
+  const ev = useLive(() => studioEvidence(studio), [studio.id, studio.defVersion]);
+  const evidence = { data: ev.data?.current };
   const measurements = useLive(() => listMeasurements(studio.id), [studio.id]);
-  const log = useLive(() => (studio.activityId ? sessionsForActivity(studio.activityId) : Promise.resolve({ sessions: [], intervals: [] })), [studio.activityId]);
+  const log = useLive(() => (studio.activityId ? practiceLog(studio.activityId) : Promise.resolve([])), [studio.activityId]);
   const dayStart = learningDayStart(now);
   const todays = useLive(() => sessionsBetween(dayStart, nextLearningDayStart(dayStart)), [dayStart]);
   const { session, state } = useSession(now);
@@ -81,13 +93,27 @@ function StudioHome({ studio }: { studio: Studio }) {
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
-        <h2 ref={heading} tabIndex={-1} className="flex items-center gap-[var(--space-sm)]">{activity && <Swatch colour={activity.colour} />}{studio.name}</h2>
+        <div>
+          <h2 ref={heading} tabIndex={-1} className="flex items-center gap-[var(--space-sm)]">{activity && <Swatch colour={activity.colour} />}{studio.name}</h2>
+          <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Definition version {studio.defVersion}</p>
+        </div>
+        <div className="flex flex-wrap gap-[var(--space-sm)]">
+          <Button onClick={() => onMode('edit')}>Edit definition</Button>
+          <Button onClick={() => onMode('duplicate')}>Duplicate studio</Button>
+          {(ev.data?.versions.length ?? 0) > 1 && (
+            <select aria-label="View previous version" className={inputClass} value="" onChange={(e) => e.target.value && onMode({ version: Number(e.target.value) })}>
+              <option value="">View previous version…</option>
+              {ev.data!.versions.filter((v) => v.version !== studio.defVersion).map((v) => <option key={v.version} value={v.version}>Version {v.version} · {new Date(v.createdAt).toLocaleDateString('en-GB')}</option>)}
+            </select>
+          )}
+        </div>
         {running && !here ? (
           <a href="#/sanctuary">Open current session</a>
         ) : (
           <Button variant="primary" icon={<Play aria-hidden className="icon icon-sm" />} onClick={practise}>{here ? 'Open session' : 'Practise'}</Button>
         )}
       </div>
+      {notice && <Alert tone="success">{notice}</Alert>}
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-3">
         <Panel title="Skill roadmap" className="xl:col-span-2">
           <ol className="m-0 p-0 list-none flex flex-col gap-[var(--space-lg)]">
@@ -96,7 +122,7 @@ function StudioHome({ studio }: { studio: Studio }) {
                 <h3 className="text-[length:var(--size-body)] text-text-muted mb-[var(--space-sm)]">Stage {i + 1} · {st.name}</h3>
                 {st.skills.length === 0 ? <p className="m-0 text-text-muted">No skills in this stage yet.</p> : (
                   <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
-                    {st.skills.map((sk) => <SkillRow key={sk.key} studio={studio} skill={sk} status={statuses.get(sk.key)!} statuses={statuses} evidence={evidence.data ?? []} today={today} />)}
+                    {st.skills.map((sk) => <SkillRow key={sk.key} studio={studio} skill={sk} status={statuses.get(sk.key)!} statuses={statuses} evidence={evidence.data ?? []} all={ev.data?.all ?? []} versions={ev.data?.versions ?? []} today={today} />)}
                   </ul>
                 )}
               </li>
@@ -110,24 +136,19 @@ function StudioHome({ studio }: { studio: Studio }) {
             {here && <p className="m-0">{state.kind === 'focusing' ? 'Focusing now' : 'On a break'} · <a href="#/sanctuary">Sanctuary</a></p>}
           </Panel>
           <Panel title="Practice log">
-            {!log.data?.sessions.length ? <p className="m-0 text-text-muted">No practice recorded.</p> : (
+            {!log.data?.length ? <p className="m-0 text-text-muted">No practice recorded.</p> : (
               <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
-                {log.data.sessions.map((s) => {
-                  const ivs = log.data!.intervals.filter((i) => i.sessionId === s.id);
-                  const end = s.endedAt ?? now;
-                  const focus = focusTotals(focusSpans(ivs, s.startedAt, end + 1, now)).total;
-                  const brk = ivs.filter((i) => i.phase === 'break').reduce((a, i) => a + ((i.endAt ?? now) - i.startAt), 0);
-                  return (
-                    <li key={s.id} className="flex flex-wrap gap-x-[var(--space-sm)]">
-                      <span>{new Date(s.startedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} {time(s.startedAt)}</span>
-                      <span className="clock">{duration(focus)}</span>
-                      {brk > 0 && <span className="text-text-muted">· break {duration(brk)} (not counted)</span>}
-                      {s.endedAt === null && <span className="text-text-muted">· running</span>}
-                    </li>
-                  );
-                })}
+                {log.data.map((s) => (
+                  <li key={s.sessionId} className="flex flex-wrap gap-x-[var(--space-sm)]">
+                    <span>{new Date(s.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} {time(s.at)}</span>
+                    <span className="clock">{duration(s.creditedMs)}</span>
+                    {s.breakMs > 0 && <span className="text-text-muted">· break {duration(s.breakMs)} (not counted)</span>}
+                    {s.running && <span className="text-text-muted">· running</span>}
+                  </li>
+                ))}
               </ul>
             )}
+            <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Credited time for this activity, including minutes moved here; overlapping time is counted once, as in Sanctuary.</p>
           </Panel>
         </div>
       </div>
@@ -140,7 +161,7 @@ function StudioHome({ studio }: { studio: Studio }) {
   );
 }
 
-function SkillRow({ studio, skill, status, statuses, evidence, today }: { studio: Studio; skill: Skill; status: 'blocked' | 'ready' | 'demonstrated'; statuses: Map<string, string>; evidence: Awaited<ReturnType<typeof listEvidence>>; today: string }) {
+function SkillRow({ studio, skill, status, statuses, evidence, all, versions, today }: { studio: Studio; skill: Skill; status: 'blocked' | 'ready' | 'demonstrated'; statuses: Map<string, string>; evidence: EvidenceRow[]; all: EvidenceRow[]; versions: Parameters<typeof EvidenceLine>[0]['versions']; today: string }) {
   const [open, setOpen] = useState(false);
   const [recording, setRecording] = useState<Criterion | null>(null);
   const byKey = new Map(allSkills(studio.def).map((s) => [s.key, s]));
@@ -149,7 +170,7 @@ function SkillRow({ studio, skill, status, statuses, evidence, today }: { studio
   return (
     <li className="rounded-control border border-border p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
       <div className="flex flex-wrap items-baseline gap-x-[var(--space-md)]">
-        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex-1 text-left bg-transparent border-0 p-0 text-text cursor-pointer font-[number:var(--weight-medium)]">{skill.name}</button>
+        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex-1 text-left bg-transparent border-0 px-0 min-h-[var(--layout-target)] text-text cursor-pointer font-[number:var(--weight-medium)]">{skill.name}</button>
         <span className="text-[length:var(--size-caption)]" style={{ color: tone }}>{SKILL_LABEL[status]}</span>
       </div>
       {status === 'blocked' && (
@@ -159,18 +180,24 @@ function SkillRow({ studio, skill, status, statuses, evidence, today }: { studio
         <ul className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-sm)]">
           {skill.criteria.length === 0 && <li className="text-text-muted">No criteria yet, so this skill can't be demonstrated.</li>}
           {skill.criteria.map((c) => {
-            const met = criterionMet(c, skill.key, evidence);
-            const all = evidence.filter((e) => e.skill === skill.key && e.criterion === c.key);
+            const p = criterionProgress(c, skill.key, evidence);
+            const counting = new Set(evidence.map((e) => e.id));
+            const records = all.filter((e) => e.skill === skill.key && e.criterion === c.key);
             return (
               <li key={c.key} className="flex flex-col gap-[var(--space-xs)]">
                 <span><span className="text-text-muted">Criterion:</span> {c.text}</span>
-                <span className="text-text-muted text-[length:var(--size-caption)]">Expected evidence: {c.evidence}</span>
-                {all.length === 0 ? <span className="text-text-muted">No evidence yet.</span> : all.map((e) => (
-                  <span key={e.id} className="text-[length:var(--size-caption)]">
-                    {longDate(e.observedOn)}{e.value !== null && ` · ${e.value}`} · {e.note || 'No note'}{e.reference && <> · <a href={/^https?:\/\//.test(e.reference) ? e.reference : undefined} target="_blank" rel="noreferrer">{e.reference}</a></>}
-                    {e.selfAssessed && ' · Self-assessed'}{met?.id === e.id && <span style={{ color: 'var(--success)' }}> · Meets criterion</span>}
-                  </span>
-                ))}
+                <span className="text-text-muted text-[length:var(--size-caption)]">{criterionSummary(c, studio.def)} · Expected evidence: {c.evidence}{c.judge ? ` · Judge: ${c.judge}` : ''}</span>
+                <span className="text-[length:var(--size-caption)]" style={{ color: p.have >= p.need ? 'var(--success)' : undefined }}>{p.have} of {p.need} qualifying take{p.need === 1 ? '' : 's'}</span>
+                {records.length === 0 ? <span className="text-text-muted">No evidence yet.</span> : records.map((e) => {
+                  const q = counting.has(e.id) ? takeQualifies(c, e) : null;
+                  return (
+                    <span key={e.id} className="text-[length:var(--size-caption)]">
+                      <EvidenceLine e={e} versions={versions} />{e.reference && <> · <a href={/^https?:\/\//.test(e.reference) ? e.reference : undefined} target="_blank" rel="noreferrer">{e.reference}</a></>}
+                      {e.selfAssessed && ' · Self-assessed'}
+                      {q === null ? <span className="text-text-muted"> · Kept under version {e.defVersion}; not counted for this version</span> : q.ok ? <span style={{ color: 'var(--success)' }}> · Qualifies</span> : <span className="text-text-muted"> · {q.reason}</span>}
+                    </span>
+                  );
+                })}
                 {recording?.key === c.key ? (
                   <EvidenceForm studio={studio} skill={skill} criterion={c} today={today} onDone={() => setRecording(null)} />
                 ) : status !== 'blocked' && <Button variant="link" className="self-start" onClick={() => setRecording(c)}>Record evidence</Button>}
@@ -191,7 +218,9 @@ function EvidenceForm({ studio, skill, criterion, today, onDone }: { studio: Stu
   const [reference, setReference] = useState('');
   const [value, setValue] = useState('');
   const [self, setSelf] = useState(true);
+  const [quality, setQuality] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const t = threshold(criterion);
   return (
     <form className="flex flex-col gap-[var(--space-sm)] rounded-control bg-canvas p-[var(--space-md)]" onSubmit={async (e) => {
       e.preventDefault();
@@ -199,17 +228,19 @@ function EvidenceForm({ studio, skill, criterion, today, onDone }: { studio: Stu
       if (measure && !/^\d+(\.\d+)?$/.test(value)) return setErr(`Enter the ${measure.name.toLowerCase()} in ${measure.unit}.`);
       if (date > today) return setErr('The date can’t be in the future.');
       try {
-        await addEvidence(id, studio, { skill: skill.key, criterion: criterion.key, observedOn: date, note, reference, selfAssessed: self, value: measure ? Number(value) : null, measureKey: measure?.key ?? null });
+        await addEvidence(id, studio, { skill: skill.key, criterion: criterion.key, observedOn: date, note, reference, selfAssessed: self, value: measure ? Number(value) : null, measureKey: measure?.key ?? null, qualityOk: criterion.quality ? quality : null });
         onDone();
       } catch (x) { setErr(`Not saved: ${(x as Error).message}. Your entry is still here.`); }
     }}>
       <Field label="What you demonstrated" error={err}><textarea rows={2} className={`${inputClass} py-[var(--space-sm)]`} value={note} onChange={(e) => setNote(e.target.value)} autoFocus /></Field>
       <div className="grid gap-[var(--space-sm)] sm:grid-cols-2">
         <Field label="Date observed"><input type="date" max={today} className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-        {measure && <Field label={`${measure.name} (${measure.unit})${criterion.measure?.atLeast !== undefined ? `, target ${criterion.measure.atLeast}` : ''}`}><input inputMode="decimal" className={inputClass} value={value} onChange={(e) => setValue(e.target.value)} /></Field>}
+        {measure && <Field label={`${measure.name} (${measure.unit})${t ? `, ${t.op === 'atLeast' ? 'at least' : 'at most'} ${t.value}` : ''}`}><input inputMode="decimal" className={inputClass} value={value} onChange={(e) => setValue(e.target.value)} /></Field>}
         <Field label="Link or reference (optional)"><input className={inputClass} value={reference} onChange={(e) => setReference(e.target.value)} /></Field>
       </div>
-      <label className="flex items-center gap-[var(--space-xs)]"><input type="checkbox" checked={self} onChange={(e) => setSelf(e.target.checked)} />Self-assessed</label>
+      {criterion.takeContext && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">One take: {criterion.takeContext}</p>}
+      {criterion.quality && <label className="flex items-center gap-[var(--space-xs)] min-h-[var(--layout-target)]"><input type="checkbox" checked={quality} onChange={(e) => setQuality(e.target.checked)} />Confirmed for this take: {criterion.quality}</label>}
+      <label className="flex items-center gap-[var(--space-xs)] min-h-[var(--layout-target)]"><input type="checkbox" checked={self} onChange={(e) => setSelf(e.target.checked)} />Self-assessed</label>
       <div className="flex gap-[var(--space-sm)]"><Button variant="primary" type="submit">Save evidence</Button><Button onClick={onDone}>Cancel</Button></div>
     </form>
   );
@@ -219,7 +250,7 @@ function Measurements({ studio, list, today }: { studio: Studio; list: Awaited<R
   const [adding, setAdding] = useState(false);
   const fmt = (v: number, p: number) => v.toFixed(p);
   return (
-    <Panel title="Measurements" actions={studio.def.measures.length > 0 && !adding && <Button onClick={() => setAdding(true)}>Record</Button>}>
+    <Panel title="Measurements" actions={studio.def.measures.some((m) => !m.retired) && !adding && <Button onClick={() => setAdding(true)}>Record</Button>}>
       {studio.def.measures.length === 0 && <p className="m-0 text-text-muted">This studio has no measurements.</p>}
       {adding && <MeasurementForm studio={studio} today={today} onDone={() => setAdding(false)} />}
       <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
@@ -246,7 +277,7 @@ function Measurements({ studio, list, today }: { studio: Studio; list: Awaited<R
 
 function MeasurementForm({ studio, today, onDone }: { studio: Studio; today: string; onDone: () => void }) {
   const [id] = useState(newId);
-  const [key, setKey] = useState(studio.def.measures[0]!.key);
+  const [key, setKey] = useState(studio.def.measures.find((x) => !x.retired)!.key);
   const m = studio.def.measures.find((x) => x.key === key)!;
   const [value, setValue] = useState('');
   const [context, setContext] = useState('');
@@ -258,7 +289,7 @@ function MeasurementForm({ studio, today, onDone }: { studio: Studio; today: str
       if (!/^-?\d+(\.\d+)?$/.test(value)) return setErr(`Enter a number in ${m.unit}.`);
       try { await addMeasurement(id, studio, { measureKey: key, value: Number(value), context, observedOn: date }); onDone(); } catch (x) { setErr((x as Error).message); }
     }}>
-      <Field label="Measurement"><select className={inputClass} value={key} onChange={(e) => setKey(e.target.value)}>{studio.def.measures.map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select></Field>
+      <Field label="Measurement"><select className={inputClass} value={key} onChange={(e) => setKey(e.target.value)}>{studio.def.measures.filter((x) => !x.retired).map((x) => <option key={x.key} value={x.key}>{x.name}</option>)}</select></Field>
       <Field label={`Value (${m.unit})`} error={err}><input inputMode="decimal" className={inputClass} value={value} onChange={(e) => setValue(e.target.value)} autoFocus /></Field>
       <Field label={m.context || 'Context'}><input className={inputClass} value={context} onChange={(e) => setContext(e.target.value)} /></Field>
       <Field label="Date observed"><input type="date" max={today} className={inputClass} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
@@ -347,9 +378,9 @@ function CreateStudio({ onDone, canCancel }: { onDone: (id: string | null) => vo
             {actChoice === 'new' && (
               <div className="flex flex-wrap gap-[var(--space-xs)] pl-[var(--space-lg)]" role="radiogroup" aria-label="Colour">
                 {SUBJECT_COLOURS.map((c) => (
-                  <label key={c} className="cursor-pointer p-[var(--space-xs)]" title={c}>
+                  <label key={c} className="cursor-pointer inline-flex items-center justify-center rounded-control min-w-[var(--layout-target)] min-h-[var(--layout-target)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[color:var(--focus)]" title={c}>
                     <input type="radio" name="colour" className="sr-only peer" checked={colour === c} onChange={() => setColour(c)} />
-                    <span className="block rounded-full peer-checked:outline peer-checked:outline-2 peer-checked:outline-text peer-focus-visible:outline-focus" style={{ width: 20, height: 20, background: `var(--subject-${c})` }} />
+                    <span className="block rounded-full peer-checked:outline peer-checked:outline-2 peer-checked:outline-offset-2 peer-checked:outline-text" style={{ width: 20, height: 20, background: `var(--subject-${c})` }} />
                     <span className="sr-only">{c}</span>
                   </label>
                 ))}
@@ -385,6 +416,50 @@ function CreateStudio({ onDone, canCancel }: { onDone: (id: string | null) => vo
         <span className="flex-1" />
         {step < 3 ? <Button variant="primary" onClick={() => { setProblems([]); setStep((s) => (s + 1) as 2 | 3); }}>Continue</Button> : <Button variant="primary" disabled={saving} onClick={save}>Create studio</Button>}
       </div>
+    </Panel>
+  );
+}
+
+function DuplicateStudio({ studio, onDone }: { studio: Studio; onDone: () => void }) {
+  const [name, setName] = useState(`${studio.name} (copy)`);
+  const [colour, setColour] = useState<SubjectColour>('violet');
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <Panel title={`Duplicate ${studio.name}`} description="Copies version ${studio.defVersion}'s stages, skills, criteria and measurements. The copy starts at version 1 with no evidence, measurements, practice or achievements, and gets its own new Practice activity.">
+      <form className="flex flex-col gap-[var(--space-md)]" onSubmit={async (e) => {
+        e.preventDefault();
+        if (!name.trim()) return setErr('Name the new studio.');
+        try { await duplicateStudio(studio, studio.def, name.trim(), colour); onDone(); } catch (x) { setErr((x as Error).message); }
+      }}>
+        <Field label="New studio name" error={err}><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
+        <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-[var(--space-xs)]">
+          {SUBJECT_COLOURS.map((c) => (
+            <label key={c} className="cursor-pointer inline-flex items-center justify-center rounded-control min-w-[var(--layout-target)] min-h-[var(--layout-target)] has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[color:var(--focus)]" title={c}>
+              <input type="radio" name="dup-colour" className="sr-only peer" checked={colour === c} onChange={() => setColour(c)} />
+              <span className="block rounded-full peer-checked:outline peer-checked:outline-2 peer-checked:outline-offset-2 peer-checked:outline-text" style={{ width: 20, height: 20, background: `var(--subject-${c})` }} />
+              <span className="sr-only">{c}</span>
+            </label>
+          ))}
+        </div>
+        <div className="flex gap-[var(--space-sm)]"><Button variant="primary" type="submit">Duplicate studio</Button><Button onClick={onDone}>Cancel</Button></div>
+      </form>
+    </Panel>
+  );
+}
+
+function PreviousVersion({ studio, version, onBack }: { studio: Studio; version: number; onBack: () => void }) {
+  const data = useLive(() => studioEvidence(studio), [studio.id]);
+  if (!data.data) return <p className="text-text-muted">Loading…</p>;
+  const v = data.data.versions.find((x) => x.version === version);
+  if (!v) return <Alert>Version {version} could not be read.</Alert>;
+  const ev = data.data.all.filter((e) => e.defVersion <= version);
+  return (
+    <Panel title={`${studio.name} · version ${version} (read-only)`} description={`Published ${new Date(v.createdAt).toLocaleDateString('en-GB')}. Evidence as recorded under this version.`} actions={<Button variant="link" onClick={onBack}>Back to current version</Button>}>
+      <Roadmap def={v.def} ev={ev.filter((e) => e.defVersion === version)} loops={loopedSkills(v.def)} />
+      <h3 className="m-0 text-[length:var(--size-section)]">Records</h3>
+      {ev.length === 0 ? <p className="m-0 text-text-muted">No evidence recorded.</p> : (
+        <ul className="m-0 pl-[var(--space-lg)]">{ev.map((e) => <li key={e.id}>{allSkills(v.def).find((s) => s.key === e.skill)?.name ?? e.skill} · <EvidenceLine e={e} versions={data.data!.versions} /></li>)}</ul>
+      )}
     </Panel>
   );
 }

@@ -2,15 +2,69 @@
 // criteria and measurements. Effort (practice time, XP) comes from Sanctuary; mastery
 // only from evidence recorded against a criterion. 100 hours never implies mastery.
 
-export type Measure = { key: string; name: string; unit: string; precision: number; context: string };
-export type Criterion = { key: string; text: string; evidence: string; measure?: { key: string; atLeast?: number } };
+export type Direction = 'higher' | 'lower' | 'none';
+export const DIRECTION_LABEL: Record<Direction, string> = { higher: 'Higher is better', lower: 'Lower is better', none: 'No preferred direction' };
+/** A unit or meaning change makes a new measure with its own key; a retired measure stays readable in old versions. */
+export type Measure = { key: string; name: string; unit: string; precision: number; context: string; direction?: Direction; retired?: boolean };
+export type Comparator = 'atLeast' | 'atMost';
+export type Criterion = {
+  key: string;
+  /** Observable result, e.g. "Two octaves, hands together, no slips". */
+  text: string;
+  /** Expected evidence, e.g. "Dated observation with a tempo". */
+  evidence: string;
+  /** How to judge it. */
+  judge?: string;
+  /** Optional measurement threshold. `atLeast` alone is the v1 form. */
+  measure?: { key: string; atLeast?: number; op?: Comparator; value?: number };
+  /** Distinct takes required (default 1). */
+  takes?: number;
+  /** Context each take is recorded in, e.g. "two-octave C major, both hands". */
+  takeContext?: string;
+  /** A quality condition confirmed per take, e.g. "no slips". */
+  quality?: string;
+};
 export type Skill = { key: string; name: string; requires: string[]; criteria: Criterion[] };
 export type Stage = { key: string; name: string; skills: Skill[] };
 export type StudioDef = { stages: Stage[]; measures: Measure[] };
 export type Template = { id: string; name: string; summary: string; def: StudioDef };
 
-/** Evidence that the learner (or a named assessor) says satisfies a criterion. */
-export type Evidence = { id: string; skill: string; criterion: string; observedOn: string; note: string; selfAssessed: boolean; measurementId: string | null; value: number | null };
+/** Evidence that the learner (or a named assessor) says satisfies a criterion. One record is one take. */
+export type Evidence = {
+  id: string; skill: string; criterion: string; observedOn: string; note: string; selfAssessed: boolean; measurementId: string | null; value: number | null;
+  /** Definition version the evidence was recorded against (defaults to the current one). */
+  defVersion?: number;
+  /** Whether the criterion's quality condition was confirmed for this take; null when none was asked. */
+  qualityOk?: boolean | null;
+};
+
+/** The comparator and threshold of a criterion's measurement, in either the v1 or the v2 form. */
+export function threshold(c: Criterion): { key: string; op: Comparator; value: number } | null {
+  if (!c.measure) return null;
+  if (c.measure.op && c.measure.value !== undefined) return { key: c.measure.key, op: c.measure.op, value: c.measure.value };
+  if (c.measure.atLeast !== undefined) return { key: c.measure.key, op: 'atLeast', value: c.measure.atLeast };
+  return null;
+}
+export const takesOf = (c: Criterion) => Math.max(1, c.takes ?? 1);
+
+/** Why one take does or doesn't qualify for a criterion. Thresholds use the recorded value, not the display rounding. */
+export function takeQualifies(c: Criterion, e: Evidence): { ok: boolean; reason: string } {
+  if (!e.observedOn) return { ok: false, reason: 'Missing observation date' };
+  const t = threshold(c);
+  if (c.measure && e.value === null) return { ok: false, reason: 'Missing measurement' };
+  if (t && e.value !== null && (t.op === 'atLeast' ? e.value < t.value : e.value > t.value)) return { ok: false, reason: `${e.value} is ${t.op === 'atLeast' ? 'below' : 'above'} ${t.value}` };
+  if (c.quality && e.qualityOk !== true) return { ok: false, reason: `Missing ${c.quality} confirmation` };
+  return { ok: true, reason: 'Qualifies' };
+}
+
+/** Distinct qualifying takes for a criterion (one record counts once, however often it is linked). */
+export function criterionProgress(c: Criterion, skill: string, evidence: Evidence[]): { have: number; need: number; qualifying: Evidence[] } {
+  const seen = new Set<string>();
+  const qualifying = evidence
+    .filter((e) => e.skill === skill && e.criterion === c.key && takeQualifies(c, e).ok && !seen.has(e.id) && seen.add(e.id))
+    .sort((a, b) => b.observedOn.localeCompare(a.observedOn));
+  return { have: qualifying.length, need: takesOf(c), qualifying };
+}
 
 export type SkillStatus = 'blocked' | 'ready' | 'demonstrated';
 export const SKILL_LABEL: Record<SkillStatus, string> = { blocked: 'Blocked', ready: 'Ready to demonstrate', demonstrated: 'Demonstrated' };
@@ -28,6 +82,7 @@ export function validateDef(name: string, def: StudioDef): string[] {
     if (!m.name.trim()) out.push('Every measurement needs a name.');
     if (!m.unit.trim()) out.push(`Measurement "${m.name}" needs a unit.`);
     if (mKeys.has(m.key)) out.push(`Two measurements share the key "${m.key}".`);
+    if (!Number.isInteger(m.precision) || m.precision < 0 || m.precision > 6) out.push(`Measurement "${m.name}" needs 0 to 6 decimal places.`);
     mKeys.add(m.key);
   }
   const skills = allSkills(def);
@@ -45,6 +100,9 @@ export function validateDef(name: string, def: StudioDef): string[] {
     for (const c of s.criteria) {
       if (!c.text.trim()) out.push(`"${s.name}" has a criterion with no description.`);
       if (c.measure && !mKeys.has(c.measure.key)) out.push(`"${s.name}" uses an unknown measurement "${c.measure.key}".`);
+      else if (c.measure && def.measures.find((m) => m.key === c.measure!.key)?.retired) out.push(`"${s.name}" uses the retired measurement "${def.measures.find((m) => m.key === c.measure!.key)!.name}". Replace it or revise the criterion.`);
+      if (c.measure && !threshold(c)) out.push(`"${s.name}" has a measurement criterion with no threshold.`);
+      if (c.takes !== undefined && (!Number.isInteger(c.takes) || c.takes < 1)) out.push(`"${s.name}" needs a whole number of takes, 1 or more.`);
     }
   }
   // Cycle check (depth-first).
@@ -65,13 +123,10 @@ export function validateDef(name: string, def: StudioDef): string[] {
   return out;
 }
 
-/** A criterion is met when evidence for it exists and, if it names a measure threshold, the value reaches it. */
+/** A criterion is met when it has the required number of distinct qualifying takes; returns the latest one. */
 export function criterionMet(c: Criterion, skill: string, evidence: Evidence[]): Evidence | null {
-  const ev = evidence
-    .filter((e) => e.skill === skill && e.criterion === c.key)
-    .filter((e) => c.measure?.atLeast === undefined || (e.value !== null && e.value >= c.measure.atLeast))
-    .sort((a, b) => b.observedOn.localeCompare(a.observedOn));
-  return ev[0] ?? null;
+  const p = criterionProgress(c, skill, evidence);
+  return p.have >= p.need ? p.qualifying[0]! : null;
 }
 
 export function skillStatuses(def: StudioDef, evidence: Evidence[]): Map<string, SkillStatus> {
@@ -97,8 +152,8 @@ export const TEMPLATES: Template[] = [
     id: 'piano', name: 'Piano', summary: 'Scales, pieces and reading, judged by clean dated demonstrations.',
     def: {
       measures: [
-        { key: 'scale-tempo', name: 'Scale tempo', unit: 'BPM', precision: 0, context: 'Scale and hands' },
-        { key: 'pieces', name: 'Pieces learned', unit: 'pieces', precision: 0, context: 'Completion rule' }
+        { key: 'scale-tempo', name: 'Scale tempo', unit: 'BPM', precision: 0, context: 'Scale and hands', direction: 'higher' },
+        { key: 'pieces', name: 'Pieces learned', unit: 'pieces', precision: 0, context: 'Completion rule', direction: 'none' }
       ],
       stages: [
         { key: 'foundations', name: 'Foundations', skills: [
@@ -116,7 +171,7 @@ export const TEMPLATES: Template[] = [
   {
     id: 'chess', name: 'Chess', summary: 'Tactics, endgames and openings, judged by annotated positions.',
     def: {
-      measures: [{ key: 'rapid', name: 'Rapid rating', unit: 'Elo', precision: 0, context: 'Provider and rating pool' }],
+      measures: [{ key: 'rapid', name: 'Rapid rating', unit: 'Elo', precision: 0, context: 'Provider and rating pool', direction: 'higher' }],
       stages: [
         { key: 'tactics', name: 'Tactics', skills: [
           sk('forks', 'Forks and pins', [], [['Explain the winning continuation in three annotated positions from your own games', 'Annotated positions']]),
@@ -135,7 +190,7 @@ export const TEMPLATES: Template[] = [
   {
     id: 'software', name: 'Software development', summary: 'Projects judged by passing acceptance checks at a linked revision.',
     def: {
-      measures: [{ key: 'checks', name: 'Acceptance checks passing', unit: '%', precision: 0, context: 'Project and revision' }],
+      measures: [{ key: 'checks', name: 'Acceptance checks passing', unit: '%', precision: 0, context: 'Project and revision', direction: 'higher' }],
       stages: [
         { key: 'core', name: 'Core', skills: [
           sk('git', 'Version control', [], [['Branch, commit, open and merge a pull request on a real project', 'Linked pull request']]),
@@ -149,3 +204,96 @@ export const TEMPLATES: Template[] = [
   },
   { id: 'blank', name: 'Blank', summary: 'An empty studio with one stage to fill in.', def: { measures: [], stages: [{ key: 'stage-1', name: 'Stage 1', skills: [] }] } }
 ];
+
+// ---------- definition versions ----------
+
+export type DefVersion = { version: number; def: StudioDef; createdAt: number };
+/** An explicit decision to count an older record towards a revised criterion from `version` on. */
+export type Carry = { version: number; skill: string; criterion: string; evidenceId: string };
+
+/** What a criterion asks for, including its measure's unit: evidence carries over only while this is unchanged. */
+export function fingerprint(def: StudioDef, skill: string, criterion: string): string | null {
+  const c = allSkills(def).find((s) => s.key === skill)?.criteria.find((x) => x.key === criterion);
+  if (!c) return null;
+  const m = c.measure ? def.measures.find((x) => x.key === c.measure!.key) : undefined;
+  return JSON.stringify([c.text.trim(), threshold(c), m ? [m.key, m.unit] : null, takesOf(c), (c.quality ?? '').trim()]);
+}
+
+/**
+ * Evidence that counts towards `version`: records whose criterion is unchanged in every version
+ * since they were recorded, plus records explicitly carried to a version whose criterion is
+ * unchanged since. Everything else stays readable under its original version.
+ */
+export function evidenceFor(versions: DefVersion[], version: number, evidence: Evidence[], carries: Carry[]): Evidence[] {
+  const byV = new Map(versions.map((v) => [v.version, v.def]));
+  const stable = (skill: string, crit: string, from: number) => {
+    const target = byV.get(version) ? fingerprint(byV.get(version)!, skill, crit) : null;
+    if (target === null) return false;
+    for (let v = from; v <= version; v++) {
+      const d = byV.get(v);
+      if (!d || fingerprint(d, skill, crit) !== target) return false;
+    }
+    return true;
+  };
+  return evidence.filter((e) => {
+    const from = e.defVersion ?? version;
+    if (from <= version && stable(e.skill, e.criterion, from)) return true;
+    return carries.some((c) => c.evidenceId === e.id && c.skill === e.skill && c.criterion === e.criterion && c.version <= version && stable(e.skill, e.criterion, c.version));
+  });
+}
+
+/** Skills whose prerequisite chain loops, so their status cannot be calculated. */
+export function loopedSkills(def: StudioDef): Set<string> {
+  const byKey = new Map(allSkills(def).map((s) => [s.key, s]));
+  const out = new Set<string>();
+  const reaches = (from: string, target: string, seen = new Set<string>()): boolean => {
+    for (const r of byKey.get(from)?.requires ?? []) {
+      if (r === target) return true;
+      if (!seen.has(r)) { seen.add(r); if (reaches(r, target, seen)) return true; }
+    }
+    return false;
+  };
+  for (const k of byKey.keys()) if (reaches(k, k)) out.add(k);
+  return out;
+}
+
+export type DefChange = { kind: 'added' | 'changed' | 'retired' | 'moved' | 'renamed'; what: 'stage' | 'skill' | 'criterion' | 'measure'; text: string; skill?: string; criterion?: string };
+
+/** Ordered changes from `base` to `draft`, in words. */
+export function diffDefs(base: StudioDef, draft: StudioDef): DefChange[] {
+  const out: DefChange[] = [];
+  const bStage = new Map(base.stages.map((s, i) => [s.key, { s, i }]));
+  const dStage = new Map(draft.stages.map((s, i) => [s.key, { s, i }]));
+  for (const [k, { s, i }] of dStage) {
+    const b = bStage.get(k);
+    if (!b) out.push({ kind: 'added', what: 'stage', text: `Stage “${s.name}” added.` });
+    else {
+      if (b.s.name !== s.name) out.push({ kind: 'renamed', what: 'stage', text: `Stage “${b.s.name}” renamed to “${s.name}”.` });
+      if (b.i !== i) out.push({ kind: 'moved', what: 'stage', text: `Stage “${s.name}” moved to position ${i + 1}.` });
+    }
+  }
+  for (const [k, { s }] of bStage) if (!dStage.has(k)) out.push({ kind: 'retired', what: 'stage', text: `Stage “${s.name}” removed.` });
+  const where = (d: StudioDef) => new Map(d.stages.flatMap((st, si) => st.skills.map((sk, ki) => [sk.key, { sk, st, si, ki }] as const)));
+  const bs = where(base), ds = where(draft);
+  for (const [k, d] of ds) {
+    const b = bs.get(k);
+    if (!b) { out.push({ kind: 'added', what: 'skill', text: `Skill “${d.sk.name}” added to ${d.st.name}.`, skill: k }); continue; }
+    if (b.sk.name !== d.sk.name) out.push({ kind: 'renamed', what: 'skill', text: `Skill “${b.sk.name}” renamed to “${d.sk.name}”.`, skill: k });
+    if (b.st.key !== d.st.key) out.push({ kind: 'moved', what: 'skill', text: `${d.sk.name} moved to ${d.st.name}.`, skill: k });
+    if (JSON.stringify([...b.sk.requires].sort()) !== JSON.stringify([...d.sk.requires].sort())) out.push({ kind: 'changed', what: 'skill', text: `${d.sk.name}: prerequisites now ${d.sk.requires.map((r) => ds.get(r)?.sk.name ?? r).join(', ') || 'none'}.`, skill: k });
+    for (const c of d.sk.criteria) {
+      const old = b.sk.criteria.find((x) => x.key === c.key);
+      if (!old) out.push({ kind: 'added', what: 'criterion', text: `${d.sk.name}: new criterion “${c.text}”.`, skill: k, criterion: c.key });
+      else if (fingerprint(base, k, c.key) !== fingerprint(draft, k, c.key)) out.push({ kind: 'changed', what: 'criterion', text: `${d.sk.name}: criterion revised.`, skill: k, criterion: c.key });
+    }
+    for (const c of b.sk.criteria) if (!d.sk.criteria.some((x) => x.key === c.key)) out.push({ kind: 'retired', what: 'criterion', text: `${d.sk.name}: criterion “${c.text}” removed.`, skill: k, criterion: c.key });
+  }
+  for (const [k, b] of bs) if (!ds.has(k)) out.push({ kind: 'retired', what: 'skill', text: `Skill “${b.sk.name}” removed.`, skill: k });
+  for (const m of draft.measures) {
+    const old = base.measures.find((x) => x.key === m.key);
+    if (!old) out.push({ kind: 'added', what: 'measure', text: `Measurement “${m.name}” (${m.unit}) added.` });
+    else if (m.retired && !old.retired) out.push({ kind: 'retired', what: 'measure', text: `Measurement “${m.name}” retired.` });
+    else if (JSON.stringify(old) !== JSON.stringify(m)) out.push({ kind: 'changed', what: 'measure', text: `Measurement “${m.name}” changed.` });
+  }
+  return out;
+}

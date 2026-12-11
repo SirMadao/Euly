@@ -3,7 +3,7 @@
 import {
   focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
-  type ReviewReason, type Observed, skillStatuses, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
+  type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
@@ -393,13 +393,61 @@ export async function addMeasurement(id: string, studio: Studio, m: { measureKey
   await db.tx([{ sql: 'INSERT OR IGNORE INTO forge_measurement (id, studio_id, def_version, measure_key, value, context, observed_on, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_measurement', id, f)]);
 }
 
-export async function listEvidence(studioId: string): Promise<Array<Evidence & { reference: string; createdAt: number }>> {
-  return (await db.select<{ id: string; skill_key: string; criterion_key: string; observed_on: string; note: string; reference: string; self_assessed: number; measurement_id: string | null; value: number | null; created_at: number }>(
-    'SELECT id, skill_key, criterion_key, observed_on, note, reference, self_assessed, measurement_id, value, created_at FROM forge_evidence WHERE studio_id = ? AND deleted = 0 ORDER BY observed_on DESC', [studioId]
-  )).map((r) => ({ id: r.id, skill: r.skill_key, criterion: r.criterion_key, observedOn: r.observed_on, note: r.note, reference: r.reference, selfAssessed: r.self_assessed === 1, measurementId: r.measurement_id, value: r.value, createdAt: r.created_at }));
+export type EvidenceRow = Evidence & { reference: string; createdAt: number; defVersion: number };
+/** Every evidence record of a studio, from every definition version. Use evidenceFor() to see what counts now. */
+export async function listEvidence(studioId: string): Promise<EvidenceRow[]> {
+  return (await db.select<{ id: string; skill_key: string; criterion_key: string; observed_on: string; note: string; reference: string; self_assessed: number; measurement_id: string | null; value: number | null; created_at: number; def_version: number; quality_ok: number | null }>(
+    'SELECT id, skill_key, criterion_key, observed_on, note, reference, self_assessed, measurement_id, value, created_at, def_version, quality_ok FROM forge_evidence WHERE studio_id = ? AND deleted = 0 ORDER BY observed_on DESC, created_at DESC', [studioId]
+  )).map((r) => ({ id: r.id, skill: r.skill_key, criterion: r.criterion_key, observedOn: r.observed_on, note: r.note, reference: r.reference, selfAssessed: r.self_assessed === 1, measurementId: r.measurement_id, value: r.value, createdAt: r.created_at, defVersion: r.def_version, qualityOk: r.quality_ok === null ? null : r.quality_ok === 1 }));
 }
 
-export async function addEvidence(id: string, studio: Studio, e: { skill: string; criterion: string; observedOn: string; note: string; reference: string; selfAssessed: boolean; value: number | null; measureKey: string | null }): Promise<void> {
+export async function listDefs(studioId: string): Promise<DefVersion[]> {
+  return (await db.select<{ version: number; definition: string; created_at: number }>('SELECT version, definition, created_at FROM studio_def WHERE studio_id = ? ORDER BY version', [studioId]))
+    .map((r) => ({ version: r.version, def: JSON.parse(r.definition) as StudioDef, createdAt: r.created_at }));
+}
+export async function listCarries(studioId: string): Promise<Carry[]> {
+  return (await db.select<{ version: number; skill_key: string; criterion_key: string; evidence_id: string }>('SELECT version, skill_key, criterion_key, evidence_id FROM forge_carry WHERE studio_id = ? AND deleted = 0', [studioId]))
+    .map((r) => ({ version: r.version, skill: r.skill_key, criterion: r.criterion_key, evidenceId: r.evidence_id }));
+}
+
+/** Evidence that counts for the studio's current version, plus the full history for reading. */
+export async function studioEvidence(studio: Studio): Promise<{ all: EvidenceRow[]; current: EvidenceRow[]; versions: DefVersion[]; carries: Carry[] }> {
+  const [all, versions, carries] = await Promise.all([listEvidence(studio.id), listDefs(studio.id), listCarries(studio.id)]);
+  return { all, versions, carries, current: evidenceFor(versions, studio.defVersion, all, carries) as EvidenceRow[] };
+}
+
+export type PublishResult = { ok: true; version: number } | { ok: false; reason: string };
+/**
+ * Publish a new definition version with its explicit carry decisions, in one transaction.
+ * Guarded on the base version: if another window published meanwhile, nothing is written.
+ */
+export async function publishVersion(studio: Studio, base: number, def: StudioDef, carries: Array<Omit<Carry, 'version'>>): Promise<PublishResult> {
+  const version = base + 1;
+  const now = Date.now();
+  const df = { studio_id: studio.id, version, definition: JSON.stringify(def), created_at: now };
+  const stmts: Stmt[] = [
+    { sql: 'UPDATE studio SET def_version = ?, updated_at = ? WHERE id = ? AND def_version = ? AND deleted = 0', bind: [version, now, studio.id, base] },
+    outbox('studio', studio.id, { def_version: version, updated_at: now }),
+    { sql: 'INSERT INTO studio_def (studio_id, version, definition, created_at) VALUES (?, ?, ?, ?)', bind: Object.values(df) as Array<string | number> },
+    outbox('studio_def', `${studio.id}:${version}`, df)
+  ];
+  for (const c of carries) {
+    const id = derivedId('forge-carry', studio.id, version, c.skill, c.criterion, c.evidenceId);
+    const f = { studio_id: studio.id, version, skill_key: c.skill, criterion_key: c.criterion, evidence_id: c.evidenceId, created_at: now, deleted: 0 };
+    stmts.push({ sql: 'INSERT OR IGNORE INTO forge_carry (id, studio_id, version, skill_key, criterion_key, evidence_id, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_carry', id, f));
+  }
+  const ok = await db.tx(stmts, true);
+  return ok ? { ok: true, version } : { ok: false, reason: 'Another window published a newer version. Your draft is kept; review the changes again.' };
+}
+
+/** Copy a version's structure into a new studio with its own Practice activity and no evidence or history. */
+export async function duplicateStudio(source: Studio, def: StudioDef, name: string, colour: SubjectColour): Promise<string> {
+  const id = newId();
+  await createStudio(id, name, source.template, structuredClone(def), { create: { name, colour } });
+  return id;
+}
+
+export async function addEvidence(id: string, studio: Studio, e: { skill: string; criterion: string; observedOn: string; note: string; reference: string; selfAssessed: boolean; value: number | null; measureKey: string | null; qualityOk?: boolean | null }): Promise<void> {
   const now = Date.now();
   const stmts: Stmt[] = [];
   let measurementId: string | null = null;
@@ -408,12 +456,36 @@ export async function addEvidence(id: string, studio: Studio, e: { skill: string
     const mf = { studio_id: studio.id, def_version: studio.defVersion, measure_key: e.measureKey, value: e.value, context: e.note.slice(0, 80), observed_on: e.observedOn, created_at: now, deleted: 0 };
     stmts.push({ sql: 'INSERT OR IGNORE INTO forge_measurement (id, studio_id, def_version, measure_key, value, context, observed_on, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [measurementId, ...Object.values(mf)] }, outbox('forge_measurement', measurementId, mf));
   }
-  const f = { studio_id: studio.id, def_version: studio.defVersion, skill_key: e.skill, criterion_key: e.criterion, observed_on: e.observedOn, note: e.note.trim(), reference: e.reference.trim(), self_assessed: e.selfAssessed ? 1 : 0, measurement_id: measurementId, value: e.value, created_at: now, deleted: 0 };
-  stmts.push({ sql: 'INSERT OR IGNORE INTO forge_evidence (id, studio_id, def_version, skill_key, criterion_key, observed_on, note, reference, self_assessed, measurement_id, value, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_evidence', id, f));
+  const f = { studio_id: studio.id, def_version: studio.defVersion, skill_key: e.skill, criterion_key: e.criterion, observed_on: e.observedOn, note: e.note.trim(), reference: e.reference.trim(), self_assessed: e.selfAssessed ? 1 : 0, measurement_id: measurementId, value: e.value, created_at: now, deleted: 0, quality_ok: e.qualityOk === undefined || e.qualityOk === null ? null : e.qualityOk ? 1 : 0 };
+  stmts.push({ sql: 'INSERT OR IGNORE INTO forge_evidence (id, studio_id, def_version, skill_key, criterion_key, observed_on, note, reference, self_assessed, measurement_id, value, created_at, deleted, quality_ok) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_evidence', id, f));
   await db.tx(stmts);
 }
 
-/** Sessions of one activity, newest first, for a studio's practice log. */
+/**
+ * A studio's practice log (module review): credited time per session for this activity, after
+ * allocating every overlapping interval once and including minutes moved here from other
+ * sessions, newest first.
+ */
+export async function practiceLog(activityId: string, limit = 10): Promise<Array<{ sessionId: string; at: number; creditedMs: number; breakMs: number; running: boolean }>> {
+  const mine = (await db.select<IntervalRow>('SELECT * FROM interval WHERE activity_id = ? ORDER BY start_at DESC LIMIT 400', [activityId])).map(toInterval);
+  if (!mine.length) return [];
+  const now = Date.now();
+  const from = Math.min(...mine.map((i) => i.startAt)), to = Math.max(...mine.map((i) => i.endAt ?? now));
+  const { sessions, intervals } = await sessionsBetween(from, to + 1);
+  const spans = allocate(focusSpans(intervals.filter((i) => i.phase === 'focus'), from, to + 1, now)).filter((p) => p.activityId === activityId);
+  const out = new Map<string, { sessionId: string; at: number; creditedMs: number; breakMs: number; running: boolean }>();
+  for (const p of spans) {
+    const s = sessions.find((x) => x.id === p.sessionId);
+    const row = out.get(p.sessionId) ?? { sessionId: p.sessionId, at: p.start, creditedMs: 0, breakMs: 0, running: s?.endedAt === null };
+    row.creditedMs += p.end - p.start;
+    row.at = Math.min(row.at, p.start);
+    out.set(p.sessionId, row);
+  }
+  for (const i of mine) if (i.phase === 'break' && out.has(i.sessionId)) out.get(i.sessionId)!.breakMs += (i.endAt ?? now) - i.startAt;
+  return [...out.values()].sort((a, b) => b.at - a.at).slice(0, limit);
+}
+
+/** Sessions of one activity, newest first. */
 export async function sessionsForActivity(activityId: string, limit = 10): Promise<{ sessions: Session[]; intervals: Interval[] }> {
   const ss = await db.select<SessionRow>('SELECT * FROM session WHERE activity_id = ? ORDER BY started_at DESC LIMIT ?', [activityId, limit]);
   if (!ss.length) return { sessions: [], intervals: [] };
@@ -587,11 +659,17 @@ export async function allSessions(): Promise<{ sessions: Session[]; intervals: I
 export async function demonstrations(): Promise<number[]> {
   const out: number[] = [];
   for (const st of await listStudios()) {
-    const ev = (await listEvidence(st.id)).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    const [ev0, versions, carries] = await Promise.all([listEvidence(st.id), listDefs(st.id), listCarries(st.id)]);
+    const ev = ev0.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
     const seen = new Set<string>();
+    // Each record is judged against the definition version in force when it was recorded, so a
+    // later threshold change never rewrites an earlier demonstration or its date.
     for (let i = 0; i < ev.length; i++) {
-      const s = skillStatuses(st.def, ev.slice(0, i + 1));
-      for (const [k, v] of s) if (v === 'demonstrated' && !seen.has(k)) { seen.add(k); out.push(ev[i]!.createdAt); }
+      const at = ev[i]!.createdAt;
+      const v = [...versions].reverse().find((x) => x.createdAt <= at) ?? versions[0];
+      if (!v) continue;
+      const counted = evidenceFor(versions, v.version, ev.slice(0, i + 1), carries.filter((c) => c.version <= v.version));
+      for (const [k, s] of skillStatuses(v.def, counted)) if (s === 'demonstrated' && !seen.has(`${k}`)) { seen.add(k); out.push(at); }
     }
   }
   return out;
