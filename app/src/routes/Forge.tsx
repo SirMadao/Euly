@@ -13,6 +13,7 @@ import { Alert, Button, Field, Panel, Swatch, activeCard, inputClass } from '../
 import { duration, time } from '../ui/format';
 import { SUBJECT_COLOURS, type SubjectColour } from '../styles/subjects';
 import { useSession } from './Sanctuary';
+import { LinkedResources } from './Athena';
 
 const longDate = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -130,7 +131,7 @@ function StudioHome({ studio }: { studio: Studio }) {
       </div>
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-3">
         <Measurements studio={studio} list={measurements.data ?? []} today={today} />
-        <Panel title="Resources from Athena"><p className="m-0 text-text-muted">No linked resources. Athena is being built next.</p></Panel>
+        <LinkedResources targetType="studio" targetId={studio.id} label={studio.name} />
         <Panel title="Milestones and achievements"><p className="m-0 text-text-muted">No milestones yet.</p></Panel>
       </div>
     </div>

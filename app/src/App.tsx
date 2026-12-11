@@ -5,23 +5,17 @@ import { Settings } from './routes/Settings';
 import { Inbox } from './routes/Inbox';
 import { Academy } from './routes/Academy';
 import { Forge } from './routes/Forge';
-import { Panel } from './ui/kit';
+import { Athena } from './routes/Athena';
 import { Gauge, GraduationCap, Hammer, Inbox as InboxIcon, Library, Settings as SettingsIcon, Timer, type LucideIcon } from 'lucide-react';
 
 type Route = { id: string; title: string; heading: string; render: () => ReactNode; nav: boolean; icon: LucideIcon };
-
-const soon = (what: string, when: string) => () => (
-  <Panel title={what}>
-    <p className="m-0 text-text-muted">{what} arrives in {when}.</p>
-  </Panel>
-);
 
 const ROUTES: Route[] = [
   { id: 'cockpit', title: 'Cockpit', heading: 'Today', render: () => <Cockpit />, nav: true, icon: Gauge },
   { id: 'sanctuary', title: 'Sanctuary', heading: 'Focus timer', render: () => <Sanctuary />, nav: true, icon: Timer },
   { id: 'academy', title: 'Academy', heading: 'Academy', render: () => <Academy />, nav: true, icon: GraduationCap },
   { id: 'forge', title: 'Forge', heading: 'Forge', render: () => <Forge />, nav: true, icon: Hammer },
-  { id: 'athena', title: 'Athena', heading: 'Athena', render: soon('Athena', 'week 2'), nav: true, icon: Library },
+  { id: 'athena', title: 'Athena', heading: 'Library', render: () => <Athena />, nav: true, icon: Library },
   { id: 'inbox', title: 'Inbox', heading: 'Inbox', render: () => <Inbox />, nav: false, icon: InboxIcon },
   { id: 'settings', title: 'Settings', heading: 'Settings', render: () => <Settings />, nav: false, icon: SettingsIcon }
 ];
