@@ -4,7 +4,7 @@ import {
   focusLedger, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
-  type Exam,
+  type Exam, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
 import { db } from './client';
@@ -361,7 +361,7 @@ export async function listStudios(): Promise<Studio[]> {
  * Creates a studio, its first definition and (optionally) a new Practice activity in one
  * transaction. Pass the same id on retry: INSERT OR IGNORE makes a retried save a no-op.
  */
-export async function createStudio(id: string, name: string, template: string, def: StudioDef, activity: { id: string } | { create: { name: string; colour: SubjectColour } }): Promise<void> {
+export async function createStudio(id: string, name: string, template: string, def: StudioDef, activity: { id: string } | { create: { name: string; colour: SubjectColour } }, seedPages = true): Promise<void> {
   const now = Date.now();
   const stmts: Stmt[] = [];
   let activityId: string;
@@ -377,7 +377,8 @@ export async function createStudio(id: string, name: string, template: string, d
     { sql: 'INSERT OR IGNORE INTO studio (id, name, template, activity_id, def_version, created_at, updated_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(sf)] },
     outbox('studio', id, sf),
     { sql: 'INSERT OR IGNORE INTO studio_def (studio_id, version, definition, created_at) VALUES (?, ?, ?, ?)', bind: Object.values(df) as Array<string | number> },
-    outbox('studio_def', `${id}:1`, df)
+    outbox('studio_def', `${id}:1`, df),
+    ...(seedPages ? starterStmts(id, template, []) : sectionStmts(id, spaceFor(template).sections))
   );
   await db.tx(stmts);
 }
@@ -443,7 +444,7 @@ export async function publishVersion(studio: Studio, base: number, def: StudioDe
 /** Copy a version's structure into a new studio with its own Practice activity and no evidence or history. */
 export async function duplicateStudio(source: Studio, def: StudioDef, name: string, colour: SubjectColour): Promise<string> {
   const id = newId();
-  await createStudio(id, name, source.template, structuredClone(def), { create: { name, colour } });
+  await createStudio(id, name, source.template, structuredClone(def), { create: { name, colour } }, false);
   return id;
 }
 
@@ -492,6 +493,191 @@ export async function sessionsForActivity(activityId: string, limit = 10): Promi
   const ids = ss.map((s) => s.id);
   const ivs = await db.select<IntervalRow>(`SELECT * FROM interval WHERE session_id IN (${ids.map(() => '?').join(',')}) ORDER BY start_at`, ids);
   return { sessions: ss.map(toSession), intervals: ivs.map(toInterval) };
+}
+
+// ---------- forge pages (studio v2) ----------
+
+export type StudioSection = Section & { id: string; position: number };
+export type Page = {
+  id: string; studioId: string; section: string; type: PageType; title: string; aliases: string[]; tags: string[]; body: string;
+  day: string | null; template: boolean; sourcePath: string | null; sourceHash: string | null; importBatch: string | null; createdAt: number; updatedAt: number;
+};
+type PageRow = { id: string; studio_id: string; section_key: string; type: PageType; title: string; aliases: string; tags: string; body: string; day: string | null; template: number; source_path: string | null; source_hash: string | null; import_batch: string | null; created_at: number; updated_at: number };
+const toPage = (r: PageRow): Page => ({
+  id: r.id, studioId: r.studio_id, section: r.section_key, type: r.type, title: r.title, aliases: JSON.parse(r.aliases) as string[], tags: JSON.parse(r.tags) as string[], body: r.body,
+  day: r.day, template: r.template === 1, sourcePath: r.source_path, sourceHash: r.source_hash, importBatch: r.import_batch, createdAt: r.created_at, updatedAt: r.updated_at
+});
+const PAGE_COLS = ['studio_id', 'section_key', 'type', 'title', 'aliases', 'tags', 'body', 'day', 'template', 'source_path', 'source_hash', 'import_batch', 'created_at', 'updated_at', 'retired'] as const;
+function insertPage(id: string, f: Record<(typeof PAGE_COLS)[number], string | number | null>, ignore = false): Stmt[] {
+  return [
+    { sql: `INSERT ${ignore ? 'OR IGNORE ' : ''}INTO forge_page (id, ${PAGE_COLS.join(', ')}) VALUES (?, ${PAGE_COLS.map(() => '?').join(', ')})`, bind: [id, ...PAGE_COLS.map((k) => f[k])] },
+    outbox('forge_page', id, f)
+  ];
+}
+const pageFields = (studioId: string, p: { section: string; type: PageType; title: string; aliases?: string[]; tags?: string[]; body: string; day?: string | null; template?: boolean; sourcePath?: string | null; sourceHash?: string | null; importBatch?: string | null }, now: number) => ({
+  studio_id: studioId, section_key: p.section, type: p.type, title: p.title.trim(), aliases: JSON.stringify(p.aliases ?? []), tags: JSON.stringify(p.tags ?? []), body: p.body,
+  day: p.day ?? null, template: p.template ? 1 : 0, source_path: p.sourcePath ?? null, source_hash: p.sourceHash ?? null, import_batch: p.importBatch ?? null, created_at: now, updated_at: now, retired: 0
+});
+
+function sectionStmts(studioId: string, sections: Section[], from = 0): Stmt[] {
+  const now = Date.now();
+  return sections.flatMap((x, i) => {
+    const id = derivedId('forge-section', studioId, x.key);
+    const f = { studio_id: studioId, key: x.key, name: x.name, page_type: x.type, position: from + i + 1, created_at: now, deleted: 0 };
+    return [{ sql: 'INSERT OR IGNORE INTO forge_section (id, studio_id, key, name, page_type, position, created_at, deleted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] }, outbox('forge_section', id, f)];
+  });
+}
+/** Starter sections and pages for a template; pages whose title is already used are left out. */
+function starterStmts(studioId: string, template: string, taken: PageRef[]): Stmt[] {
+  const space = spaceFor(template);
+  const now = Date.now();
+  return [
+    ...sectionStmts(studioId, space.sections),
+    ...space.pages.filter((p) => !titleTaken(p.title, taken)).flatMap((p) => insertPage(derivedId('forge-starter', studioId, p.title), pageFields(studioId, { ...p, template: true }, now), true))
+  ];
+}
+
+export async function listSections(studio: Studio): Promise<StudioSection[]> {
+  let rows = await db.select<{ id: string; key: string; name: string; page_type: PageType; position: number }>('SELECT id, key, name, page_type, position FROM forge_section WHERE studio_id = ? AND deleted = 0 ORDER BY position', [studio.id]);
+  if (!rows.length) {
+    // Studios made before v2 get their template's sections (no pages: "Add starter pages" offers them).
+    await db.tx(sectionStmts(studio.id, spaceFor(studio.template).sections));
+    rows = await db.select('SELECT id, key, name, page_type, position FROM forge_section WHERE studio_id = ? AND deleted = 0 ORDER BY position', [studio.id]);
+  }
+  return rows.map((r) => ({ id: r.id, key: r.key, name: r.name, type: r.page_type, position: r.position }));
+}
+export async function addSection(studio: Studio, name: string, type: PageType): Promise<string> {
+  const [{ n }] = (await db.select<{ n: number }>('SELECT coalesce(max(position), 0) AS n FROM forge_section WHERE studio_id = ?', [studio.id])) as [{ n: number }];
+  const k = `s-${newId().slice(-8)}`;
+  await db.tx(sectionStmts(studio.id, [{ key: k, name: name.trim(), type }], n));
+  return k;
+}
+export async function seedStarterPages(studio: Studio): Promise<number> {
+  const before = await listPages(studio.id);
+  await db.tx(starterStmts(studio.id, studio.template, before));
+  return (await listPages(studio.id)).length - before.length;
+}
+
+export async function listPages(studioId: string): Promise<Page[]> {
+  return (await db.select<PageRow>('SELECT * FROM forge_page WHERE studio_id = ? AND retired = 0 ORDER BY section_key, lower(title)', [studioId])).map(toPage);
+}
+export async function getPage(id: string): Promise<Page | null> {
+  const r = (await db.select<PageRow>('SELECT * FROM forge_page WHERE id = ? AND retired = 0', [id]))[0];
+  return r ? toPage(r) : null;
+}
+
+export type PageWrite = { ok: true; id: string } | { ok: false; reason: string; current?: Page | null };
+export async function createPage(studio: Studio, p: { section: string; type: PageType; title: string; body: string; aliases?: string[]; tags?: string[] }): Promise<PageWrite> {
+  const taken = titleTaken(p.title, await listPages(studio.id));
+  if (taken) return { ok: false, reason: `“${taken.title}” already uses that name in this studio.` };
+  const id = newId();
+  await db.tx(insertPage(id, pageFields(studio.id, p, Date.now())));
+  return { ok: true, id };
+}
+
+/**
+ * Save a page edit, guarded on the version the editor opened (updated_at). A rename rewrites the
+ * links that named the old title in the same transaction; deliberate aliases survive.
+ */
+export async function savePage(base: Page, after: { title: string; section: string; type: PageType; aliases: string[]; tags: string[]; body: string }): Promise<PageWrite> {
+  const pages = await listPages(base.studioId);
+  const taken = titleTaken(after.title, pages, base.id) ?? after.aliases.map((a) => titleTaken(a, pages, base.id)).find(Boolean) ?? null;
+  if (taken) return { ok: false, reason: `“${taken.title}” already uses that name in this studio.` };
+  const now = Math.max(Date.now(), base.updatedAt + 1);
+  const f = { title: after.title.trim(), section_key: after.section, type: after.type, aliases: JSON.stringify(after.aliases), tags: JSON.stringify(after.tags), body: after.body, updated_at: now, template: 0 };
+  const stmts: Stmt[] = [
+    { sql: `UPDATE forge_page SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND retired = 0 AND updated_at = ?`, bind: [...Object.values(f), base.id, base.updatedAt] },
+    outbox('forge_page', base.id, f)
+  ];
+  if (f.title !== base.title) stmts.push(...retargetStmts(pages.filter((p) => p.id !== base.id), base.title, f.title, now));
+  if (await db.tx(stmts, true)) return { ok: true, id: base.id };
+  return { ok: false, reason: 'This page was saved in another window after you opened it. Both versions are shown; keep one.', current: await getPage(base.id) };
+}
+
+function retargetStmts(pages: Page[], from: string, to: string | null, now: number): Stmt[] {
+  if (to === null) return [];
+  return pages.flatMap((p) => {
+    const body = retarget(p.body, from, to);
+    return body === p.body ? [] : [{ sql: 'UPDATE forge_page SET body = ?, updated_at = ? WHERE id = ?', bind: [body, now, p.id] }, outbox('forge_page', p.id, { body, updated_at: now })];
+  });
+}
+
+/** Retire a page; referring links either point at `redirect` or stay as named unresolved links. */
+export async function retirePage(page: Page, redirect: Page | null): Promise<void> {
+  const now = Date.now();
+  const pages = (await listPages(page.studioId)).filter((p) => p.id !== page.id);
+  await db.tx([
+    { sql: 'UPDATE forge_page SET retired = 1, updated_at = ? WHERE id = ?', bind: [now, page.id] }, outbox('forge_page', page.id, { retired: 1, updated_at: now }, true),
+    ...retargetStmts(pages, page.title, redirect?.title ?? null, now)
+  ]);
+}
+
+/** Today's practice page: one per studio and learning day, same identity every time it opens. */
+export async function ensureDaily(studio: Studio, isoDate: string): Promise<string> {
+  const id = derivedId('forge-daily', studio.id, isoDate);
+  if (!(await db.select('SELECT 1 FROM forge_page WHERE id = ?', [id])).length) {
+    await db.tx(insertPage(id, pageFields(studio.id, { section: PRACTICE_SECTION.key, type: 'daily', title: dailyTitle(isoDate), body: '', day: isoDate }, Date.now()), true));
+  }
+  return id;
+}
+
+/**
+ * A learning day's practice for one activity, from Sanctuary's allocated intervals: each session
+ * contributes only the minutes inside this day (03:50-04:10 shows ten minutes on each day).
+ */
+export async function dayPractice(activityId: string, dayStart: number, dayEnd: number): Promise<Array<{ sessionId: string; from: number; to: number; creditedMs: number; breakMs: number; running: boolean }>> {
+  const now = Date.now();
+  const { sessions, intervals } = await sessionsBetween(dayStart, dayEnd);
+  const spans = allocate(focusSpans(intervals, dayStart, dayEnd, now)).filter((p) => p.activityId === activityId);
+  const out = new Map<string, { sessionId: string; from: number; to: number; creditedMs: number; breakMs: number; running: boolean }>();
+  for (const p of spans) {
+    const r = out.get(p.sessionId) ?? { sessionId: p.sessionId, from: p.start, to: p.end, creditedMs: 0, breakMs: 0, running: sessions.find((x) => x.id === p.sessionId)?.endedAt === null };
+    r.creditedMs += p.end - p.start; r.from = Math.min(r.from, p.start); r.to = Math.max(r.to, p.end);
+    out.set(p.sessionId, r);
+  }
+  for (const i of intervals) {
+    if (i.phase !== 'break' || i.activityId !== activityId || !out.has(i.sessionId)) continue;
+    const a = Math.max(i.startAt, dayStart), b = Math.min(i.endAt ?? now, dayEnd);
+    if (b > a) out.get(i.sessionId)!.breakMs += b - a;
+  }
+  return [...out.values()].sort((a, b) => a.from - b.from);
+}
+
+/** Apply a reviewed Obsidian import as one transaction. Replaced pages' previous text is kept for Undo. */
+export async function applyImport(studio: Studio, p: Prepared, newSections: Section[]): Promise<string> {
+  const batch = newId();
+  const now = Date.now();
+  const current = await listPages(studio.id);
+  const before = p.replace.map((r) => current.find((c) => c.id === r.id)).filter((x): x is Page => !!x);
+  const [{ n }] = (await db.select<{ n: number }>('SELECT coalesce(max(position), 0) AS n FROM forge_section WHERE studio_id = ?', [studio.id])) as [{ n: number }];
+  const stmts: Stmt[] = [
+    ...sectionStmts(studio.id, newSections, n),
+    ...p.create.flatMap((c) => insertPage(derivedId('forge-import', studio.id, c.path, c.hash), pageFields(studio.id, { ...c, sourcePath: c.path, sourceHash: c.hash, importBatch: batch }, now), true)),
+    ...p.replace.flatMap((r) => {
+      const f = { title: r.title, body: r.body, aliases: JSON.stringify(r.aliases), tags: JSON.stringify(r.tags), source_path: r.path, source_hash: r.hash, import_batch: batch, template: 0, updated_at: now };
+      return [{ sql: `UPDATE forge_page SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, bind: [...Object.values(f), r.id] }, outbox('forge_page', r.id, f)];
+    }),
+    { sql: 'INSERT INTO meta (key, value) VALUES (?, ?)', bind: [`forge.import.${batch}`, JSON.stringify({ studioId: studio.id, at: now, replaced: before })] }
+  ];
+  await db.tx(stmts);
+  return batch;
+}
+/** Undo an import: retire pages it created and restore pages it replaced. */
+export async function undoImport(batch: string): Promise<void> {
+  const saved = await getMeta(`forge.import.${batch}`);
+  if (!saved) return;
+  const { replaced } = JSON.parse(saved) as { replaced: Page[] };
+  const now = Date.now();
+  const created = await db.select<{ id: string }>('SELECT id FROM forge_page WHERE import_batch = ? AND retired = 0', [batch]);
+  const stmts: Stmt[] = [];
+  for (const r of replaced) {
+    const f = { title: r.title, body: r.body, aliases: JSON.stringify(r.aliases), tags: JSON.stringify(r.tags), source_path: r.sourcePath, source_hash: r.sourceHash, import_batch: r.importBatch, template: r.template ? 1 : 0, updated_at: now };
+    stmts.push({ sql: `UPDATE forge_page SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, bind: [...Object.values(f), r.id] }, outbox('forge_page', r.id, f));
+  }
+  const restored = new Set(replaced.map((r) => r.id));
+  for (const c of created) if (!restored.has(c.id)) stmts.push({ sql: 'UPDATE forge_page SET retired = 1, updated_at = ? WHERE id = ?', bind: [now, c.id] }, outbox('forge_page', c.id, { retired: 1, updated_at: now }, true));
+  stmts.push({ sql: 'DELETE FROM meta WHERE key = ?', bind: [`forge.import.${batch}`] });
+  await db.tx(stmts);
 }
 
 // ---------- athena ----------

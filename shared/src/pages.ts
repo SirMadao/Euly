@@ -1,0 +1,447 @@
+// Forge studio v2 (design/screens/forge-studio-v2.md): a studio is a linked knowledge space.
+// Pages have a stable id, one home section, a type, aliases and tags. Links are written as
+// Obsidian-style [[wikilinks]] and resolve by title or alias within the studio; titles are unique
+// per studio so a link names exactly one page. Renaming a page rewrites the links that named it.
+
+export type PageType =
+  | 'page' | 'index' | 'daily' | 'opening' | 'repertoire' | 'pattern' | 'endgame' | 'game' | 'resource' | 'roadmap' | 'study'
+  | 'piece' | 'technique' | 'exercise' | 'project';
+export const PAGE_TYPE_LABEL: Record<PageType, string> = {
+  page: 'Page', index: 'Section overview', daily: 'Daily practice', opening: 'Opening', repertoire: 'Repertoire line', pattern: 'Pattern',
+  endgame: 'Endgame', game: 'Game analysis', resource: 'Resource index', roadmap: 'Roadmap', study: 'Study note',
+  piece: 'Piece', technique: 'Technique', exercise: 'Exercise', project: 'Project'
+};
+
+export type Section = { key: string; name: string; type: PageType };
+export type StarterPage = { title: string; section: string; type: PageType; body: string; aliases?: string[]; tags?: string[] };
+export type Space = { sections: Section[]; pages: StarterPage[]; rules: Array<{ match: RegExp; section: string; type?: PageType }> };
+
+export const PRACTICE_SECTION: Section = { key: 'practice', name: 'Daily practice', type: 'daily' };
+
+const prompts = (...heads: string[]) => heads.map((h) => `## ${h}\n\n- \n`).join('\n');
+
+const CHESS: Space = {
+  sections: [
+    { key: 'openings', name: 'Openings', type: 'opening' },
+    { key: 'repertoire', name: 'Repertoire', type: 'repertoire' },
+    { key: 'tactics', name: 'Tactics + Patterns', type: 'pattern' },
+    { key: 'endgames', name: 'Endgames', type: 'endgame' },
+    { key: 'games', name: 'Game Log', type: 'game' },
+    { key: 'resources', name: 'Resources', type: 'resource' },
+    { key: 'roadmap', name: 'Roadmap', type: 'roadmap' },
+    { key: 'ai', name: 'Chess x AI', type: 'study' },
+    PRACTICE_SECTION
+  ],
+  pages: [
+    ...['Caro-Kann', 'Italian', 'London', "Queen's Gambit Declined"].map((t): StarterPage => ({
+      title: t, section: 'openings', type: 'opening',
+      body: `${t === 'Caro-Kann' ? 'Played as Black after 1.e4 c6. Part of [[Black repertoire]].\n\n' : t === 'London' || t === 'Italian' ? 'Part of [[White repertoire]].\n\n' : 'Part of [[Black repertoire]].\n\n'}${prompts('Ideas', 'Key positions', 'Related lines')}`
+    })),
+    { title: 'White repertoire', section: 'repertoire', type: 'repertoire', body: `Lines I play with White.\n\n- [[Italian]]\n- [[London]]\n\n${prompts('Move orders', 'Problem lines')}` },
+    { title: 'Black repertoire', section: 'repertoire', type: 'repertoire', body: `Lines I play with Black.\n\n- Against 1.e4: [[Caro-Kann|my defence]]\n- Against 1.d4: [[Queen's Gambit Declined]]\n\n${prompts('Move orders', 'Problem lines')}` },
+    { title: 'Tactics + Patterns', section: 'tactics', type: 'index', body: `One page per pattern. For each: the cue, the candidate move and an example game from the [[Game Log]].\n\n${prompts('Patterns to learn')}` },
+    { title: 'Endgames', section: 'endgames', type: 'index', body: `Positions to know and practice notes.\n\n${prompts('Positions', 'Practice notes')}` },
+    { title: 'Game Log', section: 'games', type: 'index', body: 'Add one Game analysis page per game. Link the opening you played (for example [[Caro-Kann]]) and any pattern you missed.\n' },
+    { title: 'Chess Resources', section: 'resources', type: 'resource', body: 'Books, courses and videos, saved in Athena. Use Embed Athena resource to add one here with your notes.\n' },
+    { title: 'Chess Roadmap', section: 'roadmap', type: 'roadmap', body: 'Where I am going and why. The stages, criteria and measures themselves live in the studio definition (Edit definition); writing them here does not change what counts.\n\n## Foundations\n\n- \n\n## Applied play\n\n- \n' },
+    { title: 'Chess x AI', section: 'ai', type: 'study', body: `Engine and AI comparisons, questions to ask, and links to analysed games.\n\n${prompts('Questions', 'Evaluation comparisons')}` }
+  ],
+  rules: [
+    { match: /repertoire/, section: 'repertoire' },
+    { match: /opening/, section: 'openings' },
+    { match: /tactic|pattern|puzzle/, section: 'tactics' },
+    { match: /endgame/, section: 'endgames' },
+    { match: /game ?log|(^|\/)games?(\/|$)/, section: 'games' },
+    { match: /resource/, section: 'resources' },
+    { match: /roadmap/, section: 'roadmap' },
+    { match: /(^|[\s/])(x )?ai([\s/.]|$)/, section: 'ai' }
+  ]
+};
+
+const PIANO: Space = {
+  sections: [
+    { key: 'pieces', name: 'Pieces', type: 'piece' },
+    { key: 'techniques', name: 'Techniques', type: 'technique' },
+    { key: 'exercises', name: 'Exercises', type: 'exercise' },
+    { key: 'resources', name: 'Resources', type: 'resource' },
+    { key: 'roadmap', name: 'Roadmap', type: 'roadmap' },
+    PRACTICE_SECTION
+  ],
+  pages: [
+    { title: 'Pieces', section: 'pieces', type: 'index', body: 'One page per piece, with its score reference and the passages to work on. Link the [[Techniques]] each passage needs.\n' },
+    { title: 'Techniques', section: 'techniques', type: 'index', body: `One page per technique. The definition's criteria say what a demonstration is.\n\n${prompts('Techniques to learn')}` },
+    { title: 'Scales', section: 'exercises', type: 'exercise', body: `Tempo and take context for each scale. See [[Techniques]].\n\n${prompts('Current tempo', 'Clean takes')}` },
+    { title: 'Piano Resources', section: 'resources', type: 'resource', body: 'Books, scores and videos, saved in Athena. Use Embed Athena resource to add one here.\n' },
+    { title: 'Piano Roadmap', section: 'roadmap', type: 'roadmap', body: 'Where I am going and why. The stages and criteria live in the studio definition (Edit definition).\n' }
+  ],
+  rules: [
+    { match: /piece|repertoire|song/, section: 'pieces' },
+    { match: /technique|scale|arpeggio/, section: 'techniques' },
+    { match: /exercise|etude|étude|drill/, section: 'exercises' },
+    { match: /resource/, section: 'resources' },
+    { match: /roadmap/, section: 'roadmap' }
+  ]
+};
+
+const SOFTWARE: Space = {
+  sections: [
+    { key: 'projects', name: 'Projects', type: 'project' },
+    { key: 'notes', name: 'Notes', type: 'page' },
+    { key: 'resources', name: 'Resources', type: 'resource' },
+    { key: 'roadmap', name: 'Roadmap', type: 'roadmap' },
+    PRACTICE_SECTION
+  ],
+  pages: [
+    { title: 'Projects', section: 'projects', type: 'index', body: 'One page per project: goal, repository link and acceptance checks.\n' },
+    { title: 'Software Roadmap', section: 'roadmap', type: 'roadmap', body: 'Where I am going and why. The stages and criteria live in the studio definition (Edit definition).\n' }
+  ],
+  rules: [{ match: /project/, section: 'projects' }, { match: /resource/, section: 'resources' }, { match: /roadmap/, section: 'roadmap' }]
+};
+
+const BLANK: Space = { sections: [{ key: 'notes', name: 'Notes', type: 'page' }, PRACTICE_SECTION], pages: [], rules: [] };
+
+export function spaceFor(template: string): Space {
+  return template === 'chess' ? CHESS : template === 'piano' ? PIANO : template === 'software' ? SOFTWARE : BLANK;
+}
+
+// ---------- links ----------
+
+export type WikiLink = { raw: string; embed: boolean; target: string; heading: string; alias: string | null; index: number };
+const LINK_RE = /(!?)\[\[([^[\]\n]+?)\]\]/g;
+
+export function parseLinks(body: string): WikiLink[] {
+  const out: WikiLink[] = [];
+  for (const m of body.matchAll(LINK_RE)) {
+    const inner = m[2]!;
+    const bar = inner.indexOf('|');
+    const ref = bar >= 0 ? inner.slice(0, bar) : inner;
+    const alias = bar >= 0 ? inner.slice(bar + 1).trim() : null;
+    const hash = ref.indexOf('#');
+    out.push({ raw: m[0], embed: m[1] === '!', target: (hash >= 0 ? ref.slice(0, hash) : ref).trim(), heading: hash >= 0 ? ref.slice(hash + 1).trim() : '', alias: alias || null, index: m.index! });
+  }
+  return out;
+}
+
+/** The label a reader sees for a link: the alias, else the written target. */
+export const linkLabel = (l: Pick<WikiLink, 'target' | 'heading' | 'alias'>) => l.alias ?? (l.heading ? `${l.target} › ${l.heading}` : l.target);
+
+/** An Athena embed is written ![[athena:<item id>|Title]]. */
+export const athenaEmbed = (itemId: string, title: string) => `![[athena:${itemId}|${title.replace(/[[\]|]/g, ' ').trim()}]]`;
+export const athenaId = (l: WikiLink) => (l.embed && l.target.startsWith('athena:') ? l.target.slice(7) : null);
+
+export type PageRef = { id: string; title: string; aliases: string[]; section: string; type: PageType };
+export type Resolution = { kind: 'page'; id: string } | { kind: 'missing' } | { kind: 'ambiguous'; ids: string[] };
+
+const key = (s: string) => s.trim().replace(/\.md$/i, '').toLowerCase();
+const base = (s: string) => key(s).split('/').pop()!;
+
+/** Resolve a written target: an exact title first, then a unique alias. Paths resolve by their last part. */
+export function resolveTarget(target: string, pages: PageRef[]): Resolution {
+  const t = base(target);
+  if (!t) return { kind: 'missing' };
+  const byTitle = pages.filter((p) => key(p.title) === t);
+  if (byTitle.length === 1) return { kind: 'page', id: byTitle[0]!.id };
+  if (byTitle.length > 1) return { kind: 'ambiguous', ids: byTitle.map((p) => p.id) };
+  const byAlias = pages.filter((p) => p.aliases.some((a) => key(a) === t));
+  if (byAlias.length === 1) return { kind: 'page', id: byAlias[0]!.id };
+  if (byAlias.length > 1) return { kind: 'ambiguous', ids: byAlias.map((p) => p.id) };
+  return { kind: 'missing' };
+}
+
+/** A title is available if no other page of the studio has it as a title or alias. */
+export function titleTaken(title: string, pages: PageRef[], except?: string): PageRef | null {
+  const t = key(title);
+  return pages.find((p) => p.id !== except && (key(p.title) === t || p.aliases.some((a) => key(a) === t))) ?? null;
+}
+
+const write = (target: string, heading: string, alias: string | null, embed = false) => `${embed ? '!' : ''}[[${target}${heading ? `#${heading}` : ''}${alias ? `|${alias}` : ''}]]`;
+
+/**
+ * Point every link that names `from` (by title, or a path ending in it) at `to`, keeping headings
+ * and deliberate aliases. Used for rename and for redirecting links before a page is retired.
+ */
+export function retarget(body: string, from: string, to: string): string {
+  const f = key(from);
+  return body.replace(LINK_RE, (raw, bang: string, inner: string) => {
+    const l = parseLinks(raw)[0]!;
+    if (bang || base(l.target) !== f) return raw;
+    return write(to, l.heading, l.alias);
+  });
+}
+
+export type Backlink = { sourceId: string; excerpt: string; index: number };
+/** Pages linking to `id`, with the line around the link (links shown as their labels). */
+export function backlinks(id: string, pages: Array<PageRef & { body: string }>): Backlink[] {
+  const out: Backlink[] = [];
+  for (const p of pages) {
+    if (p.id === id) continue;
+    for (const l of parseLinks(p.body)) {
+      if (l.embed) continue;
+      const r = resolveTarget(l.target, pages);
+      if (r.kind === 'page' && r.id === id) {
+        out.push({ sourceId: p.id, excerpt: excerptAt(p.body, l.index), index: l.index });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+export function excerptAt(body: string, index: number): string {
+  const start = body.lastIndexOf('\n', index) + 1;
+  const endNl = body.indexOf('\n', index);
+  const line = body.slice(start, endNl < 0 ? undefined : endNl);
+  const plain = line.replace(LINK_RE, (raw) => linkLabel(parseLinks(raw)[0]!)).replace(/^\s*(#+|[-*>]|\d+\.)\s*/, '').trim();
+  return plain.length > 140 ? `${plain.slice(0, 137)}…` : plain;
+}
+
+export type Edge = { from: string; to: string };
+/** Directed "links to" edges between distinct pages, plus unresolved targets per page. */
+export function linkGraph(pages: Array<PageRef & { body: string }>): { edges: Edge[]; unresolved: Array<{ from: string; target: string }> } {
+  const edges = new Map<string, Edge>();
+  const unresolved: Array<{ from: string; target: string }> = [];
+  for (const p of pages) {
+    for (const l of parseLinks(p.body)) {
+      if (l.embed) continue;
+      const r = resolveTarget(l.target, pages);
+      if (r.kind === 'page') { if (r.id !== p.id) edges.set(`${p.id}>${r.id}`, { from: p.id, to: r.id }); }
+      else if (!unresolved.some((u) => u.from === p.id && key(u.target) === key(l.target))) unresolved.push({ from: p.id, target: l.target });
+    }
+  }
+  return { edges: [...edges.values()], unresolved };
+}
+
+// ---------- tags and frontmatter ----------
+
+const TAG_RE = /(^|[\s(])#([A-Za-z][\w/-]*)/g;
+/** Inline #tags outside code fences and code spans. Headings ("# Title") are not tags. */
+export function inlineTags(body: string): string[] {
+  const out = new Set<string>();
+  let fenced = false;
+  for (const line of body.split('\n')) {
+    if (/^\s*```/.test(line)) { fenced = !fenced; continue; }
+    if (fenced) continue;
+    for (const m of line.replace(/`[^`]*`/g, '').matchAll(TAG_RE)) out.add(m[2]!.toLowerCase());
+  }
+  return [...out];
+}
+export const pageTags = (p: { tags: string[]; body: string }) => [...new Set([...p.tags.map((t) => t.replace(/^#/, '').toLowerCase()), ...inlineTags(p.body)])];
+
+/** Read the YAML-ish frontmatter Obsidian writes: aliases and tags as [a, b] or "- a" lists, or a single value. */
+export function frontmatter(text: string): { aliases: string[]; tags: string[]; body: string } {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+  if (!m) return { aliases: [], tags: [], body: text };
+  const out: Record<string, string[]> = {};
+  let cur: string | null = null;
+  for (const line of m[1]!.split(/\r?\n/)) {
+    const kv = /^([A-Za-z_-]+):\s*(.*)$/.exec(line);
+    if (kv) {
+      cur = kv[1]!.toLowerCase();
+      const v = kv[2]!.trim();
+      out[cur] = v.startsWith('[') ? v.replace(/^\[|\]$/g, '').split(',').map(clean).filter(Boolean) : v ? [clean(v)] : [];
+    } else if (cur && /^\s*-\s+/.test(line)) out[cur]!.push(clean(line.replace(/^\s*-\s+/, '')));
+  }
+  return { aliases: [...(out.aliases ?? []), ...(out.alias ?? [])], tags: [...(out.tags ?? []), ...(out.tag ?? [])].map((t) => t.replace(/^#/, '')), body: text.slice(m[0].length) };
+}
+const clean = (s: string) => s.trim().replace(/^["']|["']$/g, '');
+
+// ---------- hashing and diff ----------
+
+export function textHash(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+export type DiffLine = { op: ' ' | '-' | '+'; text: string };
+/** Line diff (LCS). Large inputs fall back to "all removed, all added". */
+export function lineDiff(a: string, b: string): DiffLine[] {
+  const x = a.split('\n'), y = b.split('\n');
+  if (x.length * y.length > 250_000) return [...x.map((t) => ({ op: '-' as const, text: t })), ...y.map((t) => ({ op: '+' as const, text: t }))];
+  const n = x.length, m = y.length;
+  const L: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i]![j] = x[i] === y[j] ? L[i + 1]![j + 1]! + 1 : Math.max(L[i + 1]![j]!, L[i]![j + 1]!);
+  const out: DiffLine[] = [];
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (x[i] === y[j]) { out.push({ op: ' ', text: x[i]! }); i++; j++; }
+    else if (L[i + 1]![j]! >= L[i]![j + 1]!) out.push({ op: '-', text: x[i++]! });
+    else out.push({ op: '+', text: y[j++]! });
+  }
+  while (i < n) out.push({ op: '-', text: x[i++]! });
+  while (j < m) out.push({ op: '+', text: y[j++]! });
+  return out;
+}
+
+// ---------- Obsidian import ----------
+
+export type SourceFile = { path: string; text: string };
+export type ExistingPage = PageRef & { body: string; sourcePath: string | null; sourceHash: string | null; template: boolean };
+export type NoteStatus = 'new' | 'unchanged' | 'changed' | 'overlap';
+export type PlannedNote = {
+  path: string; title: string; section: string; type: PageType; aliases: string[]; tags: string[]; body: string; hash: string;
+  status: NoteStatus; existingId: string | null; suggested: boolean; duplicateOf: string[];
+};
+export type ImportPlan = { notes: PlannedNote[]; skipped: Array<{ path: string; reason: string }>; attachments: string[] };
+
+const stem = (path: string) => path.split('/').pop()!.replace(/\.md$/i, '');
+const dir = (path: string) => path.split('/').slice(0, -1).join('/');
+
+/**
+ * Scan a folder selection and propose a destination for each note. Nothing is written; folders
+ * only inform the suggested section. Paths are relative to the chosen folder.
+ */
+export function planImport(files: SourceFile[], space: Space, existing: ExistingPage[]): ImportPlan {
+  const skipped: ImportPlan['skipped'] = [];
+  const attachments: string[] = [];
+  const notes: PlannedNote[] = [];
+  const sections = space.sections.filter((s) => s.key !== PRACTICE_SECTION.key);
+  for (const f of files) {
+    if (/(^|\/)\.(obsidian|trash|git)\//.test(f.path)) { skipped.push({ path: f.path, reason: 'Obsidian settings' }); continue; }
+    if (!/\.md$/i.test(f.path)) { attachments.push(f.path); continue; }
+    const fm = frontmatter(f.text);
+    const lower = f.path.toLowerCase();
+    const rule = space.rules.find((r) => r.match.test(lower));
+    const section = sections.find((s) => s.key === rule?.section) ?? sections[0]!;
+    const title = stem(f.path);
+    const folder = dir(f.path).split('/').pop() ?? '';
+    const isIndex = key(title) === key(folder) || /(^|\s)(index|overview|moc)$/i.test(title) || key(title) === key(section.name);
+    const hash = textHash(f.text);
+    const prior = existing.find((p) => p.sourcePath === f.path);
+    const overlap = prior ? null : existing.find((p) => p.template && key(p.title) === key(title));
+    notes.push({
+      path: f.path, title, section: section.key, type: rule?.type ?? (isIndex ? 'index' : section.type), aliases: fm.aliases, tags: fm.tags, body: fm.body, hash,
+      status: prior ? (prior.sourceHash === hash ? 'unchanged' : 'changed') : overlap ? 'overlap' : 'new',
+      existingId: prior?.id ?? overlap?.id ?? null, suggested: !!rule, duplicateOf: []
+    });
+  }
+  // Same-named notes in different folders: both need a decision.
+  for (const n of notes) n.duplicateOf = notes.filter((o) => o !== n && key(o.title) === key(n.title)).map((o) => o.path);
+  return { notes, skipped, attachments };
+}
+
+export type OverlapChoice = 'both' | 'existing' | 'replace';
+export type ChangedChoice = 'update' | 'skip';
+export type NoteDecision = { title?: string; section?: string; type?: PageType; skip?: boolean; overlap?: OverlapChoice; changed?: ChangedChoice };
+export type LinkChoice = Record<string, string | null>; // `${path}>${raw}` -> destination title or null (keep unresolved)
+
+export type Prepared = {
+  create: Array<{ path: string; title: string; section: string; type: PageType; aliases: string[]; tags: string[]; body: string; hash: string }>;
+  replace: Array<{ id: string; path: string; title: string; body: string; hash: string; aliases: string[]; tags: string[] }>;
+  resolved: number;
+  unresolved: Array<{ path: string; raw: string; reason: 'missing' | 'ambiguous' | 'unsupported'; options: string[] }>;
+  unchanged: number; skipped: number; problems: string[];
+};
+
+/**
+ * Apply the reviewed decisions: settle titles, then rewrite every link across the whole selection
+ * to the destination titles. A link to a path ("Openings/Caro-Kann") resolves against paths first,
+ * then unambiguous titles and aliases, then existing studio pages. Display aliases and heading
+ * targets are kept; block references and attachment embeds stay as written.
+ */
+export function prepareImport(plan: ImportPlan, decisions: Record<string, NoteDecision>, linkChoices: LinkChoice, existing: ExistingPage[]): Prepared {
+  const problems: string[] = [];
+  const kept = plan.notes.filter((n) => {
+    const d = decisions[n.path] ?? {};
+    if (d.skip || n.status === 'unchanged') return false;
+    if (n.status === 'changed' && (d.changed ?? 'skip') === 'skip') return false;
+    if (n.status === 'overlap' && d.overlap === 'existing') return false;
+    return true;
+  });
+  const dest = new Map<string, string>(); // path -> destination title
+  for (const n of plan.notes) {
+    const d = decisions[n.path] ?? {};
+    if (n.status === 'overlap' && d.overlap === 'existing') dest.set(n.path, existing.find((p) => p.id === n.existingId)!.title);
+    else if (n.status === 'unchanged' || (n.status === 'changed' && (d.changed ?? 'skip') === 'skip')) dest.set(n.path, existing.find((p) => p.id === n.existingId)!.title);
+    else if (!d.skip) dest.set(n.path, (d.title ?? n.title).trim());
+  }
+  for (const n of kept) {
+    const d = decisions[n.path] ?? {};
+    if (n.status === 'overlap' && !d.overlap) problems.push(`Choose what to do with “${n.title}”, which matches a template page.`);
+  }
+  const claims = new Map<string, string[]>();
+  for (const n of kept) if (n.existingId && (n.status === 'changed' || decisions[n.path]?.overlap === 'replace')) claims.set(n.existingId, [...(claims.get(n.existingId) ?? []), n.path]);
+  for (const [, who] of claims) if (who.length > 1) problems.push(`Only one note can replace the same studio page: ${who.join(', ')}. Choose Keep both for the others.`);
+  // Titles must be unique across the studio after the import.
+  const finalTitles = new Map<string, string[]>();
+  const replacing = new Set(kept.filter((n) => n.existingId && (n.status === 'changed' || decisions[n.path]?.overlap === 'replace')).map((n) => n.existingId!));
+  for (const p of existing) if (!replacing.has(p.id)) finalTitles.set(key(p.title), [...(finalTitles.get(key(p.title)) ?? []), `studio page “${p.title}”`]);
+  for (const n of kept) {
+    const t = dest.get(n.path)!;
+    if (!t) problems.push(`${n.path} needs a title.`);
+    finalTitles.set(key(t), [...(finalTitles.get(key(t)) ?? []), n.path]);
+  }
+  for (const [, who] of finalTitles) if (who.length > 1) problems.push(`More than one page would be called the same: ${who.join(', ')}. Rename one.`);
+
+  const byPath = new Map(plan.notes.map((n) => [n.path.replace(/\.md$/i, '').toLowerCase(), n]));
+  let resolved = 0;
+  const unresolved: Prepared['unresolved'] = [];
+  const rewrite = (n: PlannedNote) => n.body.replace(LINK_RE, (raw, bang: string) => {
+    const l = parseLinks(raw)[0]!;
+    if (bang) {
+      unresolved.push({ path: n.path, raw, reason: 'unsupported', options: [] });
+      return raw;
+    }
+    if (l.heading.startsWith('^')) { unresolved.push({ path: n.path, raw, reason: 'unsupported', options: [] }); return raw; }
+    const choice = linkChoices[`${n.path}>${raw}`];
+    if (choice !== undefined) {
+      if (choice === null) { unresolved.push({ path: n.path, raw, reason: 'missing', options: [] }); return raw; }
+      resolved++;
+      return write(choice, l.heading, l.alias);
+    }
+    const hit = findNote(l.target, n.path, plan.notes, byPath);
+    if (hit.kind === 'one') {
+      const t = dest.get(hit.note.path);
+      // Keep the authored wording when the destination's title differs (an alias, or a renamed duplicate).
+      if (t) { resolved++; return write(t, l.heading, l.alias ?? (!l.target.includes('/') && key(l.target) !== key(t) ? l.target : null)); }
+    }
+    if (hit.kind === 'many') {
+      unresolved.push({ path: n.path, raw, reason: 'ambiguous', options: hit.notes.map((x) => dest.get(x.path)).filter((x): x is string => !!x) });
+      return raw;
+    }
+    const r = resolveTarget(l.target, existing);
+    if (r.kind === 'page') { resolved++; return write(existing.find((p) => p.id === r.id)!.title, l.heading, l.alias); }
+    unresolved.push({ path: n.path, raw, reason: r.kind === 'ambiguous' ? 'ambiguous' : 'missing', options: r.kind === 'ambiguous' ? r.ids.map((id) => existing.find((p) => p.id === id)!.title) : [] });
+    return raw;
+  });
+  const create: Prepared['create'] = [], replace: Prepared['replace'] = [];
+  for (const n of kept) {
+    const d = decisions[n.path] ?? {};
+    const body = rewrite(n);
+    const title = dest.get(n.path)!;
+    if (n.existingId && (n.status === 'changed' || d.overlap === 'replace')) replace.push({ id: n.existingId, path: n.path, title, body, hash: n.hash, aliases: n.aliases, tags: n.tags });
+    else create.push({ path: n.path, title, section: d.section ?? n.section, type: d.type ?? n.type, aliases: n.aliases, tags: n.tags, body, hash: n.hash });
+  }
+  return { create, replace, resolved, unresolved, unchanged: plan.notes.filter((n) => n.status === 'unchanged').length, skipped: plan.notes.filter((n) => decisions[n.path]?.skip).length, problems };
+}
+
+function findNote(target: string, from: string, notes: PlannedNote[], byPath: Map<string, PlannedNote>): { kind: 'one'; note: PlannedNote } | { kind: 'many'; notes: PlannedNote[] } | { kind: 'none' } {
+  const t = key(target);
+  if (!t) return { kind: 'none' };
+  if (t.includes('/')) {
+    const rel = [dir(from), t].filter(Boolean).join('/').toLowerCase();
+    const exact = byPath.get(rel) ?? byPath.get(t);
+    if (exact) return { kind: 'one', note: exact };
+    const ends = notes.filter((n) => n.path.replace(/\.md$/i, '').toLowerCase().endsWith(`/${t}`));
+    if (ends.length === 1) return { kind: 'one', note: ends[0]! };
+    if (ends.length > 1) return { kind: 'many', notes: ends };
+  }
+  const b = base(t);
+  // A note naming its own title in a link means another note of that name, not itself.
+  const named = notes.filter((n) => key(n.title) === b && (n.path !== from || notes.filter((o) => key(o.title) === b).length === 1));
+  if (named.length === 1) return { kind: 'one', note: named[0]! };
+  if (named.length > 1) {
+    const near = named.filter((n) => dir(n.path) === dir(from));
+    if (near.length === 1) return { kind: 'one', note: near[0]! };
+    return { kind: 'many', notes: named };
+  }
+  const aliased = notes.filter((n) => n.aliases.some((a) => key(a) === b));
+  if (aliased.length === 1) return { kind: 'one', note: aliased[0]! };
+  if (aliased.length > 1) return { kind: 'many', notes: aliased };
+  return { kind: 'none' };
+}
+
+// ---------- daily practice ----------
+
+/** One daily practice page per studio and learning day (04:00 Europe/London), e.g. "Practice · 11 Dec 2026". */
+export const dailyTitle = (isoDate: string) => `Practice · ${new Date(`${isoDate}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;

@@ -20,7 +20,7 @@ const safeHref = (u: string) => (/^https?:\/\//i.test(u) ? u : undefined);
 export function Athena() {
   const [view, setView] = useState<View>('library');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('item'));
   const [adding, setAdding] = useState(false);
   const items = useLive(listItems);
   const links = useLive(listLinks);
