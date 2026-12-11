@@ -123,6 +123,8 @@ describe('Obsidian plugin blocks', () => {
     // Dan's opening table asks for columns Euly doesn't show: labelled as partly shown.
     expect(pluginBlock('dataview', 'TABLE side, eco, confidence\nFROM "Chess/Openings"')).toMatchObject({ kind: 'pages', from: 'Chess/Openings', partial: "its columns (side, eco, confidence) aren't shown" });
     expect(pluginBlock('dataview', 'TABLE rating FROM "Games"\nWHERE rating > 3')).toEqual({ kind: 'other', plugin: 'dataview' });
+    expect(pluginBlock('dataview', 'LIST FROM "Openings" WHERE false')).toEqual({ kind: 'other', plugin: 'dataview' });
+    expect(pluginBlock('dataview', 'LIST FROM "Openings" SORT file.mtime DESC')).toMatchObject({ kind: 'pages', partial: expect.stringContaining('not last modified') });
   });
   it('recognises the task progress snippet', () => {
     expect(pluginBlock('dataviewjs', 'const t = dv.current().file.tasks;\nconst d = t.where(x => x.completed).length;')).toEqual({ kind: 'progress', partial: null });

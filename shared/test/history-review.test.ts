@@ -45,4 +45,11 @@ describe('one demonstration history (review 2026-12)', () => {
     const carried = demonstrationHistory([{ ...versions[0]!, def: def(200) }, versions[1]!], ev, [{ version: 2, skill: 'scale', criterion: 'c', evidenceId: 'e1' }]);
     expect(carried).toEqual([expect.objectContaining({ at: 300, version: 2, viaCarry: true, observedOn: '2026-12-01' })]);
   });
+  it('a publication that removes an unmet criterion is a definition change, not a carry; a same-millisecond take is its own event', () => {
+    const two = def(60); two.stages[0]!.skills[0]!.criteria.push({ key: 'd', text: 'Other', evidence: 'take' });
+    const versions: DefVersion[] = [{ version: 1, def: two, createdAt: 100 }, { version: 2, def: def(60), createdAt: 300 }];
+    expect(demonstrationHistory(versions, [take('e1', 70, 200, 1, '2026-12-01')], [])).toEqual([expect.objectContaining({ at: 300, viaCarry: false, cause: 'definition' })]);
+    const same = demonstrationHistory([{ version: 1, def: def(60), createdAt: 100 }, { version: 2, def: def(60), createdAt: 300 }], [take('e2', 70, 300, 2, '2026-12-02')], []);
+    expect(same).toEqual([expect.objectContaining({ at: 300, cause: 'evidence', viaCarry: false })]);
+  });
 });

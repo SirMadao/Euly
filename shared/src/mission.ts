@@ -4,12 +4,14 @@
 // and ticking a plan item never satisfy one. The goal's own outcome (a grade) stays "Result
 // pending" until a result record exists.
 
-import type { Comparator } from './forge';
+import type { Comparator, Criterion } from './forge';
 export type MilestoneSource =
   | { kind: 'academy'; subject: string; target: number }
   | { kind: 'time'; activityId: string; from: string; to: string; targetMin: number }
-  | { kind: 'criterion'; studioId: string; skill: string; criterion: string }
-  | { kind: 'measure'; studioId: string; measureKey: string; context: string; op: Comparator; target: number };
+  /** `was`: the criterion as Dan linked it; a later definition that changes it needs relinking. */
+  | { kind: 'criterion'; studioId: string; skill: string; criterion: string; was?: Criterion }
+  /** `unit`: the unit at linking; only measurements in that unit count. */
+  | { kind: 'measure'; studioId: string; measureKey: string; context: string; op: Comparator; target: number; unit?: string };
 
 export type Milestone = { id: string; goalId: string; position: number; title: string; source: MilestoneSource };
 export type Goal = { id: string; title: string; horizon: string; outcome: string; position: number };
@@ -24,8 +26,11 @@ const day = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en
 
 /** Academy: distinct reviewed topics against the subject's roster, with the tracker's data-quality state. */
 export function academyResult(c: { reviewed: number; total: number; unresolved: number; expected: number; provisional: boolean }, target: number, syncedOn: string | null): MilestoneResult {
-  const of = Math.min(target, c.expected || target);
-  const provisional = c.provisional ? `Provisional: ${c.total} rows imported, ${c.expected} expected${c.unresolved ? `, ${c.unresolved} to check` : ''}` : null;
+  // Dan's target is kept as he set it (review of PRs 29-34): a target above the roster is never
+  // quietly lowered to the roster, it is shown with a note until he edits it.
+  const of = target;
+  const over = c.expected && target > c.expected ? `Target ${target} is above the ${c.expected}-topic roster: edit the milestone` : null;
+  const provisional = [c.provisional ? `Provisional: ${c.total} rows imported, ${c.expected} expected${c.unresolved ? `, ${c.unresolved} to check` : ''}` : null, over].filter(Boolean).join(' · ') || null;
   return { met: c.reviewed >= of && !c.unresolved, value: c.reviewed, target: of, provisional, unavailable: null, text: `${c.reviewed} of ${of} reviewed${syncedOn ? ` · last synced ${day(syncedOn)}` : ''}` };
 }
 

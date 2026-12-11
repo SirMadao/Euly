@@ -11,13 +11,13 @@ import {
 } from '@euly/shared';
 import {
   addIntention, addPriority, listBlocks, deleteGoal, deleteIntention, deleteMilestone, focusFacts, listActivities, listGoals, listIntentions, listMeasurements, listMilestones,
-  listPriorities, listSnapshots, listStudios, removePriority, reposition, saveGoal, saveMilestone, setPriorityStatus, studioEvidence, type Activity, type Intention, type Studio
+  listPriorities, listSnapshots, listStudios, removePriority, reposition, transferPriority, saveGoal, saveMilestone, setPriorityStatus, studioEvidence, type Activity, type Intention, type Studio
 } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Alert, Button, Field, Panel, inputClass } from '../ui/kit';
 import { time } from '../ui/format';
 import { useTracker } from './Academy';
-import { cachedToday } from './CalendarPanel';
+import { weekCommitments } from './CalendarPanel';
 import { studioHref } from './Studio';
 
 const goalParam = () => new URLSearchParams(location.hash.split('?')[1] ?? '').get('goal');
@@ -65,6 +65,8 @@ async function evaluate(list: Milestone[], now: number): Promise<Map<string, Mil
         const sk = allSkills(st.def).find((x) => x.key === s.skill);
         const c = sk?.criteria.find((x) => x.key === s.criterion);
         if (!sk || !c) return unavailable(`No longer in ${st.name}'s current definition`);
+        // The criterion keeps the meaning Dan linked: a changed one waits for him to relink it.
+        if (s.was && JSON.stringify(s.was) !== JSON.stringify(c)) return unavailable(`This criterion changed in ${st.name}'s version ${st.defVersion}. Edit the milestone to link the new version`);
         const p = criterionProgress(c, sk.key, (await ev(st)).current);
         return criterionResult(p.have, p.need);
       }
@@ -72,8 +74,9 @@ async function evaluate(list: Milestone[], now: number): Promise<Map<string, Mil
         const st = studios.find((x) => x.id === s.studioId);
         if (!st) return unavailable('Studio deleted');
         const ctx = s.context.trim().toLowerCase();
-        const obs = (await listMeasurements(st.id)).filter((o) => o.measureKey === s.measureKey && o.context.trim().toLowerCase() === ctx);
-        const unit = obs[0]?.unit ?? st.def.measures.find((x) => x.key === s.measureKey)?.unit ?? '';
+        // Only the unit Dan linked counts: a key reused for another unit is a different series.
+        const unit = s.unit ?? st.def.measures.find((x) => x.key === s.measureKey)?.unit ?? '';
+        const obs = (await listMeasurements(st.id)).filter((o) => o.measureKey === s.measureKey && o.context.trim().toLowerCase() === ctx && (o.unit ?? unit) === unit);
         return measureResult(obs, s.op, s.target, unit);
       }
     }
@@ -183,7 +186,8 @@ function GoalView({ goal, milestones, results, now }: { goal: Goal; milestones: 
     if (j < 0 || j >= order.length) return;
     [order[i], order[j]] = [order[j]!, order[i]!];
     await reposition('mc_milestone', order.map((id, k) => ({ id, position: k + 1 })));
-    requestAnimationFrame(() => document.getElementById(`ms-${m.id}`)?.focus());
+    const keep = by < 0 ? (j > 0 ? `ms-${m.id}` : `ms-${m.id}-down`) : (j < order.length - 1 ? `ms-${m.id}-down` : `ms-${m.id}`);
+    requestAnimationFrame(() => document.getElementById(keep)?.focus());
   };
   return (
     <div className="flex flex-col gap-[var(--space-lg)]">
@@ -212,7 +216,7 @@ function GoalView({ goal, milestones, results, now }: { goal: Goal; milestones: 
                 </span>
                 <span className="flex flex-wrap gap-[var(--space-xs)]">
                   <Button id={`ms-${m.id}`} disabled={i === 0} aria-label={`Move ${m.title} up`} onClick={() => move(m, -1)}>Move up</Button>
-                  <Button disabled={i === ordered.length - 1} aria-label={`Move ${m.title} down`} onClick={() => move(m, 1)}>Move down</Button>
+                  <Button id={`ms-${m.id}-down`} disabled={i === ordered.length - 1} aria-label={`Move ${m.title} down`} onClick={() => move(m, 1)}>Move down</Button>
                   <Button aria-label={`Change ${m.title}`} onClick={() => { setAdding(false); setChanging(m); }}>Change</Button>
                   <Button aria-label={`Remove ${m.title}`} onClick={() => deleteMilestone(m.id)}>Remove</Button>
                 </span>
@@ -240,10 +244,15 @@ function draftOf(m: Milestone | undefined, today: string): Draft {
   return d;
 }
 
-function sourceOf(d: Draft): MilestoneSource | string {
+function sourceOf(d: Draft, studios: Studio[]): MilestoneSource | string {
   const n = Number(d.target);
+  const studio = studios.find((x) => x.id === d.studioId);
   switch (d.kind) {
-    case 'academy': return Number.isInteger(n) && n > 0 ? { kind: 'academy', subject: d.subject, target: n } : 'Give the number of topics to review.';
+    case 'academy': {
+      const tab = SUBJECT_TABS.find((t) => t.key === d.subject)!;
+      if (!Number.isInteger(n) || n <= 0) return 'Give the number of topics to review.';
+      return n > tab.expected ? `${tab.title} has ${tab.expected} topics; choose ${tab.expected} or fewer.` : { kind: 'academy', subject: d.subject, target: n };
+    }
     case 'time': {
       const h = Number(d.hours);
       if (!d.activityId) return 'Choose an activity.';
@@ -252,9 +261,10 @@ function sourceOf(d: Draft): MilestoneSource | string {
     }
     case 'criterion': {
       const [skill, criterion] = d.crit.split('\u0000');
-      return d.studioId && skill && criterion ? { kind: 'criterion', studioId: d.studioId, skill, criterion } : 'Choose a studio and a criterion.';
+      const was = studio ? allSkills(studio.def).find((k) => k.key === skill)?.criteria.find((c) => c.key === criterion) : undefined;
+      return d.studioId && skill && criterion && was ? { kind: 'criterion', studioId: d.studioId, skill, criterion, was } : 'Choose a studio and a criterion.';
     }
-    case 'measure': return d.studioId && d.measureKey && Number.isFinite(n) && d.target.trim() !== '' ? { kind: 'measure', studioId: d.studioId, measureKey: d.measureKey, context: d.context.trim(), op: d.op, target: n } : 'Choose a studio, a measure and a target.';
+    case 'measure': return d.studioId && d.measureKey && Number.isFinite(n) && d.target.trim() !== '' ? { kind: 'measure', studioId: d.studioId, measureKey: d.measureKey, context: d.context.trim(), op: d.op, target: n, unit: studio?.def.measures.find((m) => m.key === d.measureKey)?.unit ?? '' } : 'Choose a studio, a measure and a target.';
   }
 }
 
@@ -264,7 +274,7 @@ function MilestoneForm({ goalId, milestone, before, now, onDone }: { goalId: str
   const set = (p: Partial<Draft>) => setD((x) => ({ ...x, ...p }));
   const activities = useLive(() => listActivities());
   const studios = useLive(listStudios);
-  const src = sourceOf(d);
+  const src = sourceOf(d, studios.data ?? []);
   const preview = useLive(async () => (typeof src === 'string' ? null : (await evaluate([{ id: 'preview', goalId, position: 0, title: '', source: src }], now)).get('preview')!), [JSON.stringify(src)]);
   const studio = studios.data?.find((s) => s.id === d.studioId);
   const tab = SUBJECT_TABS.find((t) => t.key === d.subject)!;
@@ -333,7 +343,8 @@ function Week({ now, goals, milestones }: { now: number; goals: Goal[]; mileston
   const week = learningDayKey(weekStart(now));
   const today = learningDayKey(now);
   const intentions = useLive(() => listIntentions(week), [week]);
-  const events = useLive(() => cachedToday(now), [today]);
+  const events = useLive(() => weekCommitments(week), [week, today]);
+  const civilToday = londonDate(now);
   // A Chronos block that names an intention schedules it (the shared plan id).
   const planned = useLive(async () => { const from = learningDayStart(weekStart(now)); return listBlocks(from, from + 8 * 86_400_000); }, [week]);
   const scheduled = (id: string) => (planned.data ?? []).filter((b) => b.intentionId === id).sort((a, b) => a.startAt - b.startAt)[0];
@@ -348,10 +359,12 @@ function Week({ now, goals, milestones }: { now: number; goals: Goal[]; mileston
         {days.map((k) => (
           <li key={k} className="flex flex-wrap gap-x-[var(--space-sm)]">
             <span className="min-w-[7rem] text-text-muted">{dayLabel(k, { weekday: 'short', day: 'numeric' })}</span>
-            {k < today ? <span className="text-text-muted">Past</span> : k > today ? <span className="text-text-muted">Availability unknown</span>
-              : events.data === null ? <span className="text-text-muted">Availability unknown · connect or refresh Calendar in Cockpit</span>
-              : !events.data?.length ? <span>Nothing on your calendar</span>
-              : <span>{events.data.map((e) => `${e.allDay ? 'All day' : time(e.start)} ${e.title}`).join(' · ')}</span>}
+            {k < civilToday ? <span className="text-text-muted">Past</span>
+              : events.data === undefined ? <span className="text-text-muted">Checking…</span>
+              : events.data === null ? <span className="text-text-muted">Availability unknown · choose calendars in Cockpit</span>
+              : !events.data.known.has(k) ? <span className="text-text-muted">Availability unknown · refresh the week in Chronos</span>
+              : !events.data.byDay.get(k)?.length ? <span>Nothing on your calendar</span>
+              : <span>{events.data.byDay.get(k)!.map((e) => `${e.allDay ? 'All day' : time(e.start)} ${e.title}`).join(' · ')}</span>}
           </li>
         ))}
       </ul>
@@ -402,7 +415,10 @@ function TopThree({ now, goals, milestones, results }: { now: number; goals: Goa
   const move = async (p: Priority, by: -1 | 1) => {
     await reposition('mc_priority', moved(list, p.id, by));
     announce(`${p.title} moved ${by < 0 ? 'up' : 'down'}.`);
-    requestAnimationFrame(() => document.getElementById(`pr-${p.id}`)?.focus());
+    // Keep focus on the moved item: the same control if it is still enabled, else the other one.
+    const at = list.findIndex((x) => x.id === p.id) + by, last = list.length - 1;
+    const keep = by < 0 ? (at > 0 ? `pr-${p.id}` : `pr-${p.id}-down`) : (at < last ? `pr-${p.id}-down` : `pr-${p.id}`);
+    requestAnimationFrame(() => document.getElementById(keep)?.focus());
   };
   return (
     <Panel title={`Daily top three · ${dayLabel(today, { weekday: 'long' })}`} actions={!choosing && <Button onClick={() => setChoosing(true)}>Choose priorities</Button>}>
@@ -420,7 +436,7 @@ function TopThree({ now, goals, milestones, results }: { now: number; goals: Goa
               {p.origin.href && <a href={p.origin.href}>{p.origin.kind === 'academy' ? 'Open in Academy' : p.origin.kind === 'forge' ? 'Open in Forge' : p.origin.kind === 'milestone' ? 'Open goal' : 'Open'}</a>}
               <span className="flex flex-wrap gap-[var(--space-xs)]">
                 <Button id={`pr-${p.id}`} disabled={i === 0} aria-label={`Move ${p.title} up`} onClick={() => move(p, -1)}>Move up</Button>
-                <Button disabled={i === list.length - 1} aria-label={`Move ${p.title} down`} onClick={() => move(p, 1)}>Move down</Button>
+                <Button id={`pr-${p.id}-down`} disabled={i === list.length - 1} aria-label={`Move ${p.title} down`} onClick={() => move(p, 1)}>Move down</Button>
                 <Button aria-label={p.status === 'done' ? `Mark ${p.title} not done` : `Mark ${p.title} done`} onClick={() => setPriorityStatus(p, p.status === 'done' ? 'open' : 'done')}>{p.status === 'done' ? 'Not done' : 'Done'}</Button>
                 <Defer p={p} today={today} onDone={announce} />
                 <Button aria-label={`Remove ${p.title}`} onClick={async () => { await removePriority(p.id); announce(`${p.title} removed.`); }}>Remove</Button>
@@ -438,8 +454,8 @@ function TopThree({ now, goals, milestones, results }: { now: number; goals: Goa
               <li key={p.id} className="flex flex-wrap items-center gap-[var(--space-sm)]">
                 <span className="flex-1">{p.title} <span className="text-text-muted text-[length:var(--size-caption)]">· {dayLabel(p.day, { weekday: 'short', day: 'numeric', month: 'short' })}</span></span>
                 <Button disabled={list.length >= TOP} aria-label={`Add ${p.title} to today`} onClick={async () => {
-                  if (await addPriority(newId(), today, p.title, p.origin, null)) { await setPriorityStatus(p, 'deferred', today); announce(`${p.title} added to today.`); }
-                  else announce('Today already has three. Remove one first.');
+                  if (await transferPriority(p, today)) announce(`${p.title} added to today.`);
+                  else announce('Not added: today already has three, or it was already moved in another window.');
                 }}>Add to today</Button>
                 <Button aria-label={`Let ${p.title} go`} onClick={() => setPriorityStatus(p, 'deferred', null)}>Let it go</Button>
               </li>
@@ -460,8 +476,7 @@ function Defer({ p, today, onDone }: { p: Priority; today: string; onDone: (t: s
       <Field label={`Defer ${p.title} to`}><input type="date" className={inputClass} min={addDays(today, 1)} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
       <Button variant="primary" onClick={async () => {
         if (!to || to <= today) return;
-        if (!(await addPriority(newId(), to, p.title, p.origin, null))) { onDone(`${dayLabel(to)} already has three priorities.`); return; }
-        await setPriorityStatus(p, 'deferred', to);
+        if (!(await transferPriority(p, to))) { onDone(`Not deferred: ${dayLabel(to)} already has three priorities, or it was already moved in another window.`); return; }
         setOpen(false);
         onDone(`${p.title} deferred to ${dayLabel(to)}.`);
       }}>Defer</Button>

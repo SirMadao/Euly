@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROADMAPS, STUDIO_KINDS, TEMPLATES, applyRoadmap, roadmapMissing, practiceSuggestions, skillStatuses, validateDef, type Evidence, type StudioDef } from '../src/forge';
+import { ROADMAPS, STUDIO_KINDS, TEMPLATES, applyRoadmap, reviewRoadmap, roadmapMissing, practiceSuggestions, skillStatuses, validateDef, type Evidence, type StudioDef } from '../src/forge';
 
 const piano = ROADMAPS.find((t) => t.id === 'piano')!.def;
 const ev = (skill: string, criterion: string, value: number | null = null, observedOn = '2026-12-11', qualityOk: boolean | null = null): Evidence =>
@@ -90,5 +90,26 @@ describe('Software development roadmap (ChatGPT, 2026-12-11)', () => {
     expect(keys).not.toContain('testing');
     expect(next.measures.map((m) => m.key)).not.toContain('checks');
     expect(validateDef('Software development', next)).toEqual([]);
+  });
+});
+
+describe("Review and apply keeps Dan's content (review of PRs 29-34)", () => {
+  it('keeps a customised same-key criterion, an added criterion and a prerequisite, and lists them', () => {
+    const roadmap = ROADMAPS.find((t) => t.id === 'chess')!.def;
+    const target = roadmap.stages.flatMap((s) => s.skills)[0]!;
+    const custom = { ...target, criteria: [{ ...target.criteria[0]!, text: 'My own wording' }, { key: 'mine', text: 'Extra check', evidence: 'y' }] };
+    const earlier: StudioDef = { measures: [], stages: [
+      { key: 'x', name: 'X', skills: [custom, { key: 'forks', name: 'Forks', requires: [], criteria: [{ key: 'c1', text: 'x', evidence: 'y' }] }] },
+      { key: 'mine', name: 'Mine', skills: [{ key: 'own', name: 'Own skill', requires: ['forks'], criteria: [{ key: 'c1', text: 'x', evidence: 'y' }] }] }
+    ] };
+    const { def, notes } = reviewRoadmap(earlier, roadmap, new Set());
+    const got = def.stages.flatMap((s) => s.skills).find((k) => k.key === target.key)!;
+    expect(got.criteria.find((c) => c.key === target.criteria[0]!.key)!.text).toBe('My own wording');
+    expect(got.criteria.map((c) => c.key)).toContain('mine');
+    const own = def.stages.flatMap((s) => s.skills).find((k) => k.key === 'own')!;
+    expect(own.requires).toEqual(['forks']);
+    expect(def.stages.flatMap((s) => s.skills).map((k) => k.key)).toContain('forks');
+    expect(notes.some((n) => n.includes('My own wording'))).toBe(true);
+    expect(validateDef('Chess', def)).toEqual([]);
   });
 });

@@ -99,4 +99,13 @@ describe('quest minimum credited time (review 2026-12)', () => {
     expect(keepEarned(keepEarned(once, []), fresh)).toEqual(once);
     expect(totalXp(once)).toBe(40);
   });
+  it('topic review events: a count corrected under an old date or a review that may have happened while off earns nothing', () => {
+    const now = T('2026-12-20T20:00:00'), w = T('2026-12-14T04:00:00');
+    const ok = base({ now, reviews: [{ id: 'a', at: T('2026-12-15T18:00:00'), reviewedOn: '2026-12-15' }, { id: 'b', at: T('2026-12-16T18:00:00'), reviewedOn: '2026-12-16' }] });
+    expect(questProgress(q('topics'), ok, w).done).toBe(2);
+    const corrected = base({ now, reviews: [{ id: 'a', at: T('2026-12-15T18:00:00'), reviewedOn: '2026-11-02' }, { id: 'b', at: T('2026-12-16T18:00:00'), reviewedOn: '2026-12-01' }] });
+    expect(questProgress(q('topics'), corrected, w).done).toBe(0);
+    const offFirst = base({ now, reviews: [{ id: 'a', at: T('2026-12-15T10:05:00'), reviewedOn: '2026-12-15' }], off: [{ from: T('2026-12-15T09:00:00'), to: T('2026-12-15T10:00:00') }] });
+    expect(questProgress(q('topics'), offFirst, w).done).toBe(0);
+  });
 });

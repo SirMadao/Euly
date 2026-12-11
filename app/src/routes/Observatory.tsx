@@ -387,8 +387,8 @@ function ForgePanel({ period, studios }: { period: Period; studios: Studio[] }) 
       )}
       {demos.length > 0 && (
         <>
-          <h3 className="m-0">First demonstrations</h3>
-          <ul className="m-0 pl-[var(--space-lg)]">{demos.map((d) => <li key={d.skill}>{d.name} · {dateLabel(d.observedOn)}{d.viaCarry ? ` · counted from version ${d.version} by your carry decision on ${dateLabel(londonDate(d.at))}` : ''}</li>)}</ul>
+          <h3 className="m-0">First demonstrations · all time</h3>
+          <ul className="m-0 pl-[var(--space-lg)]">{demos.map((d) => <li key={d.skill}>{d.name} · observed {dateLabel(d.observedOn)}{d.cause === 'carry' ? ` · counted from version ${d.version} by your carry decision on ${dateLabel(londonDate(d.at))}` : d.cause === 'definition' ? ` · met when version ${d.version} was published on ${dateLabel(londonDate(d.at))}` : ''}</li>)}</ul>
         </>
       )}
       <a href={studioHref(studio.id)}>Open studio</a>

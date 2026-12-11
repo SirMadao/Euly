@@ -23,7 +23,7 @@ export function criterionSummary(c: Criterion, def: StudioDef): string {
 
 type Decision = { mode: 'new' | 'existing' | null; picked: string[] };
 
-export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: Studio; onDone: (msg: string | null) => void; initial?: StudioDef; intro?: string }) {
+export function DefinitionEditor({ studio, onDone, initial, intro, notes }: { studio: Studio; onDone: (msg: string | null) => void; initial?: StudioDef; intro?: string; notes?: string[] }) {
   const data = useLive(() => studioEvidence(studio), [studio.id, studio.defVersion]);
   const [draft, setDraft] = useState<StudioDef>(() => structuredClone(initial ?? studio.def));
   // The version this draft started from (review of PRs 29-34): publishing is checked against it,
@@ -107,6 +107,9 @@ export function DefinitionEditor({ studio, onDone, initial, intro }: { studio: S
         <h2 ref={heading} tabIndex={-1}>{studio.name} / Edit definition</h2>
         <p className="m-0 text-text-muted">Editing version {pinned.version} · Draft for version {pinned.version + 1}</p>
         {intro && <p className="m-0 mt-[var(--space-xs)] max-w-prose">{intro}</p>}
+        {notes && notes.length > 0 && (
+          <ul aria-label="Before you publish" className="m-0 mt-[var(--space-xs)] pl-[var(--space-lg)] max-w-prose">{notes.map((n) => <li key={n}>{n}</li>)}</ul>
+        )}
         {stale && (
           <div role="alert" className="mt-[var(--space-sm)] max-w-prose">
             <Alert tone="warning">

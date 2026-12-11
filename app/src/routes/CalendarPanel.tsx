@@ -30,6 +30,29 @@ export async function cachedToday(now: number): Promise<CalEvent[] | null> {
   return c.selection === selectionKey(JSON.parse(sel) as CalendarInfo[]) && c.day === dayBounds(now).day ? c.events : null;
 }
 
+/**
+ * Commitments for the week starting `monday` (a calendar date), grouped by the calendar date
+ * each starts on in London (review of PRs 29-34: never by learning day). Days covered by a
+ * successful read are `known`; Chronos's week read covers all seven, Cockpit's covers today.
+ * Null when no calendars are chosen.
+ */
+export async function weekCommitments(monday: string): Promise<{ byDay: Map<string, CalEvent[]>; known: Set<string> } | null> {
+  const [sel, today, week] = await Promise.all([getMeta(CAL_SELECTED), getMeta(CAL_CACHE), getMeta('chronos.cache')]);
+  if (!sel) return null;
+  const selection = selectionKey(JSON.parse(sel) as CalendarInfo[]);
+  const byDay = new Map<string, CalEvent[]>(), known = new Set<string>();
+  const add = (events: CalEvent[]) => { for (const e of events) { const d = e.allDay && e.date ? e.date : londonDate(e.start); byDay.set(d, [...(byDay.get(d) ?? []).filter((x) => x.id !== e.id), e]); } };
+  const w = week ? (JSON.parse(week) as { week: string; selection: string; events: CalEvent[] }) : null;
+  if (w && w.week === monday && w.selection === selection) {
+    for (let i = 0; i < 7; i++) known.add(londonDate(Date.parse(`${monday}T12:00:00Z`) + i * 86_400_000));
+    add(w.events);
+  }
+  const t = today ? (JSON.parse(today) as Cache) : null;
+  if (t && t.selection === selection) { known.add(t.day); byDay.set(t.day, []); add(t.events); }
+  for (const list of byDay.values()) list.sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start - b.start);
+  return { byDay, known };
+}
+
 export async function refreshCalendar(now = Date.now()): Promise<void> {
   const sel = await getMeta(CAL_SELECTED);
   if (!sel) return;
