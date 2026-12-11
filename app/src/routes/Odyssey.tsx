@@ -1,15 +1,19 @@
 import { useMemo, useState } from 'react';
 import {
-  SUBJECT_TABS, achievements, countdown, daysSince, explainSpans, focusSpans, focusTotals, learningDayKey, learningDayStart, levelFor,
+  SUBJECT_TABS, achievements, countdown, daysSince, explainSpans, focusSpans, focusTotals, learningDayKey, learningDayStart, levelFor, xpToAdvance, QUEST_MIN_MS,
   eligibleSpans, levelMilestones, londonDate, nextLearningDayStart, statusOf, totalXp, weekEnd, weekStart, QUESTS, QUEST_RULE, QUEST_XP, questName, questProgress, derivedId, type LedgerEntry, type QuestFacts, type SpanAward, type Interval, type OffPeriod, type Session
 } from '@euly/shared';
-import { allSessions, demonstrations, evidenceTimes, reviewFacts, gameOn, rewardFacts, ledger, listActivities, listExams, setGame, type Activity } from '../db/repo';
+import { allSessions, demonstrations, evidenceTimes, reviewFacts, gameOn, getMeta, setMeta, rewardFacts, ledger, listActivities, listExams, setGame, type Activity } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Button, LevelMeter, Panel, Swatch } from '../ui/kit';
 import { duration, time } from '../ui/format';
 import { useTracker } from './Academy';
 
 const dayLabel = (key: string) => new Date(key + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+/** Where each quest's award appears in XP history's source filter. */
+const QUEST_SOURCE: Record<string, Source> = { session: 'quests', 'focus-days': 'quests', evidence: 'forge', topics: 'academy' };
+type Source = 'all' | 'sanctuary' | 'academy' | 'forge' | 'athena' | 'quests';
+const SOURCES: Array<[Source, string]> = [['all', 'All sources'], ['sanctuary', 'Sanctuary'], ['academy', 'Academy'], ['forge', 'Forge'], ['athena', 'Athena'], ['quests', 'Quests']];
 const RARITY_TEXT = { common: 'Common', uncommon: 'Uncommon', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' } as const;
 
 /** Ledger awards with their session and activity, shared by Odyssey and XP history. */
@@ -64,7 +68,9 @@ export function Odyssey() {
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <Panel title="Your profile">
           <LevelMeter level={lvl.level} into={lvl.intoLevel} needed={lvl.needed} />
+          <p className="m-0">{lvl.intoLevel} of {lvl.needed} XP towards level {lvl.level + 1}</p>
           <p className="m-0">Lifetime XP <span className="clock">{data.xp}</span></p>
+          <HowLevels xp={data.xp} level={lvl.level} />
           <p className="m-0 text-text-muted">{ach.some((a) => a.unlockedOn) ? `Title: ${[...ach].reverse().find((a) => a.unlockedOn)!.name}` : 'No title earned'}</p>
           <p className="m-0 text-text-muted text-[length:var(--size-caption)]">XP comes from credited focus time (the first 4 hours each learning day earn full XP, the next 4 hours half, then none) and finished quests (+10 daily, +30 weekly). Your level records activity. It says nothing about your worth.</p>
         </Panel>
@@ -79,6 +85,10 @@ export function Odyssey() {
             </ul>
           )}
         </Panel>
+      </div>
+      <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
+        <RecentXp rows={data.rows} ledger={data.ledger} actName={(id) => data.activities.find((a) => a.id === id)?.name ?? 'Unassigned'} />
+        <Streak settled={facts.data.settled} off={facts.data.off} now={now} />
       </div>
       <Quests now={now} sessions={data.sessions} settled={facts.data.settled} off={facts.data.off} ledger={data.ledger} />
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
@@ -129,7 +139,7 @@ function Quests({ now, sessions, settled, off, ledger }: { now: number; sessions
     return (
       <li className="flex flex-col">
         <span className="flex justify-between gap-[var(--space-md)]"><span>{q.name}</span><span className="clock" style={{ color: done >= q.of ? 'var(--success)' : undefined }}>{Math.min(done, q.of)} of {q.of}</span></span>
-        <span className="text-text-muted text-[length:var(--size-caption)]">{source} · {got ? `Earned +${QUEST_XP[q.cycle]} XP` : done >= q.of ? `+${QUEST_XP[q.cycle]} XP when progress is next saved` : `Reward +${QUEST_XP[q.cycle]} XP`}</span>
+        <span className="text-text-muted text-[length:var(--size-caption)]">{source} · {got ? <a href={`#/xp?source=${QUEST_SOURCE[q.key]}&day=`}>Award recorded · +{QUEST_XP[q.cycle]} XP</a> : done >= q.of ? 'Complete · award pending' : `Reward +${QUEST_XP[q.cycle]} XP`}</span>
       </li>
     );
   };
@@ -149,7 +159,7 @@ function Quests({ now, sessions, settled, off, ledger }: { now: number; sessions
           {item('topics', 'Reviews Euly sees in your tracker this week (Mark reviewed, or a review count or date that goes up)')}
         </ul>
       </Panel>
-      <p className="m-0 text-text-muted xl:col-span-2">Rest days cost no XP. There is no streak to maintain.</p>
+      <p className="m-0 text-text-muted xl:col-span-2">Rest days cost no XP, and nothing resets when you rest.</p>
     </div>
   );
 }
@@ -192,13 +202,26 @@ export function XpHistory() {
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
   const [day, setDay] = useState<string | null>(q.get('day') ?? learningDayKey(now));
   const [activity, setActivity] = useState<string | null>(q.get('activity'));
+  const [source, setSource] = useState<Source>((SOURCES.find(([k]) => k === q.get('source'))?.[0]) ?? 'all');
   const [open, setOpen] = useState<string | null>(null);
+  const reviews = useLive(reviewFacts);
+  const { parsed } = useTracker();
   if (on.data === false) return <GameOff />;
   if (!data) return <p className="text-text-muted">Loading…</p>;
   const shift = (n: number) => { const d = new Date((day ?? learningDayKey(now)) + 'T12:00:00'); d.setDate(d.getDate() + n); setDay(learningDayKey(learningDayStart(d.getTime()))); };
-  const rows = data.rows.filter((r) => (!day || r.day === day) && (!activity || r.award.activityId === activity)).sort((a, b) => b.award.at - a.award.at);
-  // Quest rewards belong to no activity, so an activity filter leaves them out.
-  const quests = activity ? [] : data.ledger.filter((e) => e.ruleId === QUEST_RULE.id && (!day || e.period === day)).sort((a, b) => b.period.localeCompare(a.period));
+  const rows = source === 'all' || source === 'sanctuary' ? data.rows.filter((r) => (!day || r.day === day) && (!activity || r.award.activityId === activity)).sort((a, b) => b.award.at - a.award.at) : [];
+  // Quest rewards belong to no activity, so an activity filter leaves them out. Academy and Forge
+  // show the quests their records support; Quests shows every quest award.
+  const questKeys = source === 'all' || source === 'quests' ? null : source === 'academy' ? ['topics'] : source === 'forge' ? ['evidence'] : [];
+  const quests = activity ? [] : data.ledger.filter((e) => e.ruleId === QUEST_RULE.id && (!day || e.period === day) && (!questKeys || questKeys.includes(e.sourceId.split(':')[0]!))).sort((a, b) => b.period.localeCompare(a.period));
+  const topicName = (id: string) => { for (const p of parsed) { const t = p.topics.find((x) => x.id === id); if (t) return `${t.ref} ${t.name}`.trim(); } return 'Topic no longer in the tracker'; };
+  const contributing = (e: LedgerEntry) => {
+    const [key, cycle] = e.sourceId.split(':') as [string, string];
+    if (key !== 'topics') return null;
+    const from = learningDayStart(Date.parse(`${cycle}T12:00:00Z`)), to = weekEnd(from);
+    const ids = [...new Set((reviews.data ?? []).filter((r) => r.at >= from && r.at < to).map((r) => r.id))];
+    return ids.length ? `Topics: ${ids.map(topicName).join(', ')}` : null;
+  };
   const total = rows.reduce((a, r) => a + r.award.xp, 0) + quests.reduce((a, e) => a + e.units, 0);
   const count = rows.length + quests.length;
   const running = data.sessions.find((s) => s.endedAt === null);
@@ -220,10 +243,19 @@ export function XpHistory() {
               <option value="">All</option>{data.activities.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </label>
-          <Button onClick={() => { setDay(learningDayKey(now)); setActivity(null); }}>Clear filters</Button>
+          <label className="flex flex-col text-text-muted text-[length:var(--size-caption)]">Source
+            <select className="min-h-[var(--layout-target)] rounded-control border border-border bg-canvas text-text px-[var(--space-md)]" value={source} onChange={(e) => setSource(e.target.value as Source)}>
+              {SOURCES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+            </select>
+          </label>
+          <Button onClick={() => { setDay(learningDayKey(now)); setActivity(null); setSource('all'); }}>Clear filters</Button>
         </div>
-        <h2>{count} entr{count === 1 ? 'y' : 'ies'} · {total} XP credited{day ? ` on ${dayLabel(day)}` : ''}{activity ? ` for ${actName(activity)}` : ''}</h2>
+        <h2>{count} entr{count === 1 ? 'y' : 'ies'} · {total} XP credited{day ? ` on ${dayLabel(day)}` : ''}{activity ? ` for ${actName(activity)}` : ''}{source !== 'all' ? ` · ${SOURCES.find(([k]) => k === source)![1]}` : ''}</h2>
+        {(day || activity || source !== 'all') && <p className="m-0 text-text-muted">Filtered subtotal. Lifetime XP: {data.xp}.</p>}
         <p role="status" className="sr-only">{count} entries, {total} XP</p>
+        {source === 'athena' && <p className="m-0">No direct Athena XP rule is active. A finished book creates no player XP by itself. <a href="#/athena">Open Athena</a> · <a href="#/ascension?mappings">View attribute mapping in Ascension</a></p>}
+        {source === 'academy' && <p className="m-0 text-text-muted">An individual review has no XP rule of its own. Reviews count towards the weekly quest below.</p>}
+        {source === 'forge' && <p className="m-0 text-text-muted">A measurement or demonstration earns no XP directly. Recording evidence counts towards the daily quest below.</p>}
         {running && <p className="m-0 text-text-muted">Session in progress. Its XP is provisional and appears here once you finish it. <a href="#/sanctuary">Open Sanctuary</a></p>}
         {quests.length > 0 && (
           <ul className="m-0 p-0 list-none flex flex-col" aria-label="Quest rewards">
@@ -232,7 +264,7 @@ export function XpHistory() {
               const weekly = QUESTS.find((q) => q.key === key)?.cycle === 'weekly';
               return (
                 <li key={e.id} className="border-t border-border py-[var(--space-sm)] grid gap-x-[var(--space-md)] sm:grid-cols-[1fr_6rem_10rem_10rem] items-baseline">
-                  <span>{dayLabel(e.period)} <span className="text-text-muted">· Quest: {questName(key)}{weekly ? ` (week of ${dayLabel(cycle)})` : ''}</span></span>
+                  <span>{dayLabel(e.period)} <span className="text-text-muted">· {key === 'topics' ? 'Quest · Academy reviews' : key === 'evidence' ? 'Quest · Forge evidence' : 'Quest'}: {questName(key)}{weekly ? ` (week of ${dayLabel(cycle)})` : ''}</span>{contributing(e) && <span className="block text-text-muted text-[length:var(--size-caption)]">{contributing(e)}</span>}</span>
                   <span className="clock">+{e.units} XP</span>
                   <span className="text-text-muted">Quests v1</span>
                   <span className="text-text-muted">{weekly ? 'Weekly quest' : 'Daily quest'}</span>
@@ -274,5 +306,73 @@ function Calculation({ a }: { a: SpanAward }) {
         {row('Credited', `${a.xp} XP`)}
       </dl>
     </section>
+  );
+}
+
+/** The level curve and its arithmetic (design: How levels work). */
+function HowLevels({ xp, level }: { xp: number; level: number }) {
+  const start = (L: number) => { let t = 0; for (let k = 1; k < L; k++) t += xpToAdvance(k); return t; };
+  const next = start(level + 1);
+  return (
+    <details>
+      <summary className="min-h-[var(--layout-target)] flex items-center cursor-pointer">How levels work</summary>
+      <div className="flex flex-col gap-[var(--space-xs)] text-[length:var(--size-caption)]">
+        <p className="m-0">Level 1 starts at 0 XP. Advancing from level L costs 120 × L<sup>1.35</sup> XP, rounded to the nearest whole XP. Thresholds add up.</p>
+        <p className="m-0">Level {level} started at {start(level)} XP. Level {level + 1} starts at {next} XP: 120 × {level}<sup>1.35</sup> = {xpToAdvance(level)} XP after level {level}. You need {next - xp} more.</p>
+        <ol className="m-0 pl-[var(--space-lg)]" aria-label="Level thresholds">{[1, 2, 3, 4, 5, 6].map((L) => <li key={L} value={L}>Level {L} at {start(L)} XP</li>)}</ol>
+        <p className="m-0 text-text-muted">A rest day leaves your XP and level unchanged.</p>
+      </div>
+    </details>
+  );
+}
+
+type AwardRow = { day: string; award: SpanAward };
+function RecentXp({ rows, ledger: l, actName }: { rows: AwardRow[]; ledger: LedgerEntry[]; actName: (id: string) => string }) {
+  const items = [
+    ...rows.filter((r) => r.award.xp > 0).map((r) => ({ key: r.award.key, at: r.award.at, day: r.day, xp: r.award.xp, text: `Sanctuary · ${actName(r.award.activityId)}`, href: `#/xp?day=${r.day}&source=sanctuary` })),
+    ...l.filter((e) => e.ruleId === QUEST_RULE.id).map((e) => ({ key: e.id, at: learningDayStart(Date.parse(`${e.period}T12:00:00Z`)) + 1, day: e.period, xp: e.units, text: `Quest · ${questName(e.sourceId.split(':')[0]!)}`, href: `#/xp?day=${e.period}&source=${QUEST_SOURCE[e.sourceId.split(':')[0]!] ?? 'quests'}` }))
+  ].sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at).slice(0, 5);
+  return (
+    <Panel title="Recent XP">
+      {items.length === 0 ? <p className="m-0 text-text-muted">No XP recorded yet. A finished Sanctuary session earns XP for its credited focus time.</p> : (
+        <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
+          {items.map((i) => <li key={i.key} className="flex flex-wrap justify-between gap-[var(--space-sm)]"><span><span className="clock">+{i.xp} XP</span> {i.text} <span className="text-text-muted">· {dayLabel(i.day)}</span></span><a href={i.href}>View calculation</a></li>)}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+/**
+ * Optional rest-safe practice streak: learning days with at least QUEST_MIN_MS of eligible,
+ * settled focus. Days in between never reset it, and it earns nothing.
+ */
+function Streak({ settled, off, now }: { settled: Interval[]; off: OffPeriod[]; now: number }) {
+  const shown = useLive(() => getMeta('odyssey.streak'));
+  const [open, setOpen] = useState(false);
+  const days = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of eligibleSpans(settled, off, now)) {
+      for (let a = p.start; a < p.end; ) { const b = Math.min(p.end, nextLearningDayStart(a)); const k = learningDayKey(a); m.set(k, (m.get(k) ?? 0) + (b - a)); a = b; }
+    }
+    return [...m].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [settled, off, now]);
+  if (shown.data === undefined) return null;
+  if (shown.data !== '1') return <Panel title="Practice streak · optional"><p className="m-0 text-text-muted">Hidden. It counts days with at least 10 minutes of focus; rest days never reset it.</p><Button onClick={() => void setMeta('odyssey.streak', '1')}>Show practice streak</Button></Panel>;
+  const counted = days.filter(([, ms]) => ms >= QUEST_MIN_MS);
+  return (
+    <Panel title="Practice streak · optional">
+      <p className="m-0"><span className="clock">{counted.length}</span> active day{counted.length === 1 ? '' : 's'} · rest days preserved</p>
+      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">A day counts once when it has 10 minutes of credited focus. There are no resets, freezes or streak bonuses, and it earns no XP.</p>
+      <div className="flex flex-wrap gap-[var(--space-sm)]">
+        <Button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide days' : 'View days'}</Button>
+        <Button onClick={() => void setMeta('odyssey.streak', '0')}>Hide streak</Button>
+      </div>
+      {open && (days.length === 0 ? <p className="m-0 text-text-muted">No focus recorded yet.</p> : (
+        <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]" aria-label="Days with focus">
+          {days.map(([d, ms]) => <li key={d}>{dayLabel(d)} · {duration(ms)} · {ms >= QUEST_MIN_MS ? <a href={`#/xp?day=${d}&source=sanctuary`}>Counted</a> : <span className="text-text-muted">Below 10 min, not counted</span>}</li>)}
+        </ul>
+      ))}
+    </Panel>
   );
 }
