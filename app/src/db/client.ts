@@ -103,24 +103,54 @@ export const db = {
   }
 };
 
+/** The previous leader's worker can hold OPFS access handles for a moment after its window closes. */
+const HANDLES_BUSY = /NoModificationAllowed|Access Handles? cannot be created|createSyncAccessHandle/i;
+
+function startWorker() {
+  worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (ev: MessageEvent<DbResponse>) => {
+    settle(ev.data);
+    if (forwarded.delete(ev.data.id)) channel.postMessage({ type: 'res', res: ev.data } satisfies Msg);
+  };
+}
+
+/** Open the database in a fresh worker, waiting out a closing window that still holds the files (up to ~15 s). */
+async function openAsLeader(): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    startWorker();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const id = `${windowId}-open-${attempt}`;
+        pending.set(id, { req: { op: 'open' }, resolve: () => resolve(), reject, sentAt: Date.now() });
+        worker!.postMessage({ id, req: { op: 'open' } });
+      });
+      return;
+    } catch (e) {
+      if (!HANDLES_BUSY.test((e as Error).message) || attempt >= 30) throw e;
+      worker!.terminate();
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+}
+
 export function startDb(): void {
   channel.postMessage({ type: 'who-is-leader' } satisfies Msg);
   void navigator.locks.request('euly-db', async () => {
-    worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (ev: MessageEvent<DbResponse>) => {
-      settle(ev.data);
-      if (forwarded.delete(ev.data.id)) channel.postMessage({ type: 'res', res: ev.data } satisfies Msg);
-    };
-    isLeader = true;
+    // Requests made while the database opens wait here, then go to the new worker in order.
+    const waiting = new Map(pending);
+    for (const id of waiting.keys()) pending.delete(id);
     try {
-      await call({ op: 'open' });
+      await openAsLeader();
+      isLeader = true;
       readyResolve({ ok: true });
       // Announce readiness only after a successful open (review H2).
       channel.postMessage({ type: 'leader-hello' } satisfies Msg);
     } catch (e) {
+      isLeader = true;
       const error = (e as Error).message;
       readyResolve({ ok: false, damaged: error.startsWith('DAMAGED'), error });
     }
+    for (const [id, p] of waiting) pending.set(id, p);
     for (const [id, p] of pending) send(id, p.req);
     await new Promise(() => {});
   });

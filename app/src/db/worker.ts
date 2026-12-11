@@ -24,7 +24,15 @@ function integrity(d: any): string {
 async function open(): Promise<{ integrity: string; migratedFrom: number; version: number }> {
   if (!sqlite3) {
     sqlite3 = await sqlite3InitModule();
-    pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'euly', initialCapacity: 12 });
+    // While a closing window still holds the files, the pool logs its failure before throwing.
+    // The window retries that case quietly (client.ts), so keep those lines out of the console.
+    const log = console.error;
+    console.error = (...a: unknown[]) => { if (!/NoModificationAllowed/.test(a.map(String).join(' '))) log(...a); };
+    try {
+      pool = await sqlite3.installOpfsSAHPoolVfs({ name: 'euly', initialCapacity: 12 });
+    } finally {
+      console.error = log;
+    }
   }
   if (db) return { integrity: 'ok', migratedFrom: version(), version: version() };
   const d = new pool.OpfsSAHPoolDb(DB);

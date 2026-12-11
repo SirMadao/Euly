@@ -9,7 +9,7 @@ import { gameOn, getMeta, setGame, setMeta } from '../db/repo';
 import { signOut } from '../google/auth';
 import { applyTheme, getStyle, getTheme, type Style, type Theme } from '../ui/theme';
 
-const LAST_BACKUP = 'euly-last-backup';
+import { LAST_BACKUP, autoOn, autoState, backupToFolder, canUseFolder, chooseFolder, clearAutoState, forgetFolder, getFolder, onBackupChange, setAuto } from '../files/backup';
 
 export function Settings() {
   const [theme, setTheme] = useState<Theme>(getTheme());
@@ -17,7 +17,14 @@ export function Settings() {
   const [status, setStatus] = useState<{ tone: 'success' | 'danger' | 'warning'; msg: string } | null>(null);
   const [storage, setStorage] = useState<{ persisted: boolean; usageMB: number; quotaMB: number } | null>(null);
   const info = useLive(() => db.info());
+  const [, bump] = useState(0);
+  useEffect(() => onBackupChange(() => bump((n) => n + 1)), []);
   const last = localStorage.getItem(LAST_BACKUP);
+  const folder = useLive(async () => (await getFolder())?.name ?? null);
+  const [folderName, setFolderName] = useState<string | null | undefined>(undefined);
+  const shownFolder = folderName !== undefined ? folderName : folder.data;
+  const [busy, setBusy] = useState(false);
+  const auto = autoState();
 
   useEffect(() => {
     void (async () => {
@@ -26,7 +33,8 @@ export function Settings() {
     })();
   }, []);
 
-  async function backup() {
+  /** Save a file through the browser's own save dialog (no folder support, or by choice). */
+  async function saveAs() {
     const bytes = await db.export();
     const name = `euly-backup-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.sqlite`;
     const w = window as unknown as { showSaveFilePicker?: (o: unknown) => Promise<FileSystemFileHandle> };
@@ -36,17 +44,38 @@ export function Settings() {
         const out = await h.createWritable();
         await out.write(bytes as BufferSource);
         await out.close();
+        localStorage.setItem(LAST_BACKUP, new Date().toISOString());
+        setStatus({ tone: 'success', msg: `Backup saved (${(bytes.length / 1024).toFixed(0)} KB).` });
       } else {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([bytes as BufferSource]));
         a.download = name;
         a.click();
+        setStatus({ tone: 'success', msg: 'Export requested. Check your Downloads folder.' });
       }
-      localStorage.setItem(LAST_BACKUP, new Date().toISOString());
-      setStatus({ tone: 'success', msg: `Backup saved (${(bytes.length / 1024).toFixed(0)} KB).` });
     } catch (e) {
       if ((e as Error).name !== 'AbortError') setStatus({ tone: 'danger', msg: `Backup failed: ${(e as Error).message}` });
     }
+  }
+
+  async function pickFolder(): Promise<boolean> {
+    try {
+      const n = await chooseFolder();
+      if (n === null) return false;
+      setFolderName(n);
+      return true;
+    } catch (e) { setStatus({ tone: 'danger', msg: `Couldn't use that folder: ${(e as Error).message}` }); return false; }
+  }
+
+  async function backup() {
+    setStatus(null);
+    if (!canUseFolder()) return saveAs();
+    if (!shownFolder && !(await pickFolder())) return;
+    setBusy(true);
+    const r = await backupToFolder(true);
+    setBusy(false);
+    if (r.ok) { clearAutoState(); setStatus({ tone: 'success', msg: `Backup saved in “${shownFolder ?? (await getFolder())?.name}”: ${r.name} (${(r.bytes / 1024).toFixed(0)} KB).` }); }
+    else setStatus({ tone: 'danger', msg: r.reason === 'permission' ? `${r.message} Choose Back up now again and allow it, or choose the folder again.` : r.message });
   }
 
   const [candidate, setCandidate] = useState<{ name: string; bytes: Uint8Array; summary: BackupSummary } | null>(null);
@@ -104,14 +133,30 @@ export function Settings() {
       </Panel>
       <Panel title="Backups" description="Save a copy of everything, for example in your iCloud Drive folder." actions={
         <>
-          <Button variant="primary" onClick={backup}>Back up now</Button>
+          <Button variant="primary" disabled={busy} onClick={backup}>Back up now</Button>
           <label className="min-h-[var(--layout-target)] px-[var(--space-lg)] rounded-control border border-border inline-flex items-center cursor-pointer">
             Restore from file
             <input type="file" accept=".sqlite,.db" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void chooseRestore(f); }} />
           </label>
         </>
       }>
-        <p className="m-0 text-text-muted">Last backup: {last ? new Date(last).toLocaleString('en-GB') : 'never'}</p>
+        {canUseFolder() ? (
+          <div className="flex flex-col gap-[var(--space-xs)]">
+            <p className="m-0 flex flex-wrap items-center gap-x-[var(--space-md)]">
+              <span>Folder: {shownFolder === undefined ? '…' : shownFolder ?? 'No folder chosen'}</span>
+              <Button variant="link" onClick={() => void pickFolder()}>{shownFolder ? 'Change folder' : 'Choose folder'}</Button>
+              {shownFolder && <Button variant="link" onClick={async () => { await forgetFolder(); setFolderName(null); }}>Forget folder</Button>}
+            </p>
+            <label className="flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)] cursor-pointer">
+              <input type="checkbox" className="h-5 w-5" checked={autoOn()} onChange={(e) => setAuto(e.target.checked)} />
+              Back up automatically every week while Euly is open
+            </label>
+            <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Each backup is a new dated file; older ones are never overwritten. The folder permission stays on this PC and is never part of a backup.</p>
+            {auto && <p className="m-0 text-[length:var(--size-caption)]" style={{ color: auto.ok ? 'var(--text-muted)' : 'var(--warning)' }}>{new Date(auto.at).toLocaleString('en-GB')}: {auto.text}</p>}
+          </div>
+        ) : <p className="m-0 text-text-muted">This browser can't save into a chosen folder, so Back up now saves a file you place yourself. Use Euly in Edge for automatic weekly backups.</p>}
+        {busy && <p role="status" className="m-0">Backing up…</p>}
+        <p className="m-0 text-text-muted">Last backup: {last ? new Date(last).toLocaleString('en-GB') : 'No backup yet'}</p>
         <p className="m-0 text-warning">Backups are not encrypted yet. Keep them somewhere private until the vault arrives.</p>
         {candidate && (
           <div role="alertdialog" aria-label="Confirm restore" className="rounded-control border border-warning p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
