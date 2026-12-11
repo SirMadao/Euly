@@ -16,6 +16,14 @@ export const QUEST_XP = { daily: 10, weekly: 30 } as const;
  * a one-millisecond session must not complete a quest). Ten minutes, the same as a daily quest's XP.
  */
 export const QUEST_MIN_MS = 10 * 60_000;
+/**
+ * The minimum is not retroactive (review of PRs 29-34): it applies to quest cycles that start on
+ * or after the learning day that begins 2026-12-12 04:00 London, the first full day after it
+ * shipped. Earlier cycles keep the rule they were earned under: any credited focus counts.
+ */
+export const QUEST_MIN_FROM = Date.parse('2026-12-12T04:00:00Z');
+const minFor = (start: number) => (start >= QUEST_MIN_FROM ? QUEST_MIN_MS : 0);
+const meets = (ms: number, min: number) => (min ? ms >= min : ms > 0);
 
 export type QuestKey = 'session' | 'evidence' | 'focus-days' | 'topics';
 export type Quest = { key: QuestKey; cycle: 'daily' | 'weekly'; name: string; of: number };
@@ -53,14 +61,17 @@ export function questProgress(q: Quest, f: QuestFacts, start: number): { done: n
   const firstN = (times: number[]) => { const t = [...times].sort((a, b) => a - b); return { done: t.length, completedAt: t.length >= q.of ? t[q.of - 1]! : null }; };
   switch (q.key) {
     case 'session': {
-      // A finished session with at least QUEST_MIN_MS of credited time in this learning day.
+      // A finished session with at least QUEST_MIN_MS of credited time in this learning day,
+      // finished while gamification was on: an ineligible finish never takes the first place.
+      const min = minFor(start);
       const credited = new Map<string, number>();
       for (const p of f.spans) { const ms = Math.min(p.end, end) - Math.max(p.start, start); if (ms > 0) credited.set(p.sessionId, (credited.get(p.sessionId) ?? 0) + ms); }
-      return firstN(f.sessions.filter((s) => s.endedAt !== null && s.endedAt >= start && s.endedAt < end && (credited.get(s.id) ?? 0) >= QUEST_MIN_MS).map((s) => s.endedAt!));
+      return firstN(f.sessions.filter((s) => s.endedAt !== null && s.endedAt >= start && s.endedAt < end && !isOff(f.off, s.endedAt) && meets(credited.get(s.id) ?? 0, min)).map((s) => s.endedAt!));
     }
     case 'evidence': return firstN(f.evidence.filter((t) => t >= start && t < end && !isOff(f.off, t)));
     case 'focus-days': {
       // A day counts once it has QUEST_MIN_MS of credited focus, at the instant it reached it.
+      const min = minFor(start);
       const pieces: Array<{ day: string; a: number; b: number }> = [];
       for (const p of f.spans) {
         const a = Math.max(p.start, start), b = Math.min(p.end, end);
@@ -72,7 +83,7 @@ export function questProgress(q: Quest, f: QuestFacts, start: number): { done: n
       for (const x of pieces) {
         if (reached.has(x.day)) continue;
         const before = sum.get(x.day) ?? 0, after = before + (x.b - x.a);
-        if (after >= QUEST_MIN_MS) reached.set(x.day, x.a + (QUEST_MIN_MS - before));
+        if (meets(after, min)) reached.set(x.day, x.a + Math.max(0, min - before));
         sum.set(x.day, after);
       }
       return firstN([...reached.values()]);
@@ -84,6 +95,16 @@ export function questProgress(q: Quest, f: QuestFacts, start: number): { done: n
       return firstN([...first.values()]);
     }
   }
+}
+
+/**
+ * Earned awards kept across rule changes win over a fresh computation of the same quest cycle
+ * (same source id), so an award keeps its original date and rule and is never counted twice.
+ */
+export function keepEarned(kept: LedgerEntry[], fresh: LedgerEntry[]): LedgerEntry[] {
+  const bySource = new Map<string, LedgerEntry>();
+  for (const e of [...kept, ...fresh]) if (!bySource.has(e.sourceId)) bySource.set(e.sourceId, e);
+  return [...bySource.values()];
 }
 
 /** One ledger entry per completed quest cycle, dated on the learning day it was completed. */

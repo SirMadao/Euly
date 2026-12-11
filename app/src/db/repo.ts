@@ -1,7 +1,7 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
+  focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, demonstrationHistory, type Demonstration, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
@@ -174,27 +174,44 @@ async function settledState(now: number, exclude: string | null = null) {
  * events (academy_review): reviews Euly saw happen, at the moment it saw them. Evidence in a
  * deleted studio still counts: XP earned stays (Dan, 2026-12-11).
  */
-async function questAwards(now: number, settled: Interval[], off: OffPeriod[], sessions: Session[]): Promise<LedgerEntry[]> {
+async function questAwards(now: number, settled: Interval[], off: OffPeriod[], sessions: Session[], kept: LedgerEntry[]): Promise<LedgerEntry[]> {
   const spans = eligibleSpans(settled, off, now);
   const evidence = await evidenceTimes();
   const reviews = await reviewFacts();
   const starts = [...spans.map((p) => p.start), ...evidence, ...reviews.map((r) => r.at)];
   const fresh = starts.length ? questLedger({ sessions, spans, evidence, reviews, off, now }, Math.min(...starts)) : [];
-  // Topic awards earned before review events existed (from Sheet dates) are kept as they were;
-  // nothing new is added to that list, because review events are durable now.
+  return keepEarned(kept, fresh);
+}
+
+/**
+ * Quest awards already in the ledger are preserved once, before the first rebuild under the
+ * current quest rules (review of PRs 29-34: an upgrade must not erase earned quest XP). The copy
+ * lives in meta 'quest.kept', which backups carry. Bump QUEST_SNAPSHOT whenever a quest rule
+ * changes, so every award earned under the previous rule is kept as it was.
+ */
+const QUEST_SNAPSHOT = 'quest-rules-2026-12-12';
+async function keptQuests(): Promise<{ kept: LedgerEntry[]; snapshot: boolean; prev: string }> {
   const kept = JSON.parse((await getMeta('quest.kept')) ?? '[]') as LedgerEntry[];
-  return [...new Map([...kept, ...fresh].map((e) => [e.id, e])).values()];
+  const prev = (await getMeta('quest.snapshot')) ?? '';
+  if (prev === QUEST_SNAPSHOT) return { kept, snapshot: false, prev };
+  const rows = (await db.select<{ id: string; rule_id: string; rule_version: number; source_id: string; period: string; units: number }>('SELECT * FROM xp_ledger WHERE rule_id = ?', [QUEST_RULE.id]))
+    .map((r) => ({ id: r.id, ruleId: r.rule_id, ruleVersion: r.rule_version, sourceId: r.source_id, period: r.period, units: r.units }));
+  return { kept: keepEarned(kept, rows), snapshot: true, prev };
 }
 
 async function recomputeOnce(): Promise<void> {
   const now = Date.now();
   const { rev, game, baseline, off, sessions } = await settledState(now);
-  const ledger = [...focusLedger(baseline, now, off), ...(await questAwards(now, baseline, off, sessions))];
+  const { kept, snapshot, prev } = await keptQuests();
+  const ledger = [...focusLedger(baseline, now, off), ...(await questAwards(now, baseline, off, sessions, kept))];
+  const meta = (key: string, value: string) => ({ sql: 'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', bind: [key, value] });
   await db.tx([
     {
-      sql: "INSERT INTO meta (key, value) SELECT 'xp.rev', ? WHERE (SELECT coalesce(max(rowid), 0) FROM outbox) = ? AND coalesce((SELECT value FROM meta WHERE key = 'game.off'), '') = ? ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-      bind: [`${rev}:${now}`, rev, game]
+      sql: "INSERT INTO meta (key, value) SELECT 'xp.rev', ? WHERE (SELECT coalesce(max(rowid), 0) FROM outbox) = ? AND coalesce((SELECT value FROM meta WHERE key = 'game.off'), '') = ? AND coalesce((SELECT value FROM meta WHERE key = 'quest.snapshot'), '') = ? ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      bind: [`${rev}:${now}`, rev, game, prev]
     },
+    // The snapshot is written in the same transaction as the rebuild: both happen or neither.
+    ...(snapshot ? [meta('quest.kept', JSON.stringify(kept)), meta('quest.snapshot', QUEST_SNAPSHOT)] : []),
     { sql: 'DELETE FROM xp_ledger' },
     ...ledger.map((e) => ({
       sql: 'INSERT OR REPLACE INTO xp_ledger (id, rule_id, rule_version, source_id, period, units) VALUES (?, ?, ?, ?, ?, ?)',
