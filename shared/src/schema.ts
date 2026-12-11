@@ -344,6 +344,32 @@ CREATE TABLE quote_meta (
 INSERT INTO quote_meta (quote_id, cockpit, updated_at) SELECT id, 'always', updated_at FROM athena_item WHERE in_cockpit = 1 AND deleted = 0;
 INSERT OR IGNORE INTO quote_meta (quote_id, cockpit, updated_at) SELECT id, 'always', updated_at FROM athena_note WHERE in_cockpit = 1 AND in_quotes = 1 AND deleted = 0;
 `
+  },
+  {
+    // Observatory history. Academy: one dated observation of each subject's topics per calendar
+    // day (the Sheet keeps only the latest review, so history can only start from now; device-only,
+    // like the snapshot it comes from). Athena: a dated row whenever an item's progress or status
+    // changes, so reading progress and finishes can be shown by date.
+    version: 10,
+    sql: `
+CREATE TABLE academy_history (
+  subject TEXT NOT NULL,
+  observed_on TEXT NOT NULL,
+  fetched_at INTEGER NOT NULL,
+  topics TEXT NOT NULL,
+  PRIMARY KEY (subject, observed_on)
+);
+CREATE TABLE athena_progress (
+  id TEXT PRIMARY KEY,
+  item_id TEXT NOT NULL,
+  observed_at INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  unit TEXT,
+  value REAL,
+  total REAL
+);
+CREATE INDEX athena_progress_item ON athena_progress (item_id, observed_at);
+`
   }
 ];
 

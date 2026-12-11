@@ -5,6 +5,7 @@ import {
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
+  observeTopics, readingChanged, type AcademyObservation, type TopicObs, type ReadingObs,
   type Interval, type LedgerEntry, type Op, type Session
 } from '@euly/shared';
 import { db } from './client';
@@ -351,8 +352,28 @@ export type Snapshot = { subject: string; fetchedAt: number; rows: string[][] };
 
 /** Cached copy of a tracker tab. Derived from the Sheet, so it is not synced. */
 export async function saveSnapshots(snaps: Snapshot[]): Promise<void> {
-  await db.tx(snaps.map((s) => ({ sql: 'INSERT INTO academy_snapshot (subject, fetched_at, rows) VALUES (?, ?, ?) ON CONFLICT (subject) DO UPDATE SET fetched_at = excluded.fetched_at, rows = excluded.rows', bind: [s.subject, s.fetchedAt, JSON.stringify(s.rows)] })));
+  await db.tx(snaps.flatMap((s) => [
+    { sql: 'INSERT INTO academy_snapshot (subject, fetched_at, rows) VALUES (?, ?, ?) ON CONFLICT (subject) DO UPDATE SET fetched_at = excluded.fetched_at, rows = excluded.rows', bind: [s.subject, s.fetchedAt, JSON.stringify(s.rows)] },
+    historyStmt(s)
+  ]));
   await recomputeXp(); // the weekly Academy quest reads the tracker
+}
+
+/** The day's dated observation of a subject (the last sync of a calendar day wins). */
+function historyStmt(s: Snapshot): Stmt {
+  const on = londonDate(s.fetchedAt);
+  const topics = observeTopics(parseTab(s.subject, s.rows).topics, on);
+  return { sql: 'INSERT INTO academy_history (subject, observed_on, fetched_at, topics) VALUES (?, ?, ?, ?) ON CONFLICT (subject, observed_on) DO UPDATE SET fetched_at = excluded.fetched_at, topics = excluded.topics WHERE excluded.fetched_at >= academy_history.fetched_at', bind: [s.subject, on, s.fetchedAt, JSON.stringify(topics)] };
+}
+
+/** Dated Academy observations. The latest snapshot already on this PC counts as one, on the day it was fetched. */
+export async function academyHistory(): Promise<AcademyObservation[]> {
+  const missing = await db.select<{ subject: string; fetched_at: number; rows: string }>(
+    'SELECT s.subject, s.fetched_at, s.rows FROM academy_snapshot s WHERE NOT EXISTS (SELECT 1 FROM academy_history h WHERE h.subject = s.subject AND h.fetched_at >= s.fetched_at)'
+  );
+  if (missing.length) await db.tx(missing.map((r) => historyStmt({ subject: r.subject, fetchedAt: r.fetched_at, rows: JSON.parse(r.rows) })));
+  return (await db.select<{ subject: string; observed_on: string; fetched_at: number; topics: string }>('SELECT * FROM academy_history ORDER BY observed_on'))
+    .map((r) => ({ subject: r.subject, observedOn: r.observed_on, fetchedAt: r.fetched_at, topics: JSON.parse(r.topics) as TopicObs[] }));
 }
 
 export async function listSnapshots(): Promise<Snapshot[]> {
@@ -734,10 +755,26 @@ const itemFields = (i: Omit<Item, 'id' | 'createdAt' | 'updatedAt'>) => ({
   progress_unit: i.progress.unit, progress_value: i.progress.value, progress_total: i.progress.total, tags: JSON.stringify(i.tags), quote_text: i.quoteText, in_cockpit: i.inCockpit ? 1 : 0
 });
 
+/** A dated reading observation, written in the same transaction as the change it records. */
+function readingStmts(itemId: string, i: Pick<Item, 'status' | 'progress'>, at: number): Stmt[] {
+  const id = newId();
+  const f = { item_id: itemId, observed_at: at, status: i.status, unit: i.progress.unit, value: i.progress.value, total: i.progress.total };
+  return [{ sql: 'INSERT INTO athena_progress (id, item_id, observed_at, status, unit, value, total) VALUES (?, ?, ?, ?, ?, ?, ?)', bind: [id, ...Object.values(f)] as Array<string | number | null> }, outbox('athena_progress', id, f)];
+}
+
 export async function addItem(id: string, i: Omit<Item, 'id' | 'createdAt' | 'updatedAt'>): Promise<void> {
   const now = Date.now();
   const f = { ...itemFields(i), created_at: now, updated_at: now, deleted: 0 };
-  await db.tx([{ sql: `INSERT OR IGNORE INTO athena_item (id, ${Object.keys(f).join(', ')}) VALUES (?, ${Object.keys(f).map(() => '?').join(', ')})`, bind: [id, ...Object.values(f)] as Array<string | number | null>, }, outbox('athena_item', id, f)]);
+  await db.tx([
+    { sql: `INSERT OR IGNORE INTO athena_item (id, ${Object.keys(f).join(', ')}) VALUES (?, ${Object.keys(f).map(() => '?').join(', ')})`, bind: [id, ...Object.values(f)] as Array<string | number | null>, },
+    outbox('athena_item', id, f),
+    ...(i.type !== 'quotation' && readingChanged(null, i) ? readingStmts(id, i, now) : [])
+  ], true);
+}
+
+export async function readingHistory(): Promise<ReadingObs[]> {
+  return (await db.select<{ id: string; item_id: string; observed_at: number; status: ItemStatus; unit: ProgressUnit | null; value: number | null; total: number | null }>('SELECT * FROM athena_progress ORDER BY observed_at'))
+    .map((r) => ({ id: r.id, itemId: r.item_id, observedAt: r.observed_at, status: r.status, progress: { unit: r.unit, value: r.value, total: r.total } }));
 }
 
 /** Saves only fields that changed against `before`. */
@@ -758,7 +795,8 @@ export async function updateItem(base: Item, after: Item): Promise<UpdateResult>
       sql: `UPDATE athena_item SET ${Object.keys(f).map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND deleted = 0 ${keys.map((k) => `AND ${k} IS ?`).join(' ')}`,
       bind: [...Object.values(f), after.id, ...keys.map((k) => b[k])] as Array<string | number | null>
     },
-    outbox('athena_item', after.id, f)
+    outbox('athena_item', after.id, f),
+    ...(after.type !== 'quotation' && readingChanged(base, after) ? readingStmts(after.id, after, f.updated_at as number) : [])
   ], true);
   if (applied) return { ok: true };
   const cur = (await db.select<ItemRow>('SELECT * FROM athena_item WHERE id = ? AND deleted = 0', [after.id]))[0];
@@ -1029,6 +1067,16 @@ export async function demonstrations(): Promise<number[]> {
     }
   }
   return out;
+}
+
+/**
+ * Focus records for Observatory: every focus interval (with corrections applied), which of them
+ * are settled, and which sessions are still running or awaiting review.
+ */
+export async function focusFacts(now: number): Promise<{ all: Interval[]; settled: Interval[]; running: Set<string>; awaiting: Set<string>; sessions: Session[] }> {
+  const st = await settledState(now);
+  const running = new Set(st.sessions.filter((x) => x.endedAt === null).map((x) => x.id));
+  return { all: st.focus, settled: st.baseline, running, awaiting: st.pending, sessions: st.sessions };
 }
 
 /** Settled focus intervals (finished, reviewed) and off periods: the only facts rewards may use. */

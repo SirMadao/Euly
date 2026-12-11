@@ -9,6 +9,7 @@ import { Forge } from './routes/Forge';
 import { Athena } from './routes/Athena';
 import { Odyssey, XpHistory } from './routes/Odyssey';
 import { ReviewSession } from './routes/Review';
+import { Observatory, WeeklyReview } from './routes/Observatory';
 import { Gauge, GraduationCap, Hammer, Inbox as InboxIcon, Library, Settings as SettingsIcon, Timer, type LucideIcon } from 'lucide-react';
 
 type Route = { id: string; title: string; heading: string; render: () => ReactNode; nav: boolean; icon: LucideIcon };
@@ -21,6 +22,8 @@ const ROUTES: Route[] = [
   { id: 'athena', title: 'Athena', heading: 'Library', render: () => <Athena />, nav: true, icon: Library },
   { id: 'odyssey', title: 'Odyssey', heading: 'Odyssey', render: () => <Odyssey />, nav: false, icon: Gauge },
   { id: 'review', title: 'Review session', heading: 'Review session', render: () => <ReviewSession />, nav: false, icon: Timer },
+  { id: 'observatory', title: 'Observatory', heading: 'Observatory', render: () => <Observatory />, nav: false, icon: Gauge },
+  { id: 'weekly-review', title: 'Observatory', heading: 'Weekly review', render: () => <WeeklyReview />, nav: false, icon: Gauge },
   { id: 'xp', title: 'XP history', heading: 'XP history', render: () => <XpHistory />, nav: false, icon: Gauge },
   { id: 'inbox', title: 'Inbox', heading: 'Inbox', render: () => <Inbox />, nav: false, icon: InboxIcon },
   { id: 'settings', title: 'Settings', heading: 'Settings', render: () => <Settings />, nav: false, icon: SettingsIcon }
