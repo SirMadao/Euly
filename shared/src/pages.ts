@@ -134,7 +134,7 @@ export type Resolution = { kind: 'page'; id: string } | { kind: 'missing' } | { 
 
 // Titles compare without emoji, variation selectors or extra spaces, so [[🤖 Chess x AI]] finds
 // "Chess x AI" (and the reverse) whichever way the emoji was typed.
-const key = (s: string) => s.trim().replace(/\.md$/i, '').normalize('NFC').replace(/\p{Extended_Pictographic}|[\uFE0E\uFE0F\u200D]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+const key = (s: string) => s.trim().replace(/\.md$/i, '').normalize('NFC').replace(/\u00D7/g, 'x').replace(/\p{Extended_Pictographic}|[\uFE0E\uFE0F\u200D]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
 const base = (s: string) => key(s).split('/').pop()!;
 
 /** Resolve a written target: an exact title first, then a unique alias. Paths resolve by their last part. */
@@ -450,3 +450,51 @@ export const dailyTitle = (isoDate: string) => `Practice · ${new Date(`${isoDat
 
 /** Two titles name the same page (case, emoji and spacing ignored). */
 export const sameTitle = (a: string, b: string) => key(a) === key(b);
+
+// ---------- Obsidian plugin blocks ----------
+
+/**
+ * What Euly can do with a fenced plugin block from Obsidian. A simple Dataview LIST/TABLE over a
+ * folder becomes a native list of the pages imported from that folder; a dataviewjs task-progress
+ * snippet becomes a progress bar for this page. Anything else is kept as written, shown quietly.
+ */
+export type PluginBlock =
+  | { kind: 'pages'; from: string; newestFirst: boolean }
+  | { kind: 'progress' }
+  | { kind: 'other'; plugin: string };
+
+export const PLUGIN_LANGS = new Set(['dataview', 'dataviewjs', 'tasks', 'query', 'button', 'chart', 'tracker', 'meta-bind', 'meta-bind-button', 'kanban', 'leaflet', 'excalidraw', 'mermaid', 'contributionGraph', 'heatmap-calendar', 'calendar-heatmap', 'dv']);
+
+export function pluginBlock(lang: string, code: string): PluginBlock | null {
+  const l = lang.trim();
+  if (!PLUGIN_LANGS.has(l)) return null;
+  if (l === 'dataview' || l === 'dv') {
+    const m = /^\s*(LIST|TABLE)\b[^\n]*?\n?\s*FROM\s+"([^"]+)"/im.exec(code);
+    const extra = code.replace(/^\s*(LIST|TABLE)\b.*$/im, '').replace(/^\s*FROM\s+"[^"]+"\s*$/im, '').replace(/^\s*SORT\s+file\.(ctime|mtime|name)\s+(ASC|DESC)\s*$/im, '').trim();
+    if (m && !extra) return { kind: 'pages', from: m[2]!.replace(/\/+$/, ''), newestFirst: /SORT\s+file\.[cm]time\s+DESC/i.test(code) };
+  }
+  if (l === 'dataviewjs' && /file\.tasks/.test(code) && /completed/.test(code)) return { kind: 'progress' };
+  return { kind: 'other', plugin: l };
+}
+
+/**
+ * Pages imported from a Dataview FROM folder. Imports keep paths relative to the folder Dan
+ * chose, so "3 - General/Chess/Games" matches pages whose source folder is "Games" (any suffix).
+ */
+export function pagesFrom<P extends { sourcePath: string | null }>(from: string, pages: P[]): P[] {
+  const f = from.replace(/\\/g, '/').toLowerCase().split('/').filter(Boolean);
+  return pages.filter((p) => {
+    if (!p.sourcePath) return false;
+    const dir = p.sourcePath.replace(/\\/g, '/').toLowerCase().split('/').filter(Boolean).slice(0, -1);
+    // Some leading part of the page's folder must be the end of the FROM path (subfolders count).
+    for (let k = Math.min(dir.length, f.length); k > 0; k--) if (dir.slice(0, k).join('/') === f.slice(-k).join('/')) return true;
+    return false;
+  });
+}
+
+/** The studio section an Obsidian folder maps to (the same rules as import), if any. */
+export function sectionForFolder(space: Space, folder: string): string | null {
+  const lower = `${folder.replace(/\\/g, '/').toLowerCase().replace(/\/+$/, '')}/`;
+  const last = `${lower.split('/').filter(Boolean).pop() ?? ''}/`;
+  return space.rules.find((r) => r.match.test(last))?.section ?? null;
+}

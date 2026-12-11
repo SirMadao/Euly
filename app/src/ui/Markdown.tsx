@@ -1,15 +1,19 @@
 // A small, safe Markdown renderer for studio pages: builds React elements (never HTML strings).
 // Supports headings, lists with checkboxes, blockquotes and Obsidian callouts, fenced code,
-// paragraphs, **bold**, *italic*, `code`, http(s) links, [[wikilinks]] and ![[athena:id|Title]] embeds.
+// tables (with tickable [ ] cells), paragraphs, **bold**, *italic*, `code`, http(s) links,
+// [[wikilinks]] and ![[athena:id|Title]] embeds. Obsidian plugin blocks (Dataview and others) become
+// native equivalents where Euly has one, or a quiet note; their text is always kept as written.
 //
 // With `onEdit`, it behaves like Obsidian's live preview: click a block to edit its Markdown in
 // place (saved when focus leaves, Escape cancels), tick checkboxes directly, and add text at the end.
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { parseLinks, sameTitle, type WikiLink } from '@euly/shared';
+import { parseLinks, pluginBlock, sameTitle, type WikiLink } from '@euly/shared';
 
 export type MdContext = {
   link: (l: WikiLink, key: string) => ReactNode;
   embed: (l: WikiLink, key: string) => ReactNode;
+  /** Native list for a Dataview `LIST FROM "folder"` block. */
+  pagesFrom?: (from: string, newestFirst: boolean, key: string) => ReactNode;
 };
 
 type Item = { text: string; line: number; checked: boolean | null };
@@ -18,11 +22,38 @@ type Block = { start: number; end: number } & (
   | { k: 'p'; text: string }
   | { k: 'ul' | 'ol'; items: Item[] }
   | { k: 'quote'; title: string | null; lines: string[] }
-  | { k: 'code'; text: string }
+  | { k: 'code'; lang: string; text: string }
+  | { k: 'table'; head: Cell[]; align: Array<'left' | 'center' | 'right' | undefined>; rows: Array<{ line: number; cells: Cell[] }> }
   | { k: 'embed'; text: string }
 );
 
+type Cell = { text: string; checked: boolean | null };
+
 const LIST = /^\s*([-*+]|\d+[.)])(?:\s+(.*))?$/;
+const ROW = /^\s*\|/;
+const SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const CELL_BOX = /^\[( |x|X)\](?=\s|$)\s*/;
+const isTableStart = (lines: string[], i: number) => ROW.test(lines[i]!) && i + 1 < lines.length && lines[i + 1]!.includes('|') && SEP.test(lines[i + 1]!);
+
+/** Cell spans of a table row: split on | that is not escaped and not inside [[...]]. */
+function cellSpans(line: string): Array<{ from: number; to: number }> {
+  const out: Array<{ from: number; to: number }> = [];
+  let i = line.indexOf('|') + 1, from = i, depth = 0;
+  for (; i < line.length; i++) {
+    if (line.startsWith('[[', i)) { depth++; i++; continue; }
+    if (line.startsWith(']]', i) && depth) { depth--; i++; continue; }
+    if (line[i] === '\\') { i++; continue; }
+    if (line[i] === '|' && !depth) { out.push({ from, to: i }); from = i + 1; }
+  }
+  if (line.slice(from).trim()) out.push({ from, to: line.length });
+  return out;
+}
+const toCell = (raw: string): Cell => {
+  const t = raw.trim().replace(/\\\|/g, '|');
+  const cb = CELL_BOX.exec(t);
+  return { text: cb ? t.slice(cb[0].length) : t, checked: cb ? cb[1] !== ' ' : null };
+};
+const rowCells = (line: string) => cellSpans(line).map((c) => toCell(line.slice(c.from, c.to)));
 const splitLines = (src: string) => src.replace(/\r\n/g, '\n').split('\n');
 
 export function blocks(src: string): Block[] {
@@ -32,12 +63,22 @@ export function blocks(src: string): Block[] {
   while (i < lines.length) {
     const start = i;
     const line = lines[i]!;
-    if (/^\s*```/.test(line)) {
+    const fence = /^\s*```\s*([\w-]*)/.exec(line);
+    if (fence) {
       const buf: string[] = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i]!)) buf.push(lines[i++]!);
       i = Math.min(i + 1, lines.length);
-      out.push({ k: 'code', text: buf.join('\n'), start, end: i });
+      out.push({ k: 'code', lang: fence[1] ?? '', text: buf.join('\n'), start, end: i });
+      continue;
+    }
+    if (isTableStart(lines, i)) {
+      const head = rowCells(line);
+      const align = rowCells(lines[i + 1]!).map((c) => { const t = c.text; return t.startsWith(':') && t.endsWith(':') ? 'center' as const : t.endsWith(':') ? 'right' as const : t.startsWith(':') ? 'left' as const : undefined; });
+      i += 2;
+      const rows: Array<{ line: number; cells: Cell[] }> = [];
+      while (i < lines.length && ROW.test(lines[i]!)) { rows.push({ line: i, cells: rowCells(lines[i]!) }); i++; }
+      out.push({ k: 'table', head, align, rows, start, end: i });
       continue;
     }
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
@@ -67,7 +108,7 @@ export function blocks(src: string): Block[] {
     }
     if (!line.trim()) { i++; continue; }
     const buf: string[] = [];
-    while (i < lines.length && lines[i]!.trim() && !/^(#{1,6}\s|\s*>|\s*([-*+]|\d+[.)])\s|\s*```)/.test(lines[i]!)) buf.push(lines[i++]!);
+    while (i < lines.length && lines[i]!.trim() && !/^(#{1,6}\s|\s*>|\s*([-*+]|\d+[.)])\s|\s*```)/.test(lines[i]!) && !(buf.length && isTableStart(lines, i))) buf.push(lines[i++]!);
     out.push({ k: 'p', text: buf.join('\n'), start, end: i });
   }
   return out;
@@ -79,6 +120,24 @@ export function toggleCheckbox(src: string, line: number): string {
   lines[line] = lines[line]!.replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[( |x|X)\]/, (_, pre: string, x: string) => `${pre}[${x === ' ' ? 'x' : ' '}]`);
   return lines.join('\n');
 }
+/** Toggle the [ ] at the start of one table cell; the rest of the line is kept byte for byte. */
+export function toggleCell(src: string, line: number, col: number): string {
+  const lines = splitLines(src);
+  const l = lines[line]!;
+  const c = cellSpans(l)[col];
+  if (!c) return src;
+  const cell = l.slice(c.from, c.to).replace(/^(\s*)\[( |x|X)\]/, (_, pre: string, x: string) => `${pre}[${x === ' ' ? 'x' : ' '}]`);
+  lines[line] = l.slice(0, c.from) + cell + l.slice(c.to);
+  return lines.join('\n');
+}
+/** Tasks on the page, as Dataview's file.tasks counts them (list checkboxes; table boxes if there are none). */
+export function taskCounts(src: string): { done: number; total: number } {
+  const bs = blocks(src);
+  const items = bs.flatMap((b) => (b.k === 'ul' || b.k === 'ol' ? b.items : [])).filter((x) => x.checked !== null);
+  const boxes = items.length ? items : bs.flatMap((b) => (b.k === 'table' ? b.rows.flatMap((r) => r.cells) : [])).filter((x) => x.checked !== null);
+  return { done: boxes.filter((x) => x.checked).length, total: boxes.length };
+}
+
 /** Replace lines [start, end) with `text`. */
 export function replaceLines(src: string, start: number, end: number, text: string): string {
   const lines = splitLines(src);
@@ -110,7 +169,9 @@ export function inline(text: string, ctx: MdContext, kp: string): ReactNode[] {
 const withBreaks = (text: string, ctx: MdContext, kp: string) => text.split('\n').map((l, i) => <Fragment key={i}>{i > 0 && <br />}{inline(l, ctx, `${kp}-${i}`)}</Fragment>);
 const plain = (s: string) => s.replace(/#\[\[[^\]]+\]\]/g, '').trim().replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, t: string, a?: string) => a ?? t).replace(/[*_`]/g, '');
 
-function renderBlock(b: Block, ctx: MdContext, k: string, onToggle?: (line: number) => void): ReactNode {
+type Toggles = { line: (line: number) => void; cell: (line: number, col: number) => void };
+
+function renderBlock(b: Block, ctx: MdContext, k: string, source: string, onToggle?: Toggles): ReactNode {
   switch (b.k) {
     case 'h': {
       const H = (`h${Math.min(6, b.level + 2)}`) as 'h3';
@@ -126,7 +187,7 @@ function renderBlock(b: Block, ctx: MdContext, k: string, onToggle?: (line: numb
             <li key={j}>
               {it.checked === null ? inline(it.text, ctx, `${k}-${j}`) : (
                 <label className="inline-flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)] cursor-pointer" style={{ textDecoration: it.checked ? 'line-through' : undefined, color: it.checked ? 'var(--text-muted)' : undefined }}>
-                  <input type="checkbox" className="h-5 w-5" checked={it.checked} disabled={!onToggle} onChange={() => onToggle?.(it.line)} aria-label={plain(it.text)} />
+                  <input type="checkbox" className="h-5 w-5" checked={it.checked} disabled={!onToggle} onChange={() => onToggle?.line(it.line)} aria-label={plain(it.text)} />
                   <span>{inline(it.text, ctx, `${k}-${j}`)}</span>
                 </label>
               )}
@@ -135,7 +196,44 @@ function renderBlock(b: Block, ctx: MdContext, k: string, onToggle?: (line: numb
         </L>
       );
     }
-    case 'code': return <pre className="m-0 p-[var(--space-md)] rounded-control bg-surface-raised overflow-x-auto"><code>{b.text}</code></pre>;
+    case 'code': {
+      const pb = pluginBlock(b.lang, b.text);
+      if (!pb) return <pre className="m-0 p-[var(--space-md)] rounded-control bg-surface-raised overflow-x-auto"><code>{b.text}</code></pre>;
+      if (pb.kind === 'pages' && ctx.pagesFrom) return ctx.pagesFrom(pb.from, pb.newestFirst, k);
+      if (pb.kind === 'progress') {
+        const { done, total } = taskCounts(source);
+        if (!total) return <p className="m-0 md-plugin">No checkboxes on this page yet, so there is no progress to show.</p>;
+        const pct = Math.round((done / total) * 100);
+        return (
+          <div className="flex items-center gap-[var(--space-md)]">
+            <progress className="md-progress flex-1" value={done} max={total} aria-label={`Tasks done on this page: ${done} of ${total}`} />
+            <span><strong>{pct}%</strong> <span className="text-text-muted">({done}/{total})</span></span>
+          </div>
+        );
+      }
+      return <p className="m-0 md-plugin">Obsidian {pb.kind === 'other' ? pb.plugin : 'Dataview'} block, kept as written. Euly doesn't run it.</p>;
+    }
+    case 'table': {
+      const label = (cells: Cell[], j: number) => plain(cells.find((c, x) => x !== j && c.checked === null && c.text)?.text ?? '') || `Row item ${j + 1}`;
+      const cell = (c: Cell, j: number, line: number, cells: Cell[], kk: string) => (c.checked === null ? inline(c.text, ctx, kk) : (
+        <label className="inline-flex items-center gap-[var(--space-sm)] min-h-[var(--layout-target)] cursor-pointer">
+          <input type="checkbox" className="h-5 w-5" checked={c.checked} disabled={!onToggle} onChange={() => onToggle?.cell(line, j)} aria-label={`${plain(b.head[j]?.text ?? '') || 'Done'}: ${label(cells, j)}`} />
+          {c.text && <span>{inline(c.text, ctx, kk)}</span>}
+        </label>
+      ));
+      return (
+        <div className="overflow-x-auto">
+          <table className="md-table">
+            <thead><tr>{b.head.map((h, j) => <th key={j} style={{ textAlign: b.align[j] }}>{inline(h.text, ctx, `${k}h${j}`)}</th>)}</tr></thead>
+            <tbody>{b.rows.map((r, ri) => (
+              <tr key={ri} style={r.cells.some((c) => c.checked) && r.cells.every((c) => c.checked !== false) ? { color: 'var(--text-muted)' } : undefined}>
+                {b.head.map((_, j) => { const c = r.cells[j] ?? { text: '', checked: null }; return <td key={j} style={{ textAlign: b.align[j] }}>{cell(c, j, r.line, r.cells, `${k}-${ri}-${j}`)}</td>; })}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      );
+    }
     case 'embed': return ctx.embed(parseLinks(b.text)[0]!, k);
     case 'quote':
       return (
@@ -189,7 +287,7 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
       ) : (
         <div key={`b${i}`} onClick={click(i)} className={onEdit ? 'md-block' : undefined}
           {...(onEdit ? { tabIndex: 0, onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); open(i); } } } : {})}>
-          {renderBlock(b, ctx, `b${i}`, onEdit ? (line) => onEdit(toggleCheckbox(source, line)) : undefined)}
+          {renderBlock(b, ctx, `b${i}`, source, onEdit ? { line: (line) => onEdit(toggleCheckbox(source, line)), cell: (line, col) => onEdit(toggleCell(source, line, col)) } : undefined)}
         </div>
       )))}
       {onEdit && (editing === 'new' ? (

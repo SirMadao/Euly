@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   PAGE_TYPE_LABEL, PRACTICE_SECTION, TYPE_LABEL, athenaEmbed, athenaId, backlinks, learningDayStart, linkGraph, linkLabel, londonDate, nextLearningDayStart,
-  pageTags, resolveTarget, skillStatuses, SKILL_LABEL, titleTaken, type PageType, type WikiLink
+  pageTags, pagesFrom, resolveTarget, sectionForFolder, skillStatuses, spaceFor, SKILL_LABEL, titleTaken, type PageType, type WikiLink
 } from '@euly/shared';
 import {
   addSection, createPage, dayPractice, ensureDaily, listItems, listPages, listSections, retirePage, savePage, seedStarterPages, studioEvidence,
@@ -374,7 +374,24 @@ function useMdContext(studio: Studio, page: Page, pages: Page[], items: Item[] |
         </span>
       );
     },
-    embed: (l, key) => <Embed key={key} link={l} items={items} />
+    embed: (l, key) => <Embed key={key} link={l} items={items} />,
+    // Dataview `LIST FROM "folder"`: notes imported from that folder, plus pages made in Euly in
+    // the section that folder maps to (the Game Log for Games/). Index pages and this page are left out.
+    pagesFrom: (from, newestFirst, key) => {
+      const sec = sectionForFolder(spaceFor(studio.template), from);
+      const found = new Map<string, Page>();
+      for (const p of pagesFrom(from, pages)) found.set(p.id, p);
+      if (sec) for (const p of pages) if (p.section === sec && p.type !== 'index' && p.type !== 'daily') found.set(p.id, p);
+      found.delete(page.id);
+      const list = [...found.values()].sort((a, b) => (newestFirst ? b.createdAt - a.createdAt : a.title.localeCompare(b.title)));
+      const name = from.split('/').filter(Boolean).pop() ?? from;
+      if (!list.length) return <p key={key} className="m-0 md-plugin">No pages here yet. Pages you add to this section, or import from your “{name}” folder, are listed here automatically.</p>;
+      return (
+        <ul key={key} className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]" aria-label={`Pages from ${name}`}>
+          {list.map((p) => <li key={p.id}><a className="wikilink" href={studioHref(studio.id, `page:${p.id}`)}>{p.title}</a></li>)}
+        </ul>
+      );
+    }
   };
 }
 
