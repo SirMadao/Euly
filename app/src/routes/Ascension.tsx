@@ -3,7 +3,7 @@ import { dialMarks } from '../ui/DialMarks';
 // Ascension (design/screens/ascension.md): attribute ranks from mapped, eligible learning records.
 // Units are derived here and never written to Odyssey's XP ledger.
 import { ChartNoAxesColumn, GitBranch, Settings2 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FAMILIES, FAMILY_LABEL, RULES, RULE_VERSION, SUBJECT_TABS, attribute, dateLabel, mappingFor, rankOf, rankThreshold, sharesProblem, suggestedMappings,
   totals, unitsText, weekStart, type Attributed, type Attribute, type Family, type Mapping, type SourceEvent
@@ -26,6 +26,7 @@ export function Ascension() {
   const acts = useLive(() => listActivities(true));
   const studios = useLive(listStudios);
   const [view, setView] = useState<'profile' | 'mappings' | 'attributes'>(() => (location.hash.includes('mappings') ? 'mappings' : 'profile'));
+  const [autoSuggest, setAutoSuggest] = useState(false);
   const [confirmed, setConfirmed] = useState<{ at: number; t: ReturnType<typeof attribute> } | null>(null);
   const result = useMemo(() => (src.data && maps.data ? attribute(src.data.events, maps.data, src.data.off) : null), [src.data, maps.data]);
   // Keep the last confirmed profile while sources reload, with its time (design: Loading).
@@ -53,8 +54,8 @@ export function Ascension() {
         </div>
       </div>
       {src.data?.running && <p className="m-0"><a href="#/sanctuary">A session is running or awaiting review · Pending settlement</a></p>}
-      {view === 'profile' && <Profile attrs={attrs.data} shown={shown} now={now} asOf={confirmed?.at ?? now} unmapped={shown.unmapped} onMap={() => setView('mappings')} names={src.data?.names ?? new Map()} />}
-      {view === 'mappings' && <Mappings attrs={attrs.data} mappings={maps.data} sources={sources} now={now} acts={acts.data} studios={studios.data} />}
+      {view === 'profile' && <Profile attrs={attrs.data} shown={shown} now={now} asOf={confirmed?.at ?? now} unmapped={shown.unmapped} onMap={() => { setAutoSuggest(true); setView('mappings'); }} names={src.data?.names ?? new Map()} />}
+      {view === 'mappings' && <Mappings autoSuggest={autoSuggest} attrs={attrs.data} mappings={maps.data} sources={sources} now={now} acts={acts.data} studios={studios.data} />}
       {view === 'attributes' && <ManageAttributes attrs={attrs.data} />}
     </div>
   );
@@ -100,10 +101,10 @@ function Unmapped({ list, onMap, names }: { list: SourceEvent[]; onMap: () => vo
   const groups = new Map<string, { family: Family; scope: string; n: number }>();
   for (const e of list) { const k = `${e.family}:${e.scope}`; const g = groups.get(k) ?? { family: e.family, scope: e.scope, n: 0 }; g.n++; groups.set(k, g); }
   return (
-    <details>
+    <details open>
       <summary>Unmapped · {list.length} record{list.length === 1 ? '' : 's'} earn 0 units</summary>
       <ul className="m-0 pl-[var(--space-lg)]">{[...groups.values()].map((g) => <li key={`${g.family}:${g.scope}`}>{FAMILY_LABEL[g.family]} · {names.get(g.scope) ?? SUBJECT_TABS.find((s) => s.key === g.scope)?.title ?? g.scope} · {g.n}</li>)}</ul>
-      <Button onClick={onMap}>Choose mappings</Button>
+      <Button onClick={onMap}>Review suggested mappings</Button>
     </details>
   );
 }
@@ -167,7 +168,7 @@ function History({ attr, rows, attrs, now, heading }: { attr: Attribute; rows: A
 
 // ---------------- mappings ----------------
 
-function Mappings({ attrs, mappings, sources, now, acts, studios }: { attrs: Attribute[]; mappings: Mapping[]; sources: Source[]; now: number; acts: Array<{ id: string; name: string; kind: string }>; studios: Array<{ id: string; name: string }> }) {
+function Mappings({ autoSuggest, attrs, mappings, sources, now, acts, studios }: { autoSuggest?: boolean; attrs: Attribute[]; mappings: Mapping[]; sources: Source[]; now: number; acts: Array<{ id: string; name: string; kind: string }>; studios: Array<{ id: string; name: string }> }) {
   const key = (s: { family: Family; scope: string | null }) => `${s.family}:${s.scope ?? ''}`;
   const current = (s: Source) => { const m = mappings.filter((x) => x.family === s.family && x.scope === s.scope).sort((a, b) => b.effectiveFrom - a.effectiveFrom)[0]; return m ? m.shares : {}; };
   const [draft, setDraft] = useState<Record<string, Record<string, number>>>({});
@@ -185,6 +186,8 @@ function Mappings({ attrs, mappings, sources, now, acts, studios }: { attrs: Att
     setDraft((x) => ({ ...d, ...x }));
     setPreview(true);
   }
+  // Opened from "Unmapped" or "Preview mappings": fill in the suggestions straight away (nothing saves until Save).
+  useEffect(() => { if (autoSuggest) suggest(); }, []);
   async function save() {
     if (problems.length) return;
     await saveMappings(changed.map((s) => ({ family: s.family, scope: s.scope, shares: draft[key(s)]! })));

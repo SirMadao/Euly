@@ -41,6 +41,8 @@ function loadGis(): Promise<void> {
 // One token per scope, so connecting Calendar doesn't sign Academy's Sheet read out (or the reverse).
 const tokens = new Map<string, { value: string; expiresAt: number }>();
 
+/** Any live Google sign-in in this window. */
+export const signedIn = () => [...tokens.values()].some((t) => t.expiresAt > Date.now());
 export const hasToken = (scope: string) => { const t = tokens.get(scope); return !!t && t.expiresAt > Date.now() + 60_000; };
 
 /** Returns a valid access token for `scope`, opening Google's consent popup if needed. Call from a click. */

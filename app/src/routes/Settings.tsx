@@ -8,7 +8,7 @@ import type { BackupSummary } from '../db/protocol';
 import { useLive } from '../ui/hooks';
 import { Alert, Button, Panel } from '../ui/kit';
 import { deleteUnusedMedia, gameOn, getMeta, listMedia, setGame, setMeta, unusedMedia } from '../db/repo';
-import { signOut } from '../google/auth';
+import { signOut, signedIn } from '../google/auth';
 import { applyTheme, getStyle, getTheme, type Style, type Theme } from '../ui/theme';
 
 import { LAST_BACKUP, autoOn, autoState, backupToFolder, canUseFolder, chooseFolder, clearAutoState, forgetFolder, getFolder, onBackupChange, setAuto } from '../files/backup';
@@ -218,7 +218,7 @@ function GooglePanel() {
       <div className="flex flex-wrap gap-[var(--space-sm)]">
         {sheet.data && <Button onClick={async () => { await setMeta('academy.sheet', ''); setMsg('Tracker unlinked. Your saved copy stays until you link a Sheet again.'); }}>Unlink tracker</Button>}
         {cal.data && <Button onClick={async () => { await setMeta(CAL_SELECTED, ''); await setMeta(CAL_CACHE, ''); setMsg('Calendar disconnected and its saved agenda removed from this PC.'); }}>Disconnect Calendar</Button>}
-        <Button onClick={() => { signOut(); setMsg('Signed out of Google in Euly.'); }}>Sign out of Google</Button>
+        {signedIn() ? <Button onClick={() => { signOut(); setMsg('Signed out of Google in Euly.'); }}>Sign out of Google</Button> : <span className="text-text-muted">Not signed in to Google in this window.</span>}
       </div>
       {msg && <p role="status" className="m-0 text-text-muted">{msg}</p>}
     </Panel>
