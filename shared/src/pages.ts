@@ -2,6 +2,7 @@
 // Pages have a stable id, one home section, a type, aliases and tags. Links are written as
 // Obsidian-style [[wikilinks]] and resolve by title or alias within the studio; titles are unique
 // per studio so a link names exactly one page. Renaming a page rewrites the links that named it.
+import { baseName, isImageName } from './media';
 
 export type PageType =
   | 'page' | 'index' | 'daily' | 'opening' | 'repertoire' | 'pattern' | 'endgame' | 'game' | 'resource' | 'roadmap' | 'study'
@@ -732,6 +733,8 @@ export function prepareImport(plan: ImportPlan, decisions: Record<string, NoteDe
   const rewrite = (n: PlannedNote) => replaceLinks(n.body, (l) => {
     const raw = l.raw;
     if (l.embed) {
+      // Images are shown natively (![[name.png]]) and imported with the notes.
+      if (isImageName(baseName(l.target))) return raw;
       unresolved.push({ path: n.path, raw, reason: 'unsupported', options: [] });
       return raw;
     }

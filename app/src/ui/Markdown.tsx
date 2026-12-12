@@ -14,7 +14,22 @@ export type MdContext = {
   embed: (l: WikiLink, key: string) => ReactNode;
   /** Native list for a Dataview `LIST FROM "folder"` block. */
   pagesFrom?: (from: string, newestFirst: boolean, key: string) => ReactNode;
+  /** Store a pasted, dropped or chosen image; returns the text to insert (![[name]]) or why not. */
+  attach?: (file: File) => Promise<{ ok: true; text: string } | { ok: false; reason: string }>;
 };
+
+/** Images in a paste or drop, if any. */
+export const imageFiles = (dt: DataTransfer | null) => Array.from(dt?.files ?? []).filter((f) => f.type.startsWith('image/'));
+
+/** Attach every file in order; returns the joined embed text and any refusals. */
+export async function attachAll(attach: NonNullable<MdContext['attach']>, files: File[]): Promise<{ text: string; errors: string[] }> {
+  const texts: string[] = [], errors: string[] = [];
+  for (const f of files) {
+    try { const r = await attach(f); if (r.ok) texts.push(r.text); else errors.push(r.reason); }
+    catch (e) { errors.push(`Couldn't save “${f.name || 'the image'}”: ${(e as Error).message}`); }
+  }
+  return { text: texts.join('\n'), errors };
+}
 
 type Item = { text: string; line: number; checked: boolean | null };
 type Block = { start: number; end: number } & (
@@ -267,6 +282,8 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
   // block is still there, unchanged and unique; otherwise Dan's text is kept and he chooses.
   const [editing, setEditing] = useState<{ base: string; at: number | 'new'; original: string; unique: boolean } | null>(null);
   const [draft, setDraft] = useState('');
+  const [imgErr, setImgErr] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
   let list = blocks(source);
   // A note that starts with its own title (# Caro-Kann Defence) doesn't repeat it under the page heading.
   const first = list[0];
@@ -305,6 +322,21 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
     if (e.key === 'Escape') { e.preventDefault(); setEditing(null); }
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && where !== -1) { e.preventDefault(); commit(); }
   };
+  // Paste or drop images into the open block: stored, then embedded where the caret is.
+  const files = ctx.attach && onEdit ? async (list: File[], at: number, el: HTMLTextAreaElement) => {
+    const r = await attachAll(ctx.attach!, list);
+    setImgErr(r.errors.length ? r.errors.join(' ') : null);
+    if (!r.text) return;
+    const v = el.value, ins = `${at > 0 && v[at - 1] !== '\n' ? '\n' : ''}${r.text}\n`;
+    setDraft(v.slice(0, at) + ins + v.slice(at));
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(at + ins.length, at + ins.length); });
+  } : undefined;
+  const addImages = async (list: File[]) => {
+    if (!ctx.attach || !onEdit || !list.length) return;
+    const r = await attachAll(ctx.attach, list);
+    setImgErr(r.errors.length ? r.errors.join(' ') : null);
+    if (r.text) onEdit(`${source.replace(/\s+$/, '')}${source.trim() ? '\n\n' : ''}${r.text}\n`);
+  };
   const click = (i: number) => (e: MouseEvent) => { if (onEdit && !(e.target as HTMLElement).closest(INTERACTIVE)) open(i); };
 
   return (
@@ -320,7 +352,7 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
         </div>
       )}
       {list.map((b, i) => (where === i ? (
-        <BlockEditor key={`e${i}`} value={draft} onChange={setDraft} onBlur={commit} onKeyDown={keys} />
+        <BlockEditor key={`e${i}`} value={draft} onChange={setDraft} onBlur={commit} onKeyDown={keys} onFiles={files} />
       ) : (
         <div key={`b${i}`} onClick={click(i)} className={onEdit ? 'md-block' : undefined}
           {...(onEdit ? { tabIndex: 0, onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); open(i); } } } : {})}>
@@ -328,15 +360,31 @@ export function Markdown({ source: saved, ctx, onEdit: save, title }: { source: 
         </div>
       )))}
       {onEdit && (where === 'new' ? (
-        <BlockEditor value={draft} onChange={setDraft} onBlur={commit} onKeyDown={keys} />
+        <BlockEditor value={draft} onChange={setDraft} onBlur={commit} onKeyDown={keys} onFiles={files} />
       ) : (
-        <button type="button" className="md-add" onClick={() => open('new')}>{list.length ? 'Click to add text' : 'This page is empty. Click to write.'}</button>
+        <div className="flex flex-wrap gap-[var(--space-sm)]"
+          onDragOver={ctx.attach ? (e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); } : undefined}
+          onDrop={ctx.attach ? (e) => { const f = imageFiles(e.dataTransfer); if (f.length) { e.preventDefault(); void addImages(f); } } : undefined}>
+          <button type="button" className="md-add flex-1" onClick={() => open('new')}>{list.length ? 'Click to add text' : 'This page is empty. Click to write.'}</button>
+          {ctx.attach && (
+            <>
+              <button type="button" className="md-add" onClick={() => picker.current?.click()}>Add image</button>
+              <input ref={picker} type="file" accept="image/*" multiple className="sr-only" aria-label="Choose images to add" tabIndex={-1}
+                onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ''; void addImages(f); }} />
+            </>
+          )}
+        </div>
       ))}
+      {imgErr && <p role="alert" className="m-0 text-warning">{imgErr}</p>}
     </div>
   );
 }
 
-function BlockEditor({ value, onChange, onBlur, onKeyDown }: { value: string; onChange: (v: string) => void; onBlur: () => void; onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void }) {
+type OnFiles = ((files: File[], at: number, el: HTMLTextAreaElement) => Promise<void>) | undefined;
+function BlockEditor({ value, onChange, onBlur, onKeyDown, onFiles }: { value: string; onChange: (v: string) => void; onBlur: () => void; onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void; onFiles?: OnFiles }) {
+  // While an image is being saved, leaving the box must not close it (the embed lands in the draft).
+  const busy = useRef(false);
+  const take = (list: File[], el: HTMLTextAreaElement, at: number) => { busy.current = true; void onFiles!(list, at, el).finally(() => { busy.current = false; }); };
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const t = ref.current!;
@@ -345,7 +393,9 @@ function BlockEditor({ value, onChange, onBlur, onKeyDown }: { value: string; on
   }, []);
   useEffect(() => { const t = ref.current!; t.style.height = 'auto'; t.style.height = `${t.scrollHeight + 2}px`; }, [value]);
   return (
-    <textarea ref={ref} aria-label="Edit text (Markdown). Click away to save, Escape to cancel." value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} onKeyDown={onKeyDown}
+    <textarea ref={ref} aria-label="Edit text (Markdown). Click away to save, Escape to cancel." value={value} onChange={(e) => onChange(e.target.value)} onBlur={() => { if (!busy.current) onBlur(); }} onKeyDown={onKeyDown}
+      onPaste={onFiles ? (e) => { const f = imageFiles(e.clipboardData); if (f.length) { e.preventDefault(); take(f, e.currentTarget, e.currentTarget.selectionStart); } } : undefined}
+      onDrop={onFiles ? (e) => { const f = imageFiles(e.dataTransfer); if (f.length) { e.preventDefault(); take(f, e.currentTarget, e.currentTarget.selectionStart); } } : undefined}
       className="w-full rounded-control border border-accent bg-canvas text-text p-[var(--space-sm)] font-mono text-[length:var(--size-body)] resize-none" />
   );
 }

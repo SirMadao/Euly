@@ -576,6 +576,23 @@ CREATE TABLE bushido_reflection (
 );
 CREATE INDEX bushido_reflection_on ON bushido_reflection (written_on);
 `
+  },
+  {
+    // Images pasted, dropped or imported into studio pages. Kept inside the database so backups
+    // and restores carry them with no extra step; pages refer to them by name (![[name.png]]).
+    version: 17,
+    sql: `
+CREATE TABLE media (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  bytes BLOB NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX media_name ON media (name COLLATE NOCASE);
+`
   }
 ];
 
