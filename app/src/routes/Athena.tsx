@@ -38,7 +38,7 @@ export function Athena() {
   if (item) return <ItemDetail item={item} links={links.data.filter((l) => l.itemId === item.id)} onBack={() => setOpen(null)} />;
 
   return (
-    <div className="euly-view euly-night athena-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud athena-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
         <nav aria-label="Athena views" className="seg">
           {VIEWS.map((v) => (
