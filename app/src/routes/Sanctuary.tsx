@@ -182,7 +182,7 @@ export function Sanctuary() {
   const colourOf = (id: string) => list.find((a) => a.id === id)?.colour ?? 'blue';
 
   return (
-    <div className="euly-view euly-night sanctuary-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud sanctuary-view flex flex-col gap-[var(--space-xl)]">
       {(error || actionError) && <Alert>{error ?? actionError}</Alert>}
       <PendingReviews />
       {completed && (
