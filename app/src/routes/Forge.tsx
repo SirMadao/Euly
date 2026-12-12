@@ -29,7 +29,7 @@ export function Forge() {
   const list = studios.data;
   const studio = list.find((s) => s.id === studioId) ?? list[0] ?? null;
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night forge-view flex flex-col gap-[var(--space-xl)]">
       <nav aria-label="Studios" className="panel rounded-panel border border-surface-raised bg-surface p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap gap-[var(--space-sm)]">
         {list.map((s) => {
           const cur = !creating && s.id === studio?.id;
@@ -441,7 +441,7 @@ function CreateStudio({ onDone, canCancel, existing }: { onDone: (id: string | n
 
   const steps = ['Choose template', 'Define studio', 'Review'];
   return (
-    <Panel className="euly-lead">
+    <Panel className="studio-wizard euly-lead">
       <ol aria-label="Steps" className="[&>li]:rounded-control [&>li]:p-[var(--space-sm)] [&>[aria-current]]:bg-surface-raised [&>[aria-current]]:text-accent! m-0 p-0 list-none flex flex-wrap gap-[var(--space-md)] text-[length:var(--size-caption)]">
         {steps.map((s, i) => <li key={s} aria-current={step === i + 1 ? 'step' : undefined} className={step === i + 1 ? 'text-text' : 'text-text-muted'}>{i + 1}. {s}</li>)}
       </ol>
@@ -449,9 +449,13 @@ function CreateStudio({ onDone, canCancel, existing }: { onDone: (id: string | n
       {problems.length > 0 && <Alert>{problems.map((p) => <p key={p} className="m-0">{p}</p>)}</Alert>}
 
       {step === 1 && (
-        <div role="radiogroup" aria-label="Template" className="grid gap-[var(--space-md)] sm:grid-cols-2">
+        <div role="radiogroup" aria-label="Template" className="studio-tiles grid gap-[var(--space-md)] sm:grid-cols-2">
           {options.map((t) => (
             <label key={t.id} className={`flex gap-[var(--space-sm)] items-start cursor-pointer rounded-panel border p-[var(--space-lg)] hover:border-accent focus-within:border-accent ${template === t.id ? 'border-accent bg-surface-raised' : 'border-border bg-canvas'}`}>
+              <svg aria-hidden className="studio-mark" viewBox="0 0 64 64" stroke="currentColor" fill="none" strokeWidth="2">
+                <path d="M4 40 32 56 60 40M4 47 32 63 60 47M4 31 32 15 60 31 32 47Z" /><path d="M4 31 32 15 60 31 32 47Z" fill="currentColor" fillOpacity=".23" />
+                <path d="M32 1 45 25 32 36 19 25Z" fill="var(--ink)" /><path d="M32 1V36L19 25Z" fill="currentColor" />
+              </svg>
               <input type="radio" name="template" className="mt-1" checked={template === t.id} onChange={() => pick(t.id)} />
               <span className="flex flex-col gap-[var(--space-xs)]">
                 <strong className="text-[length:var(--size-section)]">{t.name}</strong>
