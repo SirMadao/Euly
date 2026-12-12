@@ -18,3 +18,13 @@ Use the existing design/screens specifications and the v3 layout references. Moc
 - Chronicle needs dated entries, a lock state and related memories. Never preview a private entry in search or in a locked view.
 - Athlete needs a drill history and pitch positions. Follow design/mockups-v3/athlete.png and provide a table equivalent for the radar.
 - Treasury needs an account and period selection, signed transactions with currency, transfer pairing and budget targets. Derive totals from the filtered ledger.
+
+## Athlete (functional build, Claude, 2026-12-12)
+
+Built: tests with protocols, dated results with correction and delete, last drill battery (radar with three or more score tests, bars below three, table twin, unmeasured axes listed), personal records per test, half-pitch tactics board (drag, arrow keys, list editor, pass arrows; circles = teammates, squares = opponents), current programme, dated recovery entries, profile sport and photo (stored with Euly's images). No XP by design.
+
+Open for design or Dan:
+- Match events with a video timestamp, and the match detail view, are not built yet. Which video source would Dan use (a local file or a link)?
+- Training load (session minutes × exertion) needs a place to enter exertion. Should it go on a Sanctuary session or on the Athlete log?
+- The board keeps a single saved layout. Should there be several named boards, for example a set piece or a pressing shape?
+- Gym sets, reps and load are currently a "Load" test plus a free-text context ("3 × 5"). Should there be a structured sets editor?

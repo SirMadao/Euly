@@ -17,6 +17,7 @@ export * from './topicReview';
 export * from './observatory';
 export * from './charts';
 export * from './media';
+export * from './athlete';
 export * from './mission';
 export * from './ascension';
 export * from './chronos';
