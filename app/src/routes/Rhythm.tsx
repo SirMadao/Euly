@@ -63,7 +63,7 @@ export function Rhythm() {
             <Panel icon={<Sunrise aria-hidden className="icon text-accent" />} className="scene onboarding morning-intro min-h-[16rem]" title="What belongs in your morning?">
               {nightSky}
               <p className="m-0">Make a routine of a few steps. Each step is either something you mark as done, or time on a Sanctuary activity.</p>
-              <div className="flex flex-wrap gap-[var(--space-sm)]"><Button variant="primary" onClick={() => setManaging('new')}>Create routine</Button><a href="#sleep" className="self-center">Record sleep or wake</a></div>
+              <div className="flex flex-wrap gap-[var(--space-sm)]"><Button variant="primary" onClick={() => setManaging('new')}>Create routine</Button><a href="#sleep" className="btn-link border-border self-center">Record sleep or wake</a></div>
             </Panel>
           ) : (['morning', 'evening'] as RoutinePart[]).map((part) => {
             const list = todays.filter((p) => p.part === part);
@@ -152,7 +152,7 @@ function TimeEntry({ label, value, onChange, error }: { label: string; value: { 
   const w = value.date && value.time ? wallTime(value.date, value.time) : null;
   return (
     <fieldset className="m-0 p-0 border-0 flex flex-col gap-[var(--space-xs)]">
-      <legend className="text-[length:var(--size-caption)] text-text-muted">{label} (Europe/London)</legend>
+      <legend className="text-[length:var(--size-caption)] text-text-muted">{label}{Intl.DateTimeFormat().resolvedOptions().timeZone !== LONDON && ' (Europe/London)'}</legend>
       <div className="flex flex-wrap gap-[var(--space-sm)]">
         <Field label="Date"><input type="date" className={inputClass} value={value.date} onChange={(e) => onChange({ ...value, date: e.target.value, pick: null })} /></Field>
         <Field label="Time"><input type="time" className={inputClass} value={value.time} onChange={(e) => onChange({ ...value, time: e.target.value, pick: null })} /></Field>
@@ -179,7 +179,7 @@ function SleepPanel({ day, onMsg }: { day: string; onMsg: (m: string) => void })
   if (!entries.data) return <Panel icon={<Moon aria-hidden className="icon text-accent" />} title="Sleep and wake"><p className="m-0 text-text-muted">Loading…</p></Panel>;
   const list = nights(entries.data).filter((n) => n.day === day);
   return (
-    <Panel title="Sleep and wake" description="Entered by you · times in Europe/London">
+    <Panel title="Sleep and wake" description={Intl.DateTimeFormat().resolvedOptions().timeZone !== LONDON ? 'Entered by you · times in Europe/London' : 'Entered by you'}>
       <div id="sleep" />
       {list.length === 0 && !editing && <p className="m-0 text-text-muted">No entries yet.</p>}
       {list.map((n) => (
