@@ -1,4 +1,5 @@
 import './attribute-table.css';
+import './attribute-guide.css';
 import { dialMarks } from '../ui/DialMarks';
 // Ascension (design/screens/ascension.md): attribute ranks from mapped, eligible learning records.
 // Units are derived here and never written to Odyssey's XP ledger.
@@ -44,7 +45,7 @@ export function Ascension() {
   ];
 
   return (
-    <div className="euly-view euly-night ascension-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud ascension-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
         <a href="#/odyssey">Back to Odyssey</a>
         <div role="group" aria-label="Ascension view" className="flex flex-wrap gap-[var(--space-xs)]">
@@ -73,8 +74,8 @@ function Profile({ attrs, shown, now, asOf, unmapped, onMap, names }: { attrs: A
   const history = useRef<HTMLHeadingElement>(null);
   const anyMapped = shown.attributed.length > 0;
   return (
-    <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-      <Panel icon={<ChartNoAxesColumn aria-hidden className="icon text-accent" />} className="attribute-ranks euly-lead only:col-span-full min-w-0 tabular-nums" title="Attributes" description={`An attribute rank summarises mapped activity. It measures neither intelligence nor personal worth. Units as of ${new Date(asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`}>
+    <div className="ascension-profile grid gap-[var(--space-xl)] xl:grid-cols-2">
+      <Panel icon={<ChartNoAxesColumn aria-hidden className="icon text-accent" />} className="attribute-ranks euly-lead xl:col-span-full min-w-0 tabular-nums" title="Attributes" description={`An attribute rank summarises mapped activity. It measures neither intelligence nor personal worth. Units as of ${new Date(asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`}>
         <div role="group" aria-label="Attributes view" className="flex self-start rounded-control bg-canvas p-[var(--space-xs)] gap-[var(--space-xs)]">
           <Button aria-pressed={!radar} variant={radar ? 'secondary' : 'primary'} onClick={() => setRadar(false)}>Table</Button>
           <Button aria-pressed={radar} variant={radar ? 'primary' : 'secondary'} onClick={() => setRadar(true)}>Radar</Button>
@@ -92,6 +93,22 @@ function Profile({ attrs, shown, now, asOf, unmapped, onMap, names }: { attrs: A
         <p className="sr-only">Advancing from rank r takes 25 × r more units (rank thresholds 0, 25, 75, 150, 250 …). Attribute units are not XP: your Odyssey level comes only from the XP ledger.</p>
         {unmapped.length > 0 && <Unmapped list={unmapped} onMap={onMap} names={names} />}
       </Panel>
+      <section className="attribute-guide hud-tile xl:col-span-full" aria-labelledby="attribute-guide-title">
+        <h2 id="attribute-guide-title" className="hud-label m-0">Attribute guide</h2>
+        <p className="text-text-muted">Use these ideas to plan your attributes. Only sources you connect in Mappings count towards ranks.</p>
+        <dl>
+          <div><dt>Strength</dt><dd>Gym and football · Athlete</dd></div>
+          <div><dt>Agility / Dexterity</dt><dd>Sprints and piano technique</dd></div>
+          <div><dt>Vitality / Endurance</dt><dd>Sleep, recovery and running · Rhythm, Pulse</dd></div>
+          <div><dt>Intellect</dt><dd>Maths, Further Maths and Computer Science · Academy</dd></div>
+          <div><dt>Wisdom</dt><dd>Reading, quotes and reflections · Athena, Bushido</dd></div>
+          <div><dt>Charisma</dt><dd>Social time and speaking practice</dd></div>
+          <div><dt>Discipline / Willpower</dt><dd>Streaks, routines completed and focus hours</dd></div>
+          <div><dt>Creativity</dt><dd>Piano, writing and projects · Forge</dd></div>
+          <div><dt>Focus</dt><dd>Session time · Sanctuary</dd></div>
+          <div><dt>Strategy / Tactics</dt><dd>Chess</dd></div>
+        </dl>
+      </section>
       {sel && <History attr={attrs.find((a) => a.id === sel)!} rows={shown.attributed.filter((x) => (x.split[sel] ?? 0) > 0 || (x.mapping?.shares[sel] ?? 0) > 0)} attrs={attrs} now={now} heading={history} />}
     </div>
   );
@@ -130,7 +147,7 @@ function Radar({ attrs, life }: { attrs: Attribute[]; life: Map<string, number> 
       {axes.length < 3 ? <p className="m-0 text-text-muted">Choose at least three attributes for the radar, or use the table.</p> : (
         <div className="radar-scope">
           {dialMarks}
-          <svg viewBox="-30 -10 360 320" role="img" aria-label={`Radar of ranks: ${axes.map((a, i) => `${a.name} rank ${ranks[i]}`).join(', ')}. Scale 0 to ${scale}.`} className="max-w-[360px] w-full">
+          <svg viewBox="-30 -10 360 320" role="img" aria-label={`Radar of ranks: ${axes.map((a, i) => `${a.name} rank ${ranks[i]}`).join(', ')}. Scale 0 to ${scale}.`} className="hud-radar max-w-[360px] w-full">
           {Array.from({ length: scale }, (_, k) => k + 1).map((ring) => <polygon key={ring} points={axes.map((_, i) => pt(i, ring).join(',')).join(' ')} fill="none" stroke="var(--border)" strokeWidth="1" />)}
           {axes.map((a, i) => { const [x, y] = pt(i, scale); const [lx, ly] = pt(i, scale * 1.18); return <g key={a.id}><line x1={C} y1={C} x2={x} y2={y} stroke="var(--border)" /><text x={lx} y={ly} textAnchor="middle" dominantBaseline="middle" fontSize="10" fill="var(--text)">{a.name}</text></g>; })}
           <polygon points={axes.map((_, i) => pt(i, ranks[i]!).join(',')).join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2" />
