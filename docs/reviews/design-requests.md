@@ -58,3 +58,20 @@ Open for design or Dan:
 ## Athlete football radar
 
 - Offer a seven-test football preset in this order — Pace, Dribbling, Shooting, Passing, Defense, Physicality, First touch. Preserve existing drills and history. Agree on scoring protocols before making it the default. Never infer Pace from sprint seconds or fill missing results with zero. The current radar already supports these as custom same-day scores.
+
+## Ascension attribute preset
+
+Offer these ten attributes and suggested mappings in the order shown in the guide. Preserve existing attributes, mappings and history. Ask for confirmation before applying suggestions. Only Sanctuary, Academy, Forge and Athena currently supply eligible events. Add other sources only once available, with rules to prevent duplicate credit.
+
+- **Strength** — Gym and football · Athlete
+- **Agility / Dexterity** — Sprints and piano technique
+- **Vitality / Endurance** — Sleep, recovery and running · Rhythm, Pulse
+- **Intellect** — Maths, Further Maths and Computer Science · Academy
+- **Wisdom** — Reading, quotes and reflections · Athena, Bushido
+- **Charisma** — Social time and speaking practice
+- **Discipline / Willpower** — Streaks, routines completed and focus hours
+- **Creativity** — Piano, writing and projects · Forge
+- **Focus** — Session time · Sanctuary
+- **Strategy / Tactics** — Chess
+
+The radar currently caps selections at eight. Support ten simultaneous attributes for this preset, with readable labels, table parity and keyboard selection.
