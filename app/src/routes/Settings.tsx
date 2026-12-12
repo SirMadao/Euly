@@ -102,7 +102,7 @@ export function Settings() {
   }
 
   return (
-    <div className="euly-view euly-night settings-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud settings-view flex flex-col gap-[var(--space-xl)]">
       {status && <Alert tone={status.tone}>{status.msg}</Alert>}
       <Panel icon={<Palette className="icon text-accent" aria-hidden />} title="Appearance" className="appearance-card euly-lead">
         <fieldset className="border-0 p-0 m-0 flex flex-col gap-[var(--space-sm)]">
