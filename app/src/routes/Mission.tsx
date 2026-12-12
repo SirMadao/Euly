@@ -117,7 +117,7 @@ export function MissionControl() {
   if (goalId && goals.data && !goal) return <Panel title="Goal not found"><p className="m-0">This goal was deleted.</p><a href="#/mission">Back to Mission Control</a></Panel>;
   if (goal) return <GoalView goal={goal} milestones={(milestones.data ?? []).filter((m) => m.goalId === goal.id)} results={results.data} now={now} />;
   return (
-    <div className="euly-view euly-night mission-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud mission-view flex flex-col gap-[var(--space-xl)]">
       <p className="m-0 flex flex-wrap gap-[var(--space-md)] [&_a]:min-h-[var(--layout-target)] [&_a]:inline-flex [&_a]:items-center"><a href="#/bushido">Bushido · principles, commitments and reflections</a><a href="#/chronos">Chronos</a></p>
       <div className="flex flex-col gap-[var(--space-xl)] [overflow-wrap:anywhere]">
         <div className="grid gap-[var(--space-xl)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
