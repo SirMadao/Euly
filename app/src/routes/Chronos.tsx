@@ -1,6 +1,7 @@
 // Chronos (design/screens/chronos.md): a realistic place in the week for the next topic or practice.
 // Calendar commitments are read-only; a planned block is an intention until the timer records it.
 // Google Calendar is written only from a named, confirmed preview (calendarWrite.ts).
+import { CalendarDays, ChartColumn, Lightbulb } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   EXAM_WINDOW, SUBJECT_TABS, candidateSessions, comparison, comparisonText, dateLabel, dayBounds, findSlots, learningDayKey, londonDateOf, londonTimeOf, occupiedEnd,
@@ -78,42 +79,41 @@ export function Chronos() {
   const open = (id: string) => { setSelected(id); setEditing(null); };
 
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
-      <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
-        <a href="#/mission">Back to Mission Control</a>
-        <div className="flex flex-wrap gap-[var(--space-xs)]" role="group" aria-label="Week">
-          <Button onClick={() => setAnchor(shiftDate(days[0]!, -7))}>Previous week</Button>
-          <Button onClick={() => setAnchor(learningDayKey(Date.now()))}>This week</Button>
-          <Button onClick={() => setAnchor(shiftDate(days[0]!, 7))}>Next week</Button>
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
-        <h2 className="m-0">{dateLabel(days[0]!, false)} to {dateLabel(days[6]!)} · Europe/London</h2>
-        <div className="flex flex-wrap items-center gap-[var(--space-sm)]">
-          <div role="group" aria-label="Chronos view" className="flex gap-[var(--space-xs)]">
-            <Button aria-pressed={view === 'week'} variant={view === 'week' ? 'primary' : 'secondary'} onClick={() => setView('week')}>Week</Button>
-            <Button aria-pressed={view === 'agenda'} variant={view === 'agenda' ? 'primary' : 'secondary'} onClick={() => setView('agenda')}>Agenda</Button>
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+      <div className="panel rounded-panel border border-surface-raised bg-surface p-[var(--space-lg)] xl:p-[var(--space-xl)] euly-lead flex flex-col gap-[var(--space-md)] min-w-0 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
+          <a href="#/mission">Back to Mission Control</a>
+          <div className="flex flex-wrap gap-[var(--space-xs)]" role="group" aria-label="Week">
+            <Button onClick={() => setAnchor(shiftDate(days[0]!, -7))}>Previous week</Button>
+            <Button onClick={() => setAnchor(learningDayKey(Date.now()))}>This week</Button>
+            <Button onClick={() => setAnchor(shiftDate(days[0]!, 7))}>Next week</Button>
           </div>
-          <Button disabled={busyFetch} onClick={() => void refresh()}>{busyFetch ? 'Reading calendar…' : 'Refresh calendar'}</Button>
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
+          <h2 className="flex items-center gap-[var(--space-sm)]"><CalendarDays aria-hidden className="icon text-accent" />{dateLabel(days[0]!, false)} to {dateLabel(days[6]!)} · Europe/London</h2>
+          <div className="flex flex-wrap items-center gap-[var(--space-sm)]">
+            <div role="group" aria-label="Chronos view" className="flex gap-[var(--space-xs)]">
+              <Button aria-pressed={view === 'week'} variant={view === 'week' ? 'primary' : 'secondary'} onClick={() => setView('week')}>Week</Button>
+              <Button aria-pressed={view === 'agenda'} variant={view === 'agenda' ? 'primary' : 'secondary'} onClick={() => setView('agenda')}>Agenda</Button>
+            </div>
+            <Button disabled={busyFetch} onClick={() => void refresh()}>{busyFetch ? 'Reading calendar…' : 'Refresh calendar'}</Button>
+          </div>
+        </div>
+        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">{calKnown ? `Calendar read ${new Date(calKnown.fetchedAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} from ${sel.data?.length ?? 0} calendar${sel.data?.length === 1 ? '' : 's'}.` : 'Availability unknown: calendar not read for this week.'} Calendar time is read-only.</p>
+        {calMsg && <Alert tone="warning">{calMsg}</Alert>}
+        {editing && (
+          <BlockForm key={editing.block?.id ?? 'new'} block={editing.block} prefill={editing.prefill} days={days} acts={acts.data.filter((a) => !a.archived)} busy={busy} avail={avail.data} intentions={intentions.data ?? []}
+            onDone={(id) => { setEditing(null); if (id) open(id); }} now={now} />
+        )}
+        {!editing && <Button variant="primary" className="self-start" onClick={() => setEditing({ block: null, prefill: { date: days.includes(learningDayKey(now)) ? learningDayKey(now) : days[0] } })}>Plan a block</Button>}
+        {block && !editing && (
+          <BlockDetail block={block} heading={detail} facts={facts.data} links={links.data} actName={(id) => acts.data!.find((a) => a.id === id)?.name ?? 'No activity'} onEdit={() => setEditing({ block, prefill: {} })} onClosed={() => setSelected(null)} />
+        )}
+        <WeekItems view={view} days={days} events={events} blocks={blocks.data} known={!!calKnown} selected={selected} onOpen={open} acts={acts.data} />
       </div>
-      <p className="m-0 text-text-muted">{calKnown ? `Calendar read ${new Date(calKnown.fetchedAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })} from ${sel.data?.length ?? 0} calendar${sel.data?.length === 1 ? '' : 's'}.` : 'Availability unknown: calendar not read for this week.'} Calendar time is read-only.</p>
-      {calMsg && <Alert tone="warning">{calMsg}</Alert>}
-
-      <div className="grid gap-[var(--space-xl)] xl:grid-cols-[minmax(18rem,1fr)_3fr]">
+      <div className="grid gap-[var(--space-xl)] lg:grid-cols-2 items-start">
         <Suggestions now={now} onPlan={(p) => { setSelected(null); setEditing({ block: null, prefill: p }); }} avail={avail.data} />
-        <div className="flex flex-col gap-[var(--space-lg)]">
-          {editing && (
-            <BlockForm key={editing.block?.id ?? 'new'} block={editing.block} prefill={editing.prefill} days={days} acts={acts.data.filter((a) => !a.archived)} busy={busy} avail={avail.data} intentions={intentions.data ?? []}
-              onDone={(id) => { setEditing(null); if (id) open(id); }} now={now} />
-          )}
-          {!editing && <Button variant="primary" className="self-start" onClick={() => setEditing({ block: null, prefill: { date: days.includes(learningDayKey(now)) ? learningDayKey(now) : days[0] } })}>Plan a block</Button>}
-          {block && !editing && (
-            <BlockDetail block={block} heading={detail} facts={facts.data} links={links.data} actName={(id) => acts.data!.find((a) => a.id === id)?.name ?? 'No activity'} onEdit={() => setEditing({ block, prefill: {} })} onClosed={() => setSelected(null)} />
-          )}
-          <WeekItems view={view} days={days} events={events} blocks={blocks.data} known={!!calKnown} selected={selected} onOpen={open} acts={acts.data} />
-          <Comparison days={days} blocks={blocks.data} facts={facts.data} links={links.data} actName={(id) => acts.data!.find((a) => a.id === id)?.name ?? 'Activity'} from={from} to={to} />
-        </div>
+        <Comparison days={days} blocks={blocks.data} facts={facts.data} links={links.data} actName={(id) => acts.data!.find((a) => a.id === id)?.name ?? 'Activity'} from={from} to={to} />
       </div>
     </div>
   );
@@ -138,7 +138,7 @@ function Suggestions({ now, onPlan, avail }: { now: number; onPlan: (p: Prefill)
     return { tab, paper: scoped ? nextPaper : null, next: reviseNext(scoped?.topics ?? p.topics, today, 2, undefined, taught, today) };
   });
   return (
-    <Panel title="Suggested study" description="From Academy's Revise next and Forge's ready skills. A suggestion becomes a plan only when you choose a time and save.">
+    <Panel icon={<Lightbulb aria-hidden className="icon text-accent" />} title="Suggested study" description="From Academy's Revise next and Forge's ready skills. A suggestion becomes a plan only when you choose a time and save.">
       <div className="flex flex-wrap items-center gap-[var(--space-sm)] text-[length:var(--size-caption)]">
         <span>Your availability: {avail.from}–{avail.to} each day</span>
         <Button variant="link" onClick={() => setEditAvail(!editAvail)}>{editAvail ? 'Close' : 'Change'}</Button>
@@ -302,10 +302,10 @@ function WeekItems({ view, days, events, blocks, known, selected, onOpen, acts }
     const when = i.allDay ? 'All day' : `${hm(i.start)}–${hm(i.end)}${crosses ? ` (${dateLabel(londonDateOf(i.start), false)} to ${dateLabel(londonDateOf(i.end - 1), false)})` : ''}`;
     const act = i.block ? acts.find((a) => a.id === i.block!.activityId) : null;
     return (
-      <li key={i.key} className={`flex flex-col rounded-control border p-[var(--space-xs)] ${selected === i.key ? 'border-accent' : 'border-border'}`}>
+      <li key={i.key} className={`flex flex-col gap-[var(--space-xs)] bg-surface rounded-control border p-[var(--space-xs)] ${selected === i.key ? 'border-accent' : 'border-border'}`}>
         <span className="flex items-center gap-[var(--space-xs)]">{act && <Swatch colour={act.colour} />}<span className="clock text-[length:var(--size-caption)]">{when}</span></span>
         {i.block ? (
-          <Button variant="link" className="self-start text-left" aria-label={`${i.title}, ${dateLabel(d)} ${when}, local plan${i.block.remote?.state === 'published' ? ', published to Google' : ''}`} onClick={() => onOpen(i.key)}>{i.title}</Button>
+          <Button variant="link" className="self-start max-w-full px-0! text-left" aria-label={`${i.title}, ${dateLabel(d)} ${when}, local plan${i.block.remote?.state === 'published' ? ', published to Google' : ''}`} onClick={() => onOpen(i.key)}>{i.title}</Button>
         ) : <span>{i.title}</span>}
         <span className="text-text-muted text-[length:var(--size-caption)]">{i.kind === 'calendar' ? `Calendar commitment${i.note ? ' · free' : ''}` : `Local plan${i.block?.remote?.state === 'published' ? ' · in Google Calendar' : ''}`}</span>
       </li>
@@ -314,10 +314,10 @@ function WeekItems({ view, days, events, blocks, known, selected, onOpen, acts }
   const empty = (d: string) => <p className="m-0 text-text-muted text-[length:var(--size-caption)]">{known ? 'No calendar commitments' : 'Availability unknown'}{blocks.some((b) => londonDateOf(b.startAt) === d) ? '' : ' · no plans'}</p>;
   if (view === 'week') {
     return (
-      <div className="grid gap-[var(--space-sm)] xl:grid-cols-7" aria-label="Week">
+      <div className="grid gap-[var(--space-sm)] sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7" aria-label="Week">
         {days.map((d) => { const it = itemsFor(d); return (
-          <section key={d} aria-label={weekdayLabel(d)} className="flex flex-col gap-[var(--space-xs)]">
-            <h3 className="m-0 text-[length:var(--size-caption)]">{weekdayLabel(d)}</h3>
+          <section key={d} aria-label={weekdayLabel(d)} className="euly-tile min-w-0 flex flex-col gap-[var(--space-md)] rounded-control bg-surface-raised p-[var(--space-sm)]">
+            <h3 className="text-accent text-[length:var(--size-caption)]">{weekdayLabel(d)}</h3>
             {it.length ? <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">{it.map((i) => row(d, i))}</ul> : empty(d)}
           </section>
         ); })}
@@ -327,7 +327,7 @@ function WeekItems({ view, days, events, blocks, known, selected, onOpen, acts }
   return (
     <ol className="m-0 p-0 list-none flex flex-col gap-[var(--space-md)]" aria-label="Agenda">
       {days.map((d) => { const it = itemsFor(d); return (
-        <li key={d}>
+        <li key={d} className="rounded-control bg-surface-raised p-[var(--space-md)] grid gap-[var(--space-sm)] sm:grid-cols-[9rem_minmax(0,1fr)]">
           <h3 className="m-0">{weekdayLabel(d)}</h3>
           {it.length ? <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">{it.map((i) => row(d, i))}</ul> : empty(d)}
         </li>
@@ -527,8 +527,8 @@ function Comparison({ days, blocks, facts, links, actName, from, to }: { days: s
   for (const p of facts.spans) if (!links.has(p.sessionId)) { const ms = Math.max(0, Math.min(p.end, to) - Math.max(p.start, from)); if (ms > 0) unscheduled.set(p.activityId, (unscheduled.get(p.activityId) ?? 0) + ms); }
   const m = (ms: number) => `${Math.floor(ms / MIN)} min`;
   return (
-    <Panel title="Week comparison" description="Planned focus against settled focus in linked sessions, breaks removed.">
-      <div className="flex flex-wrap gap-[var(--space-xl)]">
+    <Panel icon={<ChartColumn aria-hidden className="icon text-accent" />} title="Week comparison" description="Planned focus against settled focus in linked sessions, breaks removed.">
+      <div className="euly-tile flex flex-wrap gap-[var(--space-xl)] rounded-control bg-surface-raised p-[var(--space-md)]">
         <Metric label="Planned focus" value={m(planned)} />
         <Metric label="Credited focus in plans" value={m(credited)} note={extra >= MIN ? `${m(extra)} more outside the planned times` : undefined} />
       </div>
