@@ -1,0 +1,22 @@
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] .cortex-view {
+    .cortex-rail { border-right: 0; background: transparent; box-shadow: none; }
+    svg[role="group"] {
+      background: radial-gradient(#264159 1px, transparent 1px) center/18px 18px,
+        radial-gradient(circle, #0a2137, var(--canvas));
+      border: 1px solid var(--glass-line);
+    }
+    svg[role="group"] line { stroke: #659aba; stroke-width: .38; }
+    svg[role="group"] circle {
+      fill: #095b77;
+      stroke: var(--accent);
+      filter: drop-shadow(0 0 1.2px #40dfff99);
+    }
+    svg[role="group"] g:is(:hover, :focus-visible) circle,
+    svg[role="group"] circle[r="4"] { fill: #76460b; stroke: var(--amber); }
+    svg[role="group"] text { font-family: var(--font-clock); paint-order: stroke; stroke: #04070d; stroke-width: .8; }
+    @media (prefers-reduced-motion: no-preference) {
+      svg[role="group"] line { animation: hud-reveal .55s ease-out; }
+    }
+  }
+}

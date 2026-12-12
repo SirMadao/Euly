@@ -2,6 +2,7 @@
 // full-text search and orphans at left; tabs with a source/preview split in the centre; backlinks,
 // outgoing links, outline and a local graph at right. The Inbox (Cockpit quick capture, Sanctuary
 // distraction pad) turns captures into notes. Functional styling only; ChatGPT owns the visual pass.
+import './vault-graph.css';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
   baseName, captureTitle, cortexGraph, embedSize, imageRefs, isImageName, linkLabel, noteRefs, outline, planCortexImport, resolveTarget, searchNotes, backlinks,
@@ -60,7 +61,7 @@ export function Cortex() {
   const inbox = captures.data ?? [];
 
   return (
-    <div className="euly-view euly-night cortex-view grid gap-[var(--space-lg)] xl:grid-cols-[16rem_minmax(0,1fr)_18rem] lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="euly-view euly-night hud cortex-view grid gap-[var(--space-lg)] xl:grid-cols-[16rem_minmax(0,1fr)_18rem] lg:grid-cols-[16rem_minmax(0,1fr)]">
       <nav aria-label="Vault" className="cortex-vault flex flex-col gap-[var(--space-sm)]">
         <Panel title="Vault">
           <Field label="Search notes"><input type="search" className={inputClass} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title or text" /></Field>
@@ -288,7 +289,7 @@ function LocalGraph({ centre, ids, notes, onOpen }: { centre: CortexNote; ids: s
   const shown = ids.slice(0, 10);
   const pos = (i: number) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / shown.length; return [50 + 36 * Math.cos(a), 50 + 36 * Math.sin(a)] as const; };
   return (
-    <svg viewBox="0 0 100 100" className="w-full h-auto" role="group" aria-label={`Local graph of ${centre.title}`}>
+    <svg viewBox="-9 -4 118 108" className="w-full h-auto" role="group" aria-label={`Local graph of ${centre.title}`}>
       {shown.map((id, i) => { const [x, y] = pos(i); return <line key={id} x1={50} y1={50} x2={x} y2={y} stroke="var(--border)" strokeWidth="0.6" />; })}
       <Node x={50} y={50} label={centre.title} on />
       {shown.map((id, i) => { const [x, y] = pos(i); return <Node key={id} x={x} y={y} label={notes.find((n) => n.id === id)!.title} onClick={() => onOpen(id)} />; })}
@@ -319,7 +320,7 @@ function GraphView({ notes, onOpen }: { notes: CortexNote[]; onOpen: (id: string
   return (
     <Panel title="Graph" description={`${notes.length} notes · ${g.edges.length} links · ${g.orphans.length} orphaned${notes.length > 60 ? ' · the first 60 notes are drawn; the list below has every link' : ''}`}>
       {notes.length === 0 ? <p className="m-0 text-text-muted">No notes yet.</p> : (
-        <svg viewBox="0 0 100 100" className="w-full max-w-[40rem] h-auto mx-auto" role="group" aria-label="Vault graph">
+        <svg viewBox="-9 -4 118 108" className="w-full max-w-[40rem] h-auto mx-auto" role="group" aria-label="Vault graph">
           {g.edges.filter((e) => idx.has(e.from) && idx.has(e.to)).map((e) => { const [x1, y1] = pos(idx.get(e.from)!), [x2, y2] = pos(idx.get(e.to)!); return <line key={`${e.from}>${e.to}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke="var(--border)" strokeWidth="0.4" />; })}
           {shown.map((n, i) => { const [x, y] = pos(i); return <Node key={n.id} x={x} y={y} label={n.title} onClick={() => onOpen(n.id)} />; })}
         </svg>
