@@ -220,7 +220,7 @@ function QuickCapture() {
   const [status, setStatus] = useState<{ tone: 'success' | 'danger'; msg: string } | null>(null);
   const [saving, setSaving] = useState(false);
   return (
-    <Panel title="Quick capture" icon={<Lightbulb aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<a href="#/inbox" className="text-accent">Open Inbox</a>}>
+    <Panel title="Quick capture" icon={<Lightbulb aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<a href="#/cortex?view=inbox" className="text-accent">Open Inbox</a>}>
       <div className="flex flex-wrap items-center gap-[var(--space-md)]">
       <label className="sr-only" htmlFor="capture">Quick capture</label>
       <textarea id="capture" rows={1} className="flex-1 min-w-[14rem] resize-y rounded-control border border-border bg-canvas text-text px-[var(--space-md)] py-[10px] min-h-[var(--layout-target)]" value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a note, task or idea…" />

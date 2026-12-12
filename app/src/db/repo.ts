@@ -1,7 +1,7 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  type Principle, type Commitment, type CommitmentEvent, type CommitmentStatus, type RecordRef, type Reflection, ROADMAPS, type RoutinePart, type RoutinePlan, type RoutineStep, type SleepEntry, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, freeName, usedImages, type AthleteTest, type AthleteResult, type RecoveryEntry, type RecoveryKind, type TestKind, totalXp, levelFor, EXAMS_2027, derivedId,
+  type Principle, type Commitment, type CommitmentEvent, type CommitmentStatus, type RecordRef, type Reflection, ROADMAPS, type RoutinePart, type RoutinePlan, type RoutineStep, type SleepEntry, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, freeName, usedImages, type CortexNote, noteRefs, type AthleteTest, type AthleteResult, type RecoveryEntry, type RecoveryKind, type TestKind, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, demonstrationHistory, type Demonstration, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
@@ -1850,4 +1850,72 @@ export async function saveRecovery(e: { on: string; kind: RecoveryKind; text: st
 }
 export async function deleteRecovery(id: string): Promise<void> {
   await db.tx([{ sql: 'UPDATE athlete_recovery SET deleted = 1 WHERE id = ?', bind: [id], must: true }]);
+}
+
+// ---------- cortex ----------
+
+type CortexRow = { id: string; title: string; body: string; aliases: string; version: number; created_at: number; updated_at: number };
+const toCortex = (r: CortexRow): CortexNote => ({ id: r.id, title: r.title, body: r.body, aliases: JSON.parse(r.aliases) as string[], version: r.version, createdAt: r.created_at, updatedAt: r.updated_at });
+
+export async function listCortexNotes(): Promise<CortexNote[]> {
+  return (await db.select<CortexRow>('SELECT * FROM cortex_note WHERE retired = 0 ORDER BY lower(title)')).map(toCortex);
+}
+
+export type CortexWrite = { ok: true; id: string } | { ok: false; reason: string; current?: CortexNote };
+
+/** New note; from a capture, the capture is marked triaged in the same transaction. */
+export async function createCortexNote(title: string, body: string, opts: { aliases?: string[]; fromCapture?: string } = {}): Promise<CortexWrite> {
+  const t = title.trim();
+  if (!t) return { ok: false, reason: 'Give the note a title.' };
+  const taken = titleTaken(t, noteRefs(await listCortexNotes()));
+  if (taken) return { ok: false, reason: `“${taken.title}” already uses that name.` };
+  const id = newId(), now = Date.now();
+  const stmts: Stmt[] = [{ sql: 'INSERT INTO cortex_note (id, title, body, aliases, from_capture, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', bind: [id, t, body, JSON.stringify(opts.aliases ?? []), opts.fromCapture ?? null, now, now] }];
+  if (opts.fromCapture) stmts.push({ sql: 'UPDATE capture SET triaged_at = ?, deleted = 1 WHERE id = ?', bind: [now, opts.fromCapture] }, outbox('capture', opts.fromCapture, { deleted: 1 }, true));
+  await db.tx(stmts);
+  return { ok: true, id };
+}
+
+/**
+ * Save a note against the version it was opened at. If another window saved since, nothing is
+ * written and the current note comes back so the editor can offer a choice. A rename rewrites links
+ * to the old title in every other note, keeping deliberate aliases.
+ */
+export async function saveCortexNote(base: CortexNote, after: { title: string; body: string }): Promise<CortexWrite> {
+  const t = after.title.trim();
+  if (!t) return { ok: false, reason: 'Give the note a title.' };
+  const all = await listCortexNotes();
+  const taken = titleTaken(t, noteRefs(all), base.id);
+  if (taken) return { ok: false, reason: `“${taken.title}” already uses that name.` };
+  const now = Date.now();
+  const stmts: Stmt[] = [{ sql: 'UPDATE cortex_note SET title = ?, body = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ? AND retired = 0', bind: [t, after.body, now, base.id, base.version], must: true }];
+  if (t !== base.title) {
+    for (const n of all) {
+      if (n.id === base.id) continue;
+      const body = retarget(n.body, base.title, t);
+      if (body !== n.body) stmts.push({ sql: 'UPDATE cortex_note SET body = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?', bind: [body, now, n.id, n.version], must: true });
+    }
+  }
+  if (await db.tx(stmts)) return { ok: true, id: base.id };
+  const [cur] = await db.select<CortexRow>('SELECT * FROM cortex_note WHERE id = ?', [base.id]);
+  return { ok: false, reason: 'This note changed in another window since you opened it.', current: cur ? toCortex(cur) : undefined };
+}
+
+/** Remove a note from the vault (kept in the database as retired; links to it show as missing). */
+export async function retireCortexNote(id: string): Promise<void> {
+  await db.tx([{ sql: 'UPDATE cortex_note SET retired = 1, updated_at = ? WHERE id = ?', bind: [Date.now(), id], must: true }]);
+}
+export async function restoreCortexNote(id: string): Promise<boolean> {
+  const [r] = await db.select<CortexRow>('SELECT * FROM cortex_note WHERE id = ?', [id]);
+  if (!r || titleTaken(r.title, noteRefs(await listCortexNotes()))) return false;
+  return db.tx([{ sql: 'UPDATE cortex_note SET retired = 0, updated_at = ? WHERE id = ?', bind: [Date.now(), id], must: true }]);
+}
+
+/** Add imported notes in one transaction; titles are re-checked so nothing is overwritten. */
+export async function importCortexNotes(create: Array<{ title: string; body: string; aliases: string[] }>): Promise<number> {
+  const refs = noteRefs(await listCortexNotes());
+  const now = Date.now();
+  const fresh = create.filter((c) => !titleTaken(c.title, refs));
+  if (fresh.length) await db.tx(fresh.map((c) => ({ sql: 'INSERT INTO cortex_note (id, title, body, aliases, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', bind: [newId(), c.title.trim(), c.body, JSON.stringify(c.aliases), now, now] })));
+  return fresh.length;
 }

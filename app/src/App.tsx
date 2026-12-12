@@ -12,12 +12,13 @@ import { ReviewSession } from './routes/Review';
 import { Observatory, WeeklyReview } from './routes/Observatory';
 import { ObservatoryCharts } from './routes/ObservatoryCharts';
 import { Athlete } from './routes/Athlete';
+import { Cortex } from './routes/Cortex';
 import { MissionControl } from './routes/Mission';
 import { Ascension } from './routes/Ascension';
 import { Chronos } from './routes/Chronos';
 import { Rhythm } from './routes/Rhythm';
 import { Bushido } from './routes/Bushido';
-import { CalendarClock, ChevronDown, Footprints, Gauge, GraduationCap, Telescope, Hammer, Inbox as InboxIcon, Library, Map as MapIcon, Search as SearchIcon, Moon, Settings as SettingsIcon, Swords, Target, Timer, TrendingUp, type LucideIcon } from 'lucide-react';
+import { Brain, CalendarClock, ChevronDown, Footprints, Gauge, GraduationCap, Telescope, Hammer, Inbox as InboxIcon, Library, Map as MapIcon, Search as SearchIcon, Moon, Settings as SettingsIcon, Swords, Target, Timer, TrendingUp, type LucideIcon } from 'lucide-react';
 
 type Route = { id: string; title: string; heading: string; render: () => ReactNode; nav: boolean; icon: LucideIcon; group?: Group; parent?: string };
 type Group = 'Command' | 'Knowledge' | 'Development' | 'Lifestyle' | 'Progression' | 'Intelligence';
@@ -29,6 +30,7 @@ const ROUTES: Route[] = [
   { id: 'chronos', title: 'Chronos', heading: 'Chronos', render: () => <Chronos />, nav: true, icon: CalendarClock, group: 'Command' },
   { id: 'mission', title: 'Mission Control', heading: 'Mission Control', render: () => <MissionControl />, nav: true, icon: Target, group: 'Command' },
   { id: 'sanctuary', title: 'Sanctuary', heading: 'Focus timer', render: () => <Sanctuary />, nav: true, icon: Timer, group: 'Command' },
+  { id: 'cortex', title: 'Cortex', heading: 'Cortex', render: () => <Cortex />, nav: true, icon: Brain, group: 'Knowledge' },
   { id: 'academy', title: 'Academy', heading: 'Academy', render: () => <Academy />, nav: true, icon: GraduationCap, group: 'Knowledge' },
   { id: 'athena', title: 'Athena', heading: 'Library', render: () => <Athena />, nav: true, icon: Library, group: 'Knowledge' },
   { id: 'ascension', title: 'Ascension', heading: 'Ascension', render: () => <Ascension />, nav: true, icon: TrendingUp, group: 'Development' },

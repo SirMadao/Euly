@@ -28,3 +28,23 @@ Open for design or Dan:
 - Training load (session minutes × exertion) needs a place to enter exertion. Should it go on a Sanctuary session or on the Athlete log?
 - The board keeps a single saved layout. Should there be several named boards, for example a set piece or a pressing shape?
 - Gym sets, reps and load are currently a "Load" test plus a free-text context ("3 × 5"). Should there be a structured sets editor?
+
+## Cortex (functional build, Claude, 2026-12-12)
+
+Built:
+- A vault of linked notes, separate from Forge studios, with full-text search, an orphaned-notes filter and New note.
+- Tabs with a Split / Source / Preview editor that has line numbers. Ctrl+S saves.
+- When the same note is saved in two windows, the editor shows both versions and lets you choose.
+- Renaming a note rewrites links to it in other notes.
+- A missing [[link]] offers to create that note.
+- The right rail shows Linked from (with excerpts), Links to, a local graph with a text list of relationships, and an outline.
+- A vault graph view with a searchable list of every link.
+- The Inbox gathers Cockpit quick capture and the Sanctuary distraction pad. Each capture can be made a note, added to the open note, or deleted. The Cockpit "Open Inbox" link now goes to the Cortex Inbox.
+- Import vault previews new, unchanged and colliding notes, never overwrites, and brings in embedded images.
+- Images can be pasted into notes.
+
+Open for design or Dan:
+- Rich-text editing, LaTeX maths, canvas, mind map and PDF annotation are not built. Maths stays as its source text, readable.
+- The 3D graph is not built. The graph is a simple circle layout that ChatGPT can restyle; it draws up to 60 notes, and the list below it has every link.
+- Revision history with compare-before-restore is not built. Only the cross-window conflict choice exists.
+- Should the Forge studios and Cortex share links, so a note can point to a studio page?
