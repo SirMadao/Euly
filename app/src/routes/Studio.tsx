@@ -156,7 +156,7 @@ function StudioNav({ studio, pages, sections, view, open, onPick }: { studio: St
           <div key={s.key} className="flex flex-col">
             <button type="button" aria-expanded={isOpen} onClick={() => setExpanded(isOpen ? null : s.key)}
               className="flex items-center justify-between min-h-[var(--layout-target)] px-[var(--space-sm)] bg-transparent border-0 text-text cursor-pointer text-left font-[number:var(--weight-medium)]">
-              <span>{s.name}</span><span className="text-text-muted text-[length:var(--size-caption)]">{mine.length ? <>{mine.length}<span className="sr-only"> pages</span></> : <span className="sr-only">empty</span>}</span>
+              <span>{s.name}</span><span className="text-text-muted text-[length:var(--size-caption)]">{mine.length ? <>{mine.length}<span className="sr-only"> page{mine.length === 1 ? '' : 's'}</span></> : <span className="sr-only">empty</span>}</span>
             </button>
             {isOpen && (
               <div className="pl-[var(--space-md)] flex flex-col">
@@ -200,7 +200,7 @@ function StudioLanding({ studio, pages, sections, home }: { studio: Studio; page
         <ul className="m-0 p-0 list-none grid gap-[var(--space-sm)] sm:grid-cols-2">
           {sections.map((s) => (
             <li key={s.key}><a href={studioHref(studio.id, `section:${s.key}`)} className="flex min-h-[var(--layout-target)] items-center">{s.name}</a>
-              <span className="text-text-muted text-[length:var(--size-caption)]">{pages.filter((p) => p.section === s.key).length} pages · {PAGE_TYPE_LABEL[s.type]}</span></li>
+              <span className="text-text-muted text-[length:var(--size-caption)]">{(() => { const n = pages.filter((p) => p.section === s.key).length; return `${n} page${n === 1 ? '' : 's'}`; })()} · {PAGE_TYPE_LABEL[s.type]}</span></li>
           ))}
         </ul>
       </Panel>
@@ -301,10 +301,20 @@ function PageView({ studio, page, pages, sections, from }: { studio: Studio; pag
   const [clash, setClash] = useState<{ mine: string } | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   // Live editing saves one block at a time against the version on screen (guarded, as in the editor).
-  async function saveBody(body: string) {
+  // Saves run one after another, each against the version this window wrote last, so two quick
+  // edits in a row never look like an edit from another window.
+  const mine = useRef<{ updatedAt: number; body: string } | null>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  function saveBody(body: string) {
     setSaveErr(null);
-    const r = await savePage(page, { title: page.title, section: page.section, type: page.type, aliases: page.aliases, tags: page.tags, body });
-    if (!r.ok) { if (r.current) setClash({ mine: body }); else setSaveErr(r.reason); }
+    queue.current = queue.current.then(async () => {
+      const own = mine.current && mine.current.updatedAt > page.updatedAt ? mine.current : null;
+      const base = own ? { ...page, updatedAt: own.updatedAt, body: own.body } : page;
+      const r = await savePage(base, { title: page.title, section: page.section, type: page.type, aliases: page.aliases, tags: page.tags, body });
+      if (r.ok) { if (r.updatedAt) mine.current = { updatedAt: r.updatedAt, body }; }
+      else if (r.current) setClash({ mine: body }); else setSaveErr(r.reason);
+    });
+    return queue.current;
   }
 
   if (editing) return <PageEditor studio={studio} page={page} pages={pages} sections={sections} items={items.data ?? []} onDone={() => setEditing(false)} />;

@@ -760,7 +760,7 @@ export async function getPage(id: string): Promise<Page | null> {
   return r ? toPage(r) : null;
 }
 
-export type PageWrite = { ok: true; id: string } | { ok: false; reason: string; current?: Page | null };
+export type PageWrite = { ok: true; id: string; updatedAt?: number } | { ok: false; reason: string; current?: Page | null };
 export async function createPage(studio: Studio, p: { section: string; type: PageType; title: string; body: string; aliases?: string[]; tags?: string[] }): Promise<PageWrite> {
   const taken = titleTaken(p.title, await listPages(studio.id));
   if (taken) return { ok: false, reason: `“${taken.title}” already uses that name in this studio.` };
@@ -784,7 +784,7 @@ export async function savePage(base: Page, after: { title: string; section: stri
     outbox('forge_page', base.id, f)
   ];
   if (f.title !== base.title) stmts.push(...retargetStmts(pages.filter((p) => p.id !== base.id), base.title, f.title, now));
-  if (await db.tx(stmts, true)) return { ok: true, id: base.id };
+  if (await db.tx(stmts, true)) return { ok: true, id: base.id, updatedAt: now };
   const current = await getPage(base.id);
   // The page itself is as opened, so a page that links to it changed while its links were rewritten.
   if (current && current.updatedAt === base.updatedAt) return { ok: false, reason: 'A page that links here was edited in another window while renaming. Nothing was saved. Save again to rename with the latest links.' };

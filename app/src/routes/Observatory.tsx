@@ -566,7 +566,7 @@ export function WeeklyReview() {
   if (movedItem && progressText(lastMoved.progress)) lines.push({ text: `Your latest saved position in ${movedItem.title} is ${progressText(lastMoved.progress)}.`, link: { href: `#/athena?item=${encodeURIComponent(movedItem.id)}`, label: `Open ${movedItem.title}` } });
   const shift = (dir: -1 | 1) => { setSoFar(false); setWeek(shiftPeriod(week, dir)!); };
   return (
-    <div className="flex flex-col gap-[var(--space-lg)] max-w-[44rem]">
+    <div className="euly-view euly-night weekly-review-view flex flex-col gap-[var(--space-lg)] max-w-[44rem]">
       <Tabs current="review" />
       <Panel>
         <div className="flex flex-wrap items-center gap-[var(--space-sm)]">

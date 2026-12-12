@@ -85,3 +85,26 @@ test('definition editor: an old draft cannot publish over a version published in
   await expect(a.getByText('Editing version 2 · Draft for version 3')).toBeVisible();
   expect(errs).toEqual([]);
 });
+
+test('live editing: two quick edits in a row in one window both save, with no "another window" choice', async ({ page }) => {
+  const errs = errors(page);
+  await chessStudio(page);
+  await page.getByRole('main').getByRole('link', { name: 'Techniques' }).click();
+  await page.getByRole('button', { name: 'Add page' }).first().click();
+  await page.getByLabel('Title').fill('Quick edits');
+  await page.getByRole('button', { name: 'Create and edit' }).click();
+  await page.getByLabel('Page text (Markdown)').fill('One\n\nTwo');
+  await page.getByRole('button', { name: /^Save/ }).first().click();
+  await page.getByText('One', { exact: true }).click();
+  await page.getByRole('textbox', { name: EDIT }).fill('One edited');
+  await page.getByText('Two', { exact: true }).click(); // commits the first edit straight away
+  if (!(await page.getByRole('textbox', { name: EDIT }).count())) await page.getByText('Two', { exact: true }).click();
+  await page.getByRole('textbox', { name: EDIT }).fill('Two edited');
+  await page.getByRole('heading', { name: 'Quick edits' }).click();
+  await expect(page.getByText('Two edited')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'This page changed in another window' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('One edited')).toBeVisible();
+  await expect(page.getByText('Two edited')).toBeVisible();
+  expect(errs).toEqual([]);
+});

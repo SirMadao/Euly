@@ -60,7 +60,7 @@ export function Cortex() {
   const inbox = captures.data ?? [];
 
   return (
-    <div className="euly-view cortex-view grid gap-[var(--space-lg)] xl:grid-cols-[16rem_minmax(0,1fr)_18rem] lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="euly-view euly-night cortex-view grid gap-[var(--space-lg)] xl:grid-cols-[16rem_minmax(0,1fr)_18rem] lg:grid-cols-[16rem_minmax(0,1fr)]">
       <nav aria-label="Vault" className="cortex-vault flex flex-col gap-[var(--space-sm)]">
         <Panel title="Vault">
           <Field label="Search notes"><input type="search" className={inputClass} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title or text" /></Field>

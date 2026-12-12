@@ -40,7 +40,7 @@ export function Athlete() {
   const active = tests.data.filter((t) => !t.archived);
   const sel = tests.data.find((t) => t.id === selected) ?? null;
   return (
-    <div className="euly-view athlete-view flex flex-col gap-[var(--space-lg)]">
+    <div className="euly-view euly-night athlete-view flex flex-col gap-[var(--space-lg)]">
       <ProfileHeader profile={profile.data} />
       {logging || active.length === 0 ? (
         <LogResult tests={tests.data} today={today} onDone={() => setLogging(false)} onStart={() => setLogging(true)} empty={active.length === 0} />
