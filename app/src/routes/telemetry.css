@@ -1,0 +1,18 @@
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] main .observatory-view {
+    .hud-metrics > div { flex: 1 1 10rem; background: var(--ink); padding: 14px; border-left: 2px solid var(--accent); }
+    .hud-metrics > div:nth-child(2) { border-color: var(--success); }
+    .hud-metrics > div:last-child { border-color: var(--amber); }
+    .hud-metrics > div > :first-child { font: var(--hud-label); text-transform: uppercase; letter-spacing: .14em; }
+    .hud-metrics .clock { color: var(--accent); text-shadow: var(--hud-glow); }
+    .hud-metrics > div:nth-child(2) .clock { color: var(--success); }
+    .hud-metrics > div:last-child .clock { color: var(--amber); }
+    .obs-bar-row { border-top: 1px dotted var(--glass-line); }
+    .obs-bars { background: repeating-linear-gradient(90deg, #1d3548 0 1px, transparent 1px 10%), var(--ink); border-radius: 0; }
+    .obs-bars .obs-bar { border-radius: 0; background: var(--accent); box-shadow: 0 0 8px #45daff44; }
+    .obs-bars .obs-practice { background: var(--success); }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .obs-bars .obs-bar { animation: hud-reveal .55s ease-out; }
+}
