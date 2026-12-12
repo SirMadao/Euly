@@ -4,7 +4,7 @@ import {
   learningDayKey, learningDayStart, londonDate, nextLearningDayStart, parseTab, rank, reviseNext, scopeToPaper, score, scoreSentence, statusOf, newId,
   type Exam, type Ranked, type Status, type Topic
 } from '@euly/shared';
-import { ExternalLink, RefreshCw } from 'lucide-react';
+import { CalendarDays, ExternalLink, GraduationCap, ListOrdered, RefreshCw, Sheet } from 'lucide-react';
 import { deleteExam, getMeta, listActivities, listExams, listSnapshots, saveExam, saveSnapshots, seedExams, sessionsBetween, setMeta, type Activity } from '../db/repo';
 import { readRowForWrite, readTracker, spreadsheetIdFrom, writeReview } from '../google/sheets';
 import { useLive, useNow } from '../ui/hooks';
@@ -109,7 +109,7 @@ export function Academy() {
   const scopeLabel = scopeExam ? `${scopeExam.paper} / ${scopeExam.code} · ${longDate(scopeExam.date)}` : 'All papers';
 
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
         <p role="status" className="m-0 text-text-muted">
           {sync.busy ? 'Reading your Sheet…' : fetchedAt ? `Sheet data as at ${when(fetchedAt)} · Age calculated for ${longDate(today)}` : 'Not synced yet'}
@@ -119,7 +119,7 @@ export function Academy() {
       {sync.error && <Alert>{sync.error}</Alert>}
       {sync.done && !sync.error && <Alert tone="success">{sync.done}</Alert>}
 
-      <nav aria-label="Subjects" className="flex flex-wrap gap-[var(--space-sm)]">
+      <nav aria-label="Subjects" className="panel rounded-panel border border-surface-raised bg-surface p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap gap-[var(--space-sm)]">
         {SUBJECT_TABS.map((s) => {
           const a = activityFor(acts.data, s.key);
           const cur = s.key === subject;
@@ -168,7 +168,7 @@ export function Academy() {
       ) : (
         <>
           <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-            <Panel className="order-1 xl:order-none" title={`${tab.title} / ${tab.board}${strand ? ` · ${strand}` : ''}`}>
+            <Panel icon={<GraduationCap aria-hidden className="icon text-accent" />} className="order-1 xl:order-none" title={`${tab.title} / ${tab.board}${strand ? ` · ${strand}` : ''}`}>
               <div className="flex flex-wrap gap-[var(--space-xl)]">
                 <div>
                   <p className="m-0 text-text-muted">Coverage{strand || scopeExam ? ' · Whole subject' : ''}</p>
@@ -183,7 +183,7 @@ export function Academy() {
               </div>
             </Panel>
             <div className="order-3 xl:order-none"><ExamPanel subject={subject} today={today} /></div>
-            <Panel className="order-2 xl:order-none" title={`Revise next / ${scopeLabel}`} description="Days since review + 3 × (difficulty − 1). Difficulty 1 is strongest, 5 weakest.">
+            <Panel icon={<ListOrdered aria-hidden className="icon text-accent" />} className="[&_li]:bg-surface-raised [&_li]:rounded-control [&_li]:p-[var(--space-md)] order-2 xl:order-none" title={`Revise next / ${scopeLabel}`} description="Days since review + 3 × (difficulty − 1). Difficulty 1 is strongest, 5 weakest.">
               {next.length === 0 ? (
                 <p className="m-0 text-text-muted">{scoped ? <>No eligible topics for this paper. <Button variant="link" onClick={() => setScopes({ ...scopes, [subject]: null })}>Clear scope</Button></> : 'No revision priorities.'}</p>
               ) : (
@@ -412,7 +412,7 @@ function ConnectTracker() {
   const [link, setLink] = useState('');
   const [err, setErr] = useState<string | null>(null);
   return (
-    <Panel title="Connect your tracker" description="Euly reads your topic-tracker Sheet with read-only access. It keeps a copy on this PC so Academy works offline.">
+    <Panel icon={<Sheet aria-hidden className="icon text-accent" />} className="euly-view euly-lead euly-hero min-h-[24rem] [&_form]:text-left [&_form]:w-full [&_form]:max-w-[34rem] [&_p]:max-w-[65ch]" title="Connect your tracker" description="Euly reads your topic-tracker Sheet with read-only access. It keeps a copy on this PC so Academy works offline.">
       <form className="flex flex-col gap-[var(--space-md)]" onSubmit={async (e) => {
         e.preventDefault();
         const id = spreadsheetIdFrom(link);
@@ -434,7 +434,7 @@ function ExamPanel({ subject, today }: { subject: string; today: string }) {
   const [editing, setEditing] = useState<Exam | null>(null);
   const mine = (exams.data ?? []).filter((e) => e.subject === subject);
   return (
-    <Panel title="Exam papers" description="Summer 2027 papers you gave. Check them against your statement of entry." actions={!editing && (
+    <Panel icon={<CalendarDays aria-hidden className="icon text-accent" />} title="Exam papers" description="Summer 2027 papers you gave. Check them against your statement of entry." actions={!editing && (
       <Button onClick={() => { const tab = SUBJECT_TABS.find((s) => s.key === subject)!; setEditing({ id: newId(), subject, board: tab.board, paper: '', code: '', date: today, session: 'PM', minutes: 90 }); }}>Add paper</Button>
     )}>
       {editing ? <ExamForm exam={editing} onDone={() => setEditing(null)} /> : mine.length === 0 ? <p className="m-0 text-text-muted">No exam date recorded.</p> : (
