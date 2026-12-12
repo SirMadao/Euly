@@ -1,5 +1,6 @@
 // Ascension (design/screens/ascension.md): attribute ranks from mapped, eligible learning records.
 // Units are derived here and never written to Odyssey's XP ledger.
+import { ChartNoAxesColumn, GitBranch, Settings2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import {
   FAMILIES, FAMILY_LABEL, RULES, RULE_VERSION, SUBJECT_TABS, attribute, dateLabel, mappingFor, rankOf, rankThreshold, sharesProblem, suggestedMappings,
@@ -40,7 +41,7 @@ export function Ascension() {
   ];
 
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
         <a href="#/odyssey">Back to Odyssey</a>
         <div role="group" aria-label="Ascension view" className="flex flex-wrap gap-[var(--space-xs)]">
@@ -70,12 +71,12 @@ function Profile({ attrs, shown, now, asOf, unmapped, onMap, names }: { attrs: A
   const anyMapped = shown.attributed.length > 0;
   return (
     <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-      <Panel title="Attributes" description={`An attribute rank summarises mapped activity. It measures neither intelligence nor personal worth. Units as of ${new Date(asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`}>
-        <div role="group" aria-label="Attributes view" className="flex gap-[var(--space-xs)]">
+      <Panel icon={<ChartNoAxesColumn aria-hidden className="icon text-accent" />} className="euly-lead only:col-span-full min-w-0 tabular-nums [&_thead]:bg-surface-raised [&_tbody_tr:hover]:bg-surface-raised" title="Attributes" description={`An attribute rank summarises mapped activity. It measures neither intelligence nor personal worth. Units as of ${new Date(asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`}>
+        <div role="group" aria-label="Attributes view" className="flex self-start rounded-control bg-canvas p-[var(--space-xs)] gap-[var(--space-xs)]">
           <Button aria-pressed={!radar} variant={radar ? 'secondary' : 'primary'} onClick={() => setRadar(false)}>Table</Button>
           <Button aria-pressed={radar} variant={radar ? 'primary' : 'secondary'} onClick={() => setRadar(true)}>Radar</Button>
         </div>
-        {!anyMapped && <p className="m-0 text-text-muted">No mapped records yet. Every attribute starts at rank 1 with 0 units. <Button variant="link" onClick={onMap}>Preview mappings</Button></p>}
+        {!anyMapped && <p className="euly-tile m-0 text-text-muted rounded-control bg-surface-raised p-[var(--space-md)]">No mapped records yet. Every attribute starts at rank 1 with 0 units. <Button variant="link" onClick={onMap}>Preview mappings</Button></p>}
         {radar ? <Radar attrs={visible} life={life} /> : (
           <Table caption="Attribute ranks" head={['Attribute', 'Rank', 'Growth to next', 'Lifetime units', 'This week', 'Evidence']} rows={visible.map((a) => {
             const u = life.get(a.id) ?? 0; const r = rankOf(u);
@@ -186,7 +187,7 @@ function Mappings({ attrs, mappings, sources, now, acts, studios }: { attrs: Att
     setMsg({ tone: 'success', text: `Saved ${changed.length} mapping${changed.length === 1 ? '' : 's'}. They apply from now; earlier records keep the mappings they had.` });
   }
   return (
-    <Panel title="Mappings" description="Choose what feeds each attribute. An unmapped source earns 0 units. A specific activity, subject or studio overrides its family default. Changes apply from the moment you save.">
+    <Panel icon={<GitBranch aria-hidden className="icon text-accent" />} title="Mappings" description="Choose what feeds each attribute. An unmapped source earns 0 units. A specific activity, subject or studio overrides its family default. Changes apply from the moment you save.">
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
       <div className="flex flex-wrap gap-[var(--space-sm)]">
         <Button onClick={suggest}>Preview suggested mappings</Button>
@@ -239,7 +240,7 @@ function ManageAttributes({ attrs }: { attrs: Attribute[] }) {
   const [msg, setMsg] = useState<string | null>(null);
   const taken = (n: string, id?: string) => attrs.some((a) => a.id !== id && a.name.trim().toLowerCase() === n.trim().toLowerCase());
   return (
-    <Panel title="Manage attributes" description="Rename an attribute, add one, or retire it from new mappings. Its history and units stay.">
+    <Panel icon={<Settings2 aria-hidden className="icon text-accent" />} title="Manage attributes" description="Rename an attribute, add one, or retire it from new mappings. Its history and units stay.">
       {msg && <Alert tone="success">{msg}</Alert>}
       <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
         {attrs.map((a) => {
