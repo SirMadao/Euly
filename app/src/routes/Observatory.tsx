@@ -1,5 +1,6 @@
 // Observatory (design/screens/observatory.md): where time went, what changed, and the records
 // behind each figure. Every chart has an equivalent table built from the same panel dataset.
+import { BookOpen, GraduationCap, Hammer, Layers, Timer } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   SUBJECT_TABS, coverage, coverageSeries, dateLabel, finishedIn, firstReviews, isCurrent, lastReviewedByDate,
@@ -113,7 +114,7 @@ function PeriodBar({ p, now, terms }: { p: ReturnType<typeof usePeriod>; now: nu
   const [adding, setAdding] = useState(false);
   const period = p.period;
   return (
-    <Panel>
+    <Panel className="lg:grid! lg:grid-cols-[auto_1fr] lg:items-center [&>p]:col-span-full [&>form]:col-span-full">
       <div className="flex flex-wrap items-center gap-[var(--space-sm)]" role="radiogroup" aria-label="Reporting period">
         {(['day', 'week', 'term'] as const).map((k) => radio('obs-period', k, p.kind, (v) => p.setKind(v as PeriodKind), k === 'day' ? 'Day' : k === 'week' ? 'Week' : 'Term'))}
       </div>
@@ -127,7 +128,7 @@ function PeriodBar({ p, now, terms }: { p: ReturnType<typeof usePeriod>; now: nu
       {period ? (
         <div className="flex flex-wrap items-center gap-[var(--space-sm)]">
           <Button onClick={() => p.shift(-1)} disabled={!shiftPeriod(period, -1, terms)}>Previous</Button>
-          <strong aria-live="polite">{period.label}</strong>
+          <strong className="tabular-nums text-[length:var(--size-section)]" aria-live="polite">{period.label}</strong>
           <Button onClick={() => p.shift(1)} disabled={!shiftPeriod(period, 1, terms) || (period.kind !== 'term' && period.end > now)}>Next</Button>
           {period.kind !== 'term' && !isCurrent(period, now) && <Button variant="link" onClick={() => p.setAnchor(now)}>{period.kind === 'day' ? 'Today' : 'This week'}</Button>}
         </div>
@@ -166,7 +167,7 @@ function TimePanel({ period, now, facts, activities, studios }: { period: Period
   const unit = period.kind === 'day' ? 'activity' : period.kind === 'week' ? 'day' : 'week';
   if (!facts.sessions.length) {
     return (
-      <Panel title="Time recorded" description="Sanctuary · credited focus time">
+      <Panel icon={<Timer aria-hidden className="icon text-accent" />} className="euly-lead" title="Time recorded" description="Sanctuary · credited focus time">
         <p className="m-0">Your first finished session will appear here.</p>
         <a href="#/sanctuary">Open Sanctuary</a>
       </Panel>
@@ -176,7 +177,7 @@ function TimePanel({ period, now, facts, activities, studios }: { period: Period
   const rowsFor = (b: Bucket) => Object.entries(b.byActivity).sort(([, x], [, y]) => y.study + y.practice - x.study - x.practice);
   const dayRows = period.kind === 'day' ? rowsFor(buckets[0]!) : [];
   return (
-    <Panel title="Time recorded" description="Sanctuary · credited focus time, breaks excluded, each minute counted once">
+    <Panel icon={<Timer aria-hidden className="icon text-accent" />} className="euly-lead" title="Time recorded" description="Sanctuary · credited focus time, breaks excluded, each minute counted once">
       <div className="flex flex-wrap gap-[var(--space-xl,2rem)]">
         <Metric label="Study" value={duration(tot.study)} />
         <Metric label="Practice" value={duration(tot.practice)} />
@@ -255,7 +256,7 @@ function AcademyPanel({ period, history, topics, fetched }: { period: Period; hi
   const exams = useLive(listExams);
   if (!subjects.length) {
     return (
-      <Panel title="Academy · Coverage and review dates" description="Academy tracker">
+      <Panel icon={<GraduationCap aria-hidden className="icon text-accent" />} title="Academy · Coverage and review dates" description="Academy tracker">
         <p className="m-0">Connect your tracker to see coverage and review dates.</p>
         <a href="#/academy">Open Academy</a>
       </Panel>
@@ -272,7 +273,7 @@ function AcademyPanel({ period, history, topics, fetched }: { period: Period; hi
   const papers = (exams.data ?? []).filter((e) => e.subject === tab.key).sort((a, b) => a.date.localeCompare(b.date));
   const maxCount = Math.max(1, ...recent.map((r) => r.topics.length));
   return (
-    <Panel title={`Academy · ${tab.title} ${tab.board}`} description={`Academy tracker · last synced ${asOf(fetched.get(tab.key) ?? 0)} · review dates are Sheet calendar dates`}>
+    <Panel icon={<GraduationCap aria-hidden className="icon text-accent" />} title={`Academy · ${tab.title} ${tab.board}`} description={`Academy tracker · last synced ${asOf(fetched.get(tab.key) ?? 0)} · review dates are Sheet calendar dates`}>
       <div role="radiogroup" aria-label="Subject" className="flex flex-wrap gap-[var(--space-sm)]">
         {subjects.map((s) => radio('obs-subject', s.key, tab.key, setSubject, s.title))}
       </div>
@@ -333,7 +334,7 @@ function ForgePanel({ period, studios }: { period: Period; studios: Studio[] }) 
   const ev = useLive(() => (studio ? studioDemonstrations(studio.id) : Promise.resolve([])), [studio?.id, studio?.defVersion]);
   if (!studio) {
     return (
-      <Panel title="Forge · Measurements and skills" description="Forge studios">
+      <Panel icon={<Hammer aria-hidden className="icon text-accent" />} title="Forge · Measurements and skills" description="Forge studios">
         <p className="m-0">Create a studio to record measurements.</p>
         <a href="#/forge">Open Forge</a>
       </Panel>
@@ -351,7 +352,7 @@ function ForgePanel({ period, studios }: { period: Period; studios: Studio[] }) 
   const demos = [...(ev.data ?? [])].sort((a, b) => a.observedOn.localeCompare(b.observedOn) || a.at - b.at);
   const vmax = Math.max(1, ...list.map((o) => o.value));
   return (
-    <Panel title={`Forge · ${studio.name}`} description="Forge studio · observation dates as recorded">
+    <Panel icon={<Hammer aria-hidden className="icon text-accent" />} title={`Forge · ${studio.name}`} description="Forge studio · observation dates as recorded">
       {studios.length > 1 && <div role="radiogroup" aria-label="Studio" className="flex flex-wrap gap-[var(--space-sm)]">{studios.map((s) => radio('obs-studio', s.id, studio.id, setStudioId, s.name))}</div>}
       {keys.length === 0 ? (
         <>
@@ -404,7 +405,7 @@ function AthenaPanel({ period, items, history }: { period: Period; items: Item[]
   const [table, setTable] = useState(false);
   if (!reading.length) {
     return (
-      <Panel title="Athena · Reading" description="Athena · books, articles and papers">
+      <Panel icon={<BookOpen aria-hidden className="icon text-accent" />} title="Athena · Reading" description="Athena · books, articles and papers">
         <p className="m-0">Nothing in progress or finished yet.</p>
         <a href="#/athena">Add a reading item</a>
       </Panel>
@@ -415,7 +416,7 @@ function AthenaPanel({ period, items, history }: { period: Period; items: Item[]
   const finishes = finishedIn(history, period).map((o) => items.find((i) => i.id === o.itemId)?.title).filter(Boolean);
   const current = progressText(item.progress);
   return (
-    <Panel title="Athena · Reading" description="Athena · books, articles and papers · progress in each item's own unit">
+    <Panel icon={<BookOpen aria-hidden className="icon text-accent" />} title="Athena · Reading" description="Athena · books, articles and papers · progress in each item's own unit">
       <Field label="Item">
         <select className={inputClass} value={item.id} onChange={(e) => setItemId(e.target.value)}>
           {reading.map((i) => <option key={i.id} value={i.id}>{i.title}</option>)}
@@ -457,7 +458,7 @@ function OdysseyPanel({ period }: { period: Period }) {
   const inPeriod = l.data.filter((e) => e.period >= period.first && e.period <= period.last);
   const quests = questXp(inPeriod);
   return (
-    <Panel title="Odyssey · Settled XP" description={`Odyssey ledger · ${period.label} · daily caps applied`}>
+    <Panel icon={<Layers aria-hidden className="icon text-accent" />} title="Odyssey · Settled XP" description={`Odyssey ledger · ${period.label} · daily caps applied`}>
       <Metric label="Settled XP" value={`${totalXp(inPeriod)} XP`} note={quests ? `Includes ${quests} XP from quests` : undefined} />
       <a href={`#/xp${period.kind === 'day' ? `?day=${period.first}` : ''}`}>Open XP history</a>
     </Panel>
@@ -499,7 +500,7 @@ export function Observatory() {
   if (d.error) return <Alert>Observatory couldn't read your records: {d.error}</Alert>;
   if (!d.ready) return <div className="flex flex-col gap-[var(--space-lg)]"><Tabs current="overview" /><p className="text-text-muted">Loading…</p></div>;
   return (
-    <div className="flex flex-col gap-[var(--space-lg)]">
+    <div className="euly-view flex flex-col gap-[var(--space-lg)]">
       <Tabs current="overview" />
       <PeriodBar p={p} now={now} terms={d.terms} />
       {p.period && (
