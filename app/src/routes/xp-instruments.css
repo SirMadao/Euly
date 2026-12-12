@@ -1,0 +1,16 @@
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-night) main .odyssey-view {
+    .profile-card { --xp-fill: var(--amber); --xp-track: #243044; }
+    .profile-card .level-seal { color: var(--amber); }
+    .profile-card .xp-instrument > div > span:first-child { color: var(--amber) !important; font-family: var(--font-clock); text-shadow: var(--hud-glow); }
+    .xp-instrument [role="img"] { height: 12px; border: none; border-radius: 0; }
+    .profile-card .euly-tile .clock { color: var(--success); font-size: var(--size-title); text-shadow: var(--hud-glow); }
+    .panel ul.list-none > li.quest-row { border-radius: 2px; border-left: 1px solid var(--accent); }
+    .quest-progress { height: 8px; accent-color: var(--accent); }
+    .quest-progress::-webkit-progress-value { background: var(--accent); }
+    .quest-progress::-webkit-progress-bar { background: var(--surface-raised); }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .xp-instrument [role="img"] > div, .quest-progress { animation: hud-reveal .55s ease-out; }
+}
