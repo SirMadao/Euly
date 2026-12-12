@@ -1,3 +1,5 @@
+import { dialMarks } from '../ui/DialMarks';
+import { nightSky } from '../ui/NightSky';
 import './workspace.css';
 import { MissionSummary } from './Mission';
 import { useEffect, useMemo, useState } from 'react';
@@ -47,11 +49,14 @@ export function Cockpit() {
   const spans = useMemo(() => (today.data ? allocate(focusSpans(today.data.intervals, dayStart, dayEnd, now)) : []), [today.data, dayStart, dayEnd, Math.floor(now / 30_000)]);
 
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night cockpit-view flex flex-col gap-[var(--space-xl)]">
       <PendingReviews />
       {/* Hero row: clock beside the learning-day timeline (planned calendar above, credited focus below). */}
-      <div className="grid gap-[var(--space-xl)] lg:grid-cols-[minmax(15rem,auto)_minmax(0,1fr)]">
-        <Panel className="justify-center items-center text-center euly-lead">
+      <div className="grid gap-[var(--space-xl)] lg:grid-cols-[minmax(18rem,2fr)_minmax(0,3fr)]">
+        <Panel className="scene time-view justify-center">
+          {nightSky}
+          <div aria-hidden className="time-orbit">{dialMarks}</div>
+          <p className="m-0 flex items-center gap-[var(--space-sm)]"><CalendarDays aria-hidden className="icon icon-sm" />{dateLabel}</p>
           <p className="m-0 clock glow-text text-[length:clamp(var(--size-clock-compact),15vw,var(--size-clock))] tracking-tight leading-none font-[number:var(--weight-semibold)]" aria-label={`Time ${nowLabel}`}>{nowLabel}</p>
           {londonParts(now).h < 4 && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Still {dateLabel}'s learning day · resets at 04:00</p>}
         </Panel>
@@ -59,7 +64,7 @@ export function Cockpit() {
       </div>
 
       {/* The live session: the only element with the active light. */}
-      <section aria-label={running ? 'Current session' : 'No active session'} className={`panel euly-lead rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap items-center gap-[var(--space-xl)] ${running ? 'live' : ''}`}>
+      <section aria-label={running ? 'Current session' : 'No active session'} className={`panel current-session euly-lead rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap items-center gap-[var(--space-xl)] ${running ? 'live' : ''}`}>
         <div className="flex items-center gap-[var(--space-lg)] flex-1 min-w-[min(100%,16rem)]">
           <span aria-hidden className="tile" style={{ ['--tile' as string]: current ? `var(--subject-${current.colour})` : 'var(--surface-raised)', color: current ? undefined : 'var(--text-muted)' }}>{current ? current.name.slice(0, 1).toUpperCase() : <Timer className="icon" />}</span>
           <div className="flex flex-col gap-[var(--space-xs)] min-w-0">
@@ -82,17 +87,24 @@ export function Cockpit() {
         <a href="#/sanctuary" className="btn-link btn-glow bg-accent border-accent gap-[var(--space-sm)]" style={{ color: 'var(--on-accent)' }}><Timer aria-hidden className="icon icon-sm" />{running ? 'Open Sanctuary' : 'Choose an activity'}</a>
       </section>
 
-      <div className="grid gap-[var(--space-xl)] lg:grid-cols-3">
+      <div className="today-panels grid gap-[var(--space-xl)] lg:grid-cols-3">
         <MissionSummary now={now} />
         <CalendarPanel now={now} />
         <Panel
           title={game.data === false || !xp.data ? "Today's totals" : `Level ${xp.data.level}`}
           icon={<Layers aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}
-          aside={game.data !== false && xp.data ? <span className="badge" style={{ color: 'var(--success)', border: '1px solid color-mix(in srgb, var(--success) 45%, transparent)' }}>Settled</span> : undefined}
           actions={<span className="flex flex-wrap gap-[var(--space-md)]"><a href="#/odyssey" className="text-accent">Open Odyssey</a><a href="#/observatory" className="text-accent">View Observatory</a></span>}
         >
           {game.data !== false && xp.data && xp.data.needed > 0 && (
-            <a href="#/odyssey" className="no-underline text-text flex flex-col gap-[var(--space-sm)]" aria-label={`Open Odyssey. Level ${xp.data.level}, ${xp.data.intoLevel} of ${xp.data.needed} XP`}>
+            <a href="#/odyssey" className="level-meter no-underline text-text flex flex-col gap-[var(--space-sm)]" aria-label={`Open Odyssey. Level ${xp.data.level}, ${xp.data.intoLevel} of ${xp.data.needed} XP`}>
+              <div className="level-dial" aria-hidden="true">
+                {dialMarks}
+                <svg viewBox="0 0 100 100" fill="none" strokeWidth="5">
+                  <circle cx="50" cy="50" r="36" stroke="var(--glass-ink)" />
+                  <circle cx="50" cy="50" r="36" stroke="currentColor" pathLength={xp.data.needed} strokeDasharray={`${xp.data.intoLevel} ${xp.data.needed}`} transform="rotate(-90 50 50)" />
+                </svg>
+                <span>{xp.data.level}</span>
+              </div>
               <p className="m-0 clock text-[length:var(--size-section)]">{xp.data.intoLevel} <span className="text-text-muted">/ {xp.data.needed} XP</span></p>
               <div className="xp-bar" aria-hidden><span style={{ width: `${Math.min(100, (xp.data.intoLevel / xp.data.needed) * 100)}%` }} /></div>
             </a>
@@ -140,7 +152,7 @@ function Timeline({ now, spans, colourOf }: { now: number; spans: FocusSpan[]; c
           {timed.map((e) => (
             <span key={`${e.calendarId}:${e.id}`} className="tl-block" style={{ left: pct(e.start), width: width(e.start, e.end), background: e.colour ?? 'var(--subject-teal)', opacity: e.end <= now ? 0.6 : 1 }}>{e.title}</span>
           ))}
-          {!timed.length && <span className="absolute inset-0 flex items-center px-[var(--space-sm)] text-text-muted text-[length:var(--size-caption)]">{events.data ? 'Nothing planned in this window' : 'Calendar not read today'}</span>}
+          {!timed.length && <span className="absolute inset-0 flex items-center px-[var(--space-sm)] text-text-muted text-[length:var(--size-caption)]">{events.data ? 'Nothing planned in this window' : <span className="calendar-unread">Calendar not read today</span>}</span>}
         </div>
         <div className="tl-lane" title="Focus">
           {focus.map((s, i) => (
@@ -150,7 +162,7 @@ function Timeline({ now, spans, colourOf }: { now: number; spans: FocusSpan[]; c
         </div>
         <span aria-hidden className="tl-now" style={{ left: pct(now) }} />
       </div>
-      <div aria-hidden className="relative h-5 whitespace-nowrap text-text-muted text-[length:var(--size-caption)] clock">
+      <div aria-hidden className="time-scale relative h-5 whitespace-nowrap text-text-muted text-[length:var(--size-caption)] clock">
         {[0, 1, 2, 3, 4, 5].map((h) => <span key={h} className="absolute -translate-x-1/2 first:translate-x-0 last:-translate-x-full" style={{ left: `${h * 20}%` }}>{hm(from + h * hour)}</span>)}
       </div>
       <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Top lane: calendar. Bottom lane: focus Euly credited.</p>
@@ -196,7 +208,7 @@ function Provisional({ minute, paused }: { minute: number; paused: boolean }) {
   }, [paused ? -1 : minute]);
   if (!live.data) return null;
   return (
-    <p className="m-0 text-text-muted">
+    <p className="provisional-meter m-0 text-text-muted">
       Provisional session XP · {live.data.capped ? '+0 · daily limit reached' : `+${live.data.xp} if finished now`}
     </p>
   );
