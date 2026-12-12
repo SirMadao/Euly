@@ -1,0 +1,126 @@
+/* Shared v3 presentation. Routes opt in as their layouts are updated. */
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-view) {
+    --glass-line: color-mix(in srgb, var(--accent) 21%, transparent);
+    --glass-inset: color-mix(in srgb, var(--canvas) 72%, transparent);
+    --glass-ink: color-mix(in srgb, var(--accent) 14%, transparent);
+    --glass-blue: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    --glass-violet: color-mix(in srgb, var(--subject-violet) 9%, var(--surface));
+    background:
+      radial-gradient(65rem 36rem at 84% -10%, var(--glass-ink), transparent 75%),
+      radial-gradient(56rem 44rem at 16% 110%, color-mix(in srgb, var(--subject-violet) 10%, transparent), transparent 72%),
+      color-mix(in srgb, var(--canvas) 74%, black);
+    background-attachment: fixed;
+
+    aside {
+      background: color-mix(in srgb, var(--canvas) 85%, transparent);
+      border-color: var(--glass-line);
+    }
+
+    aside nav a[aria-current] {
+      background: linear-gradient(105deg, var(--glass-blue), var(--surface));
+      box-shadow: inset 3px 0 var(--accent), inset 0 0 0 1px var(--glass-line);
+      color: var(--accent);
+    }
+
+    main h1 { letter-spacing: -.035em; }
+    main nav[aria-label="Breadcrumb"] li:last-child { color: var(--accent); }
+
+    .panel:not(.live) {
+      border-color: var(--glass-line);
+      background:
+        linear-gradient(118deg, color-mix(in srgb, var(--accent) 4%, transparent), transparent 48%),
+        color-mix(in srgb, var(--surface) 90%, var(--canvas));
+      box-shadow: inset 0 1px color-mix(in srgb, var(--text) 6%, transparent), 0 12px 32px #0002;
+    }
+
+    /* Keep contours behind the right edge of the lead panel, clear of controls. */
+    .panel.euly-lead:not(.live) {
+      background:
+        linear-gradient(100deg, var(--glass-blue) 0%, var(--surface) 50%, transparent 98%),
+        repeating-radial-gradient(ellipse 48rem 22rem at 112% -48%, transparent 0 17px, color-mix(in srgb, var(--accent) 7%, transparent) 17px 18px),
+        var(--glass-violet);
+    }
+
+    .panel > header > div > .icon {
+      box-sizing: content-box;
+      padding: var(--space-sm);
+      background: var(--glass-ink);
+      color: var(--accent);
+      border-radius: var(--radius-control);
+    }
+
+    .panel > header > p { margin-top: var(--space-sm); }
+    .panel h2 { letter-spacing: -.02em; }
+    .panel a:not(.btn-link) { text-underline-offset: .25em; }
+    .panel a:not(.btn-link):hover { text-decoration: underline; }
+    .panel :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+      background-color: var(--canvas);
+      box-shadow: inset 0 2px 5px #0002;
+    }
+
+    .euly-view :is(button, a).bg-accent {
+      background: linear-gradient(115deg, var(--accent), color-mix(in srgb, var(--accent) 76%, var(--subject-teal)));
+      color: var(--on-accent);
+      box-shadow: inset 0 1px #ffffff40;
+    }
+
+    .euly-view button.bg-accent:hover:enabled { background: var(--accent); }
+    .euly-view button.border-border { background-color: var(--glass-inset); }
+    .euly-view button.border-border:hover:enabled { background-color: var(--surface-raised); }
+
+    .euly-tile {
+      background: var(--glass-inset);
+      box-shadow: inset 0 0 0 var(--layout-stroke) var(--glass-line);
+      border-radius: var(--radius-control);
+      padding: var(--space-md);
+    }
+
+    .euly-hero > header > div > .icon {
+      width: var(--icon-feature);
+      height: var(--icon-feature);
+      padding: var(--space-lg);
+      color: var(--subject-teal);
+    }
+
+    .euly-hero > header > div { flex-direction: column; gap: var(--space-lg); }
+    .euly-hero > header h2 { font-size: clamp(var(--size-section), 2.2vw, var(--size-page)); }
+    .euly-hero { text-align: center; align-items: center; justify-content: center; }
+
+    .tl-lane {
+      background: repeating-linear-gradient(90deg, var(--glass-line) 0 1px, transparent 1px 20%), var(--glass-inset);
+    }
+
+    .day-cell:not([aria-current]) { background: var(--glass-inset); }
+    .day-cell[aria-current] { background: var(--glass-blue); box-shadow: none; }
+    .panel:not(.live) .tile { box-shadow: inset 0 0 0 1px var(--glass-line); }
+    .panel:not(.live) .glow-text { text-shadow: none; }
+    .ring-clock::before {
+      content: "";
+      position: absolute;
+      inset: 5%;
+      border-radius: 50%;
+      background: repeating-conic-gradient(var(--ring-colour) 0deg .45deg, transparent .45deg 6deg);
+      mask: radial-gradient(closest-side, transparent 94%, black 95%);
+      opacity: .48;
+      pointer-events: none;
+    }
+
+    .euly-view .obs-table :is(th, td) { padding-block: var(--space-md); }
+    .euly-view .obs-table tbody tr:nth-child(even) { background: var(--glass-inset); }
+    .euly-view .obs-table tbody tr:hover { background: var(--surface-raised); }
+  }
+}
+
+.euly-view { min-width: 0; overflow-wrap: anywhere; }
+.euly-view .panel { min-width: 0; }
+.euly-view .panel > header h2 { min-width: 0; }
+.euly-view .panel > header .icon { flex-shrink: 0; }
+.euly-view .panel :is(input, select, textarea) { max-width: 100%; }
+.euly-view .panel :is(button, .btn-link) { max-width: 100%; }
+
+@media (max-width: 40rem) {
+  .euly-view .seg { max-width: 100%; flex-wrap: wrap; }
+  .euly-view .tile { width: var(--layout-target); height: var(--layout-target); }
+  .euly-view .ring-clock [role="timer"] { font-size: min(9vw, var(--size-clock-compact)); }
+}
