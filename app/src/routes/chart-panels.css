@@ -1,0 +1,47 @@
+.observatory-charts {
+  .panel > header > div { flex-wrap: wrap; }
+  .panel > header h2 { flex-basis: 11rem; }
+  .obs-axis, .obs-readout { font-family: var(--font-clock); font-variant-numeric: tabular-nums; }
+  .day-axis { margin-inline: calc(6rem + var(--space-sm)); }
+  .grid:has(> .obs-track, > .obs-axis) { gap: var(--space-sm) !important; }
+  .obs-track {
+    background-image: repeating-linear-gradient(90deg, var(--glass-line, var(--border)) 0 1px, transparent 1px calc(100% / 6)) !important;
+    border-radius: 5px;
+  }
+  .obs-track .obs-bar { height: auto; border-radius: 4px; box-shadow: inset 0 1px #fff5; }
+  .obs-donut {
+    border-radius: 50%;
+    background: radial-gradient(circle, transparent 44%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%);
+    box-shadow: 0 0 0 1px var(--glass-line, var(--border));
+  }
+  .obs-donut .clock { font-size: var(--size-section); }
+  .obs-donut + ul { flex: 1 1 15rem; min-width: 0; }
+  .obs-donut + ul li, .obs-donut + ul li > span { flex-wrap: wrap; }
+  .obs-donut + ul li > .clock { margin-left: auto; }
+  .obs-heat { gap: 3px !important; width: max-content; padding: 5px; }
+  .obs-heat-cell:focus-visible { z-index: 1; }
+  .obs-select, .obs-legend {
+    min-height: var(--layout-target);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    padding-inline: var(--space-md);
+    background: var(--surface);
+  }
+  .obs-legend[aria-pressed=false] { color: var(--text-muted); text-decoration: line-through; }
+  .obs-legend[aria-pressed=false] span { opacity: .4; }
+  .trend-frame, section:has(> header) > div:has(> .obs-donut), .obs-heat {
+    background: var(--glass-inset, var(--canvas));
+    border: 1px solid var(--glass-line, var(--surface-raised));
+    border-radius: var(--radius-control);
+  }
+  .trend-frame, section:has(> header) > div:has(> .obs-donut) { padding: var(--space-md); }
+  .trend-frame { overflow-x: auto; }
+  .obs-lines { min-width: 46rem; overflow: visible; }
+  .obs-lines line { stroke: var(--border); stroke-dasharray: 3 4; }
+  .obs-lines polyline { stroke-linejoin: round; }
+  .obs-point { stroke: var(--canvas); stroke-width: 1px; }
+  .obs-point:focus-visible { stroke: var(--focus); stroke-width: 2px; }
+  .panel > div:has(> .obs-lane), .panel > div:has(> .grid > .obs-track) { overflow-x: auto; padding: 5px; }
+  .grid:has(> .obs-track, > .obs-axis), .day-axis { min-width: 39rem; }
+  .day-axis { min-width: calc(39rem - 12rem - 2 * var(--space-sm)); }
+}
