@@ -184,7 +184,8 @@ export function Academy() {
               </div>
             </Panel>
             <div className="order-3 xl:order-none"><ExamPanel subject={subject} today={today} /></div>
-            <Panel icon={<ListOrdered aria-hidden className="icon text-accent" />} className="[&_li]:bg-surface-raised [&_li]:rounded-control [&_li]:p-[var(--space-md)] order-2 xl:order-none" title={`Revise next / ${scopeLabel}`} description="Days since review + 3 × (difficulty − 1). Difficulty 1 is strongest, 5 weakest.">
+            <Panel icon={<ListOrdered aria-hidden className="icon text-accent" />} className="[&_li]:bg-surface-raised [&_li]:rounded-control [&_li]:p-[var(--space-md)] order-2 xl:order-none" title={`Revise next / ${scopeLabel}`}>
+              <p className="sr-only">Days since review + 3 × (difficulty − 1). Difficulty 1 is strongest, 5 weakest.</p>
               {next.length === 0 ? (
                 <p className="m-0 text-text-muted">{scoped ? <>No eligible topics for this paper. <Button variant="link" onClick={() => setScopes({ ...scopes, [subject]: null })}>Clear scope</Button></> : 'No revision priorities.'}</p>
               ) : (
@@ -230,20 +231,20 @@ export function Academy() {
   );
 }
 
-/** A Revise next card: the score's inputs are always shown beside it. */
+/** A Revise next card: the visible result has a screen-reader explanation. */
 export function RankedCard({ r, today, onOpen }: { r: Ranked; today: string; onOpen?: () => void }) {
   const name = <><span className="text-text-muted">{r.topic.ref}</span> {r.topic.name}</>;
   return (
     <li className="rounded-control border border-border p-[var(--space-sm)] flex flex-col gap-[var(--space-xs)]">
       <div className="flex items-baseline gap-[var(--space-md)]">
         {onOpen ? <button type="button" className="flex-1 text-left bg-transparent border-0 p-0 text-text cursor-pointer hover:underline" onClick={onOpen}>{name}</button> : <span className="flex-1">{name}</span>}
-        <span className={r.score === null ? 'text-text-muted text-[length:var(--size-caption)]' : 'clock'}>{r.score === null ? 'Reserved discovery' : `Score ${r.score}`}</span>
+        <span className={r.score === null ? 'text-text-muted text-[length:var(--size-caption)]' : 'clock'}>{r.score === null ? 'Reserved discovery' : `Priority ${r.score}`}</span>
       </div>
       {r.score === null ? (
         <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Never reviewed · Taught · Days: no prior review · Difficulty: {r.topic.difficulty ? `${r.topic.difficulty}/5` : 'unrated'} · Reserved slot · unscored</p>
       ) : (
         <>
-          <p className="m-0 text-text-muted text-[length:var(--size-caption)]">{scoreSentence(r.topic, today)}</p>
+          <p className="sr-only">{scoreSentence(r.topic, today)}</p>
           <p className="m-0 text-[length:var(--size-caption)]">{ageLine(r.topic, today)}</p>
         </>
       )}
@@ -301,12 +302,13 @@ function TopicDetail({ topic: t, teaching, today, fetchedAt, sheetId, sheetGid, 
         <dl className="grid grid-cols-[max-content_1fr] gap-x-[var(--space-lg)] gap-y-[var(--space-xs)] m-0">
           {row('Last reviewed', t.lastReviewed ? longDate(t.lastReviewed) : t.reviews === 0 ? 'Never' : 'Unknown')}
           {row('Days since (calendar days)', st === 'date-unknown' ? `Unknown${t.sheetDaysSince !== null ? ` (Sheet shows ${t.sheetDaysSince} as at ${when(fetchedAt)})` : ''}` : daysSince(t, today)?.toString() ?? (t.reviews === 0 ? 'No prior review' : 'Unknown'))}
-          {row('Difficulty (1 strongest, 5 weakest)', diffText)}
+          {row('Difficulty', t.difficulty === null ? 'Unrated' : `${t.difficulty}/5`)}
           {row('Reviews', t.reviews?.toString() ?? 'Unknown')}
           {row('Progress', t.progress || '—')}
-          {row('Priority score', sc !== null ? scoreSentence(t, today)! : st === 'never' ? 'Unscored (never reviewed)' : st === 'date-unknown' ? 'Not scored: review date unknown' : 'Not scored')}
+          {row('Priority', sc !== null ? String(sc) : st === 'never' ? 'Unscored (never reviewed)' : st === 'date-unknown' ? 'Not scored: review date unknown' : 'Not scored')}
           {row('Source', `${subjectTitle} · row ${t.row}${t.ref ? ` · spec ref ${t.ref}` : ''} · synced ${when(fetchedAt)}`)}
         </dl>
+        <p className="sr-only">{diffText}. {sc !== null && scoreSentence(t, today)}</p>
         <div>
           <p className="m-0 text-text-muted">Notes</p>
           <p className="m-0 whitespace-pre-wrap">{t.notes || 'No notes.'}</p>

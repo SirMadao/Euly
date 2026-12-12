@@ -1,3 +1,4 @@
+import './attribute-table.css';
 import { dialMarks } from '../ui/DialMarks';
 // Ascension (design/screens/ascension.md): attribute ranks from mapped, eligible learning records.
 // Units are derived here and never written to Odyssey's XP ledger.
@@ -72,7 +73,7 @@ function Profile({ attrs, shown, now, asOf, unmapped, onMap, names }: { attrs: A
   const anyMapped = shown.attributed.length > 0;
   return (
     <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-      <Panel icon={<ChartNoAxesColumn aria-hidden className="icon text-accent" />} className="euly-lead only:col-span-full min-w-0 tabular-nums [&_thead]:bg-surface-raised [&_tbody_tr:hover]:bg-surface-raised" title="Attributes" description={`An attribute rank summarises mapped activity. It measures neither intelligence nor personal worth. Units as of ${new Date(asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`}>
+      <Panel icon={<ChartNoAxesColumn aria-hidden className="icon text-accent" />} className="attribute-ranks euly-lead only:col-span-full min-w-0 tabular-nums" title="Attributes" description={`An attribute rank summarises mapped activity. It measures neither intelligence nor personal worth. Units as of ${new Date(asOf).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`}>
         <div role="group" aria-label="Attributes view" className="flex self-start rounded-control bg-canvas p-[var(--space-xs)] gap-[var(--space-xs)]">
           <Button aria-pressed={!radar} variant={radar ? 'secondary' : 'primary'} onClick={() => setRadar(false)}>Table</Button>
           <Button aria-pressed={radar} variant={radar ? 'primary' : 'secondary'} onClick={() => setRadar(true)}>Radar</Button>
@@ -87,7 +88,7 @@ function Profile({ attrs, shown, now, asOf, unmapped, onMap, names }: { attrs: A
             ];
           })} />
         )}
-        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Advancing from rank r takes 25 × r more units (rank thresholds 0, 25, 75, 150, 250 …). Attribute units are not XP: your Odyssey level comes only from the XP ledger.</p>
+        <p className="sr-only">Advancing from rank r takes 25 × r more units (rank thresholds 0, 25, 75, 150, 250 …). Attribute units are not XP: your Odyssey level comes only from the XP ledger.</p>
         {unmapped.length > 0 && <Unmapped list={unmapped} onMap={onMap} names={names} />}
       </Panel>
       {sel && <History attr={attrs.find((a) => a.id === sel)!} rows={shown.attributed.filter((x) => (x.split[sel] ?? 0) > 0 || (x.mapping?.shares[sel] ?? 0) > 0)} attrs={attrs} now={now} heading={history} />}
@@ -154,10 +155,10 @@ function History({ attr, rows, attrs, now, heading }: { attr: Attribute; rows: A
         </select>
       </Field>
       {list.length === 0 ? <p className="m-0 text-text-muted">No mapped records in this period.</p> : (
-        <Table caption={`${attr.name} entries`} head={['Date', 'Source', 'Rule', 'Gross units', 'Cap reduction', 'Share', 'Final units', 'Record']} rows={list.map((r) => {
+        <Table caption={`${attr.name} entries`} head={['Date', 'Source', 'Final units', 'Record']} rows={list.map((r) => {
           const share = r.mapping?.shares[attr.id] ?? 0;
           const others = Object.keys(r.mapping?.shares ?? {}).filter((k) => k !== attr.id).map((k) => `${r.mapping!.shares[k]}% ${name(k)}`);
-          return [dateLabel(r.day), `${FAMILY_LABEL[r.family]} · ${r.label}`, `v${RULE_VERSION}`, unitsText(r.gross), r.capped > 0 ? `−${unitsText(r.capped)}` : '0', `${share}%${others.length ? ` (also ${others.join(', ')})` : ''}`, unitsText(r.split[attr.id] ?? 0), r.href ? <a key="o" href={r.href}>Open record</a> : '—'];
+          return [dateLabel(r.day), `${FAMILY_LABEL[r.family]} · ${r.label}`, <span key="units">{unitsText(r.split[attr.id] ?? 0)}<span className="sr-only"> · Rule v{RULE_VERSION}, gross {unitsText(r.gross)}, cap reduction {unitsText(r.capped)}, share {share}%{others.length ? ` (also ${others.join(', ')})` : ''}</span></span>, r.href ? <a key="o" href={r.href}>Open record</a> : '—'];
         })} />
       )}
     </section>
@@ -201,7 +202,7 @@ function Mappings({ attrs, mappings, sources, now, acts, studios }: { attrs: Att
         {FAMILIES.map((f) => (
           <li key={f}>
             <h3 className="m-0">{FAMILY_LABEL[f]}</h3>
-            <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Rule v{RULE_VERSION}: {RULES[f].text}. The cap applies before splitting.</p>
+            <p className="sr-only">Rule v{RULE_VERSION}: {RULES[f].text}. The cap applies before splitting.</p>
             <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)] mt-[var(--space-sm)]">
               {sources.filter((s) => s.family === f).map((s) => {
                 const sh = sharesOf(s);
@@ -264,7 +265,7 @@ function ManageAttributes({ attrs }: { attrs: Attribute[] }) {
         <Field label="New attribute" error={add.trim() && taken(add) ? 'An attribute with this name exists.' : null}><input className={inputClass} value={add} onChange={(e) => setAdd(e.target.value)} /></Field>
         <Button type="submit" disabled={!add.trim() || taken(add)}>Add attribute</Button>
       </form>
-      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Rank thresholds: {[1, 2, 3, 4, 5].map((r) => rankThreshold(r)).join(', ')} units for ranks 1 to 5.</p>
+      <p className="sr-only">Rank thresholds: {[1, 2, 3, 4, 5].map((r) => rankThreshold(r)).join(', ')} units for ranks 1 to 5.</p>
     </Panel>
   );
 }
