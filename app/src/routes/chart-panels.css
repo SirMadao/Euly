@@ -45,3 +45,34 @@
   .grid:has(> .obs-track, > .obs-axis), .day-axis { min-width: 39rem; }
   .day-axis { min-width: calc(39rem - 12rem - 2 * var(--space-sm)); }
 }
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] main .observatory-charts {
+    .obs-track {
+      border-radius: 1px;
+      background-color: #0f2031 !important;
+      background-image: repeating-linear-gradient(90deg,#345572 0 1px,transparent 1px calc(100% / 6)), radial-gradient(#22415b 1px,transparent 1px) !important; background-size: auto, 10px 10px !important;
+    }
+    .obs-track .obs-bar { border-radius: 1px; filter: drop-shadow(0 0 3px #42caff55); }
+    .obs-track .obs-bar:focus-visible, .obs-heat-cell:focus-visible { outline-color: var(--amber); }
+    .obs-donut {
+      background: radial-gradient(circle,#06101a 48%,transparent 49%),repeating-conic-gradient(#45627b 0 .6deg,transparent .6deg 6deg);
+      box-shadow: 0 0 16px #00caff14;
+    }
+    .obs-donut .clock { font-size: var(--size-title); color: var(--amber); text-shadow: var(--hud-glow); }
+    .obs-donut svg { filter: drop-shadow(0 0 4px #42caff33); }
+    .obs-donut + ul .clock { color: var(--accent); }
+    .obs-legend[aria-pressed=true] { border-color: var(--accent); }
+    .obs-heat-cell[data-level="4"] { box-shadow: 0 0 7px #4fdfff66; }
+    .trend-frame { background: radial-gradient(#24425b 1px,transparent 1px) 0 0/14px 14px, var(--ink); }
+    .obs-lines line { stroke: #58809b; stroke-dasharray: 1 3; }
+    .obs-lines polyline { filter: drop-shadow(0 0 2px #66dfff77); }
+    .obs-lines text { font-family: var(--font-clock); }
+    .obs-readout { color: var(--glacier); }
+    .obs-readout:empty { min-height: 0; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .observatory-charts :is(.obs-lines,.obs-track .obs-bar,.obs-heat) { animation: hud-reveal .6s ease-out; }
+  .observatory-charts .obs-donut svg { animation: hud-sweep .55s ease-out; }
+}

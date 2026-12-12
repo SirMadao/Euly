@@ -411,7 +411,7 @@ export function ObservatoryCharts() {
   if (error) return <Alert>Observatory couldn't read your records: {error}</Alert>;
   const ready = facts.data && acts.data && sleep.data;
   return (
-    <div className="euly-view euly-night observatory-view observatory-charts flex flex-col gap-[var(--space-lg)]">
+    <div className="euly-view euly-night hud observatory-view observatory-charts flex flex-col gap-[var(--space-lg)]">
       {tabs}
       {!ready ? <p className="text-text-muted">Loading…</p> : (
         <>
