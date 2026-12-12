@@ -3,7 +3,7 @@ import {
   ROADMAPS, SKILL_LABEL, TEMPLATES, allSkills, reviewRoadmap, roadmapMissing, type Template, criterionMet, criterionProgress, loopedSkills, takeQualifies, threshold, focusSpans, focusTotals, learningDayStart, londonDate, newId,
   nextLearningDayStart, skillStatuses, validateDef, type Criterion, type Skill, type StudioDef
 } from '@euly/shared';
-import { Play } from 'lucide-react';
+import { ChartColumn, NotebookPen, Play } from 'lucide-react';
 import {
   addEvidence, addMeasurement, createStudio, deleteStudio, setActivityArchived, duplicateStudio, listActivities, listMeasurements, listStudios, practiceLog, sessionsBetween,
   studioEvidence, listDefs, usedInStudio, getMeta, setMeta, type EvidenceRow, type Studio
@@ -29,8 +29,8 @@ export function Forge() {
   const list = studios.data;
   const studio = list.find((s) => s.id === studioId) ?? list[0] ?? null;
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
-      <nav aria-label="Studios" className="flex flex-wrap gap-[var(--space-sm)]">
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+      <nav aria-label="Studios" className="panel rounded-panel border border-surface-raised bg-surface p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap gap-[var(--space-sm)]">
         {list.map((s) => {
           const cur = !creating && s.id === studio?.id;
           return (
@@ -226,7 +226,7 @@ function StudioMain({ studio }: { studio: Studio }) {
             {game.data !== false && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Studio XP unavailable: XP is earned across all activities and isn't split by studio yet.</p>}
             {here && <p className="m-0">{state.kind === 'focusing' ? 'Focusing now' : 'On a break'} · <a href="#/sanctuary">Sanctuary</a></p>}
           </Panel>
-          <Panel title="Practice log">
+          <Panel icon={<NotebookPen aria-hidden className="icon text-accent" />} title="Practice log">
             {!log.data?.length ? <p className="m-0 text-text-muted">No practice recorded.</p> : (
               <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
                 {log.data.map((s) => (
@@ -343,7 +343,7 @@ function Measurements({ studio, list, today }: { studio: Studio; list: Awaited<R
   const [adding, setAdding] = useState(false);
   const fmt = (v: number, p: number) => v.toFixed(p);
   return (
-    <Panel title="Measurements" actions={studio.def.measures.some((m) => !m.retired) && !adding && <Button onClick={() => setAdding(true)}>Record</Button>}>
+    <Panel icon={<ChartColumn aria-hidden className="icon text-accent" />} title="Measurements" actions={studio.def.measures.some((m) => !m.retired) && !adding && <Button onClick={() => setAdding(true)}>Record</Button>}>
       {studio.def.measures.length === 0 && <p className="m-0 text-text-muted">This studio has no measurements.</p>}
       {adding && <MeasurementForm studio={studio} today={today} onDone={() => setAdding(false)} />}
       <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
@@ -441,8 +441,8 @@ function CreateStudio({ onDone, canCancel, existing }: { onDone: (id: string | n
 
   const steps = ['Choose template', 'Define studio', 'Review'];
   return (
-    <Panel>
-      <ol aria-label="Steps" className="m-0 p-0 list-none flex flex-wrap gap-[var(--space-md)] text-[length:var(--size-caption)]">
+    <Panel className="euly-lead">
+      <ol aria-label="Steps" className="[&>li]:rounded-control [&>li]:p-[var(--space-sm)] [&>[aria-current]]:bg-surface-raised [&>[aria-current]]:text-accent! m-0 p-0 list-none flex flex-wrap gap-[var(--space-md)] text-[length:var(--size-caption)]">
         {steps.map((s, i) => <li key={s} aria-current={step === i + 1 ? 'step' : undefined} className={step === i + 1 ? 'text-text' : 'text-text-muted'}>{i + 1}. {s}</li>)}
       </ol>
       <h2 ref={heading} tabIndex={-1}>{steps[step - 1]}</h2>
@@ -451,10 +451,10 @@ function CreateStudio({ onDone, canCancel, existing }: { onDone: (id: string | n
       {step === 1 && (
         <div role="radiogroup" aria-label="Template" className="grid gap-[var(--space-md)] sm:grid-cols-2">
           {options.map((t) => (
-            <label key={t.id} className={`flex gap-[var(--space-sm)] items-start cursor-pointer rounded-panel border p-[var(--space-md)] ${template === t.id ? 'border-accent bg-surface-raised' : 'border-border'}`}>
+            <label key={t.id} className={`flex gap-[var(--space-sm)] items-start cursor-pointer rounded-panel border p-[var(--space-lg)] hover:border-accent focus-within:border-accent ${template === t.id ? 'border-accent bg-surface-raised' : 'border-border bg-canvas'}`}>
               <input type="radio" name="template" className="mt-1" checked={template === t.id} onChange={() => pick(t.id)} />
               <span className="flex flex-col gap-[var(--space-xs)]">
-                <span>{t.name}</span>
+                <strong className="text-[length:var(--size-section)]">{t.name}</strong>
                 <span className="text-text-muted text-[length:var(--size-caption)]">{t.summary}</span>
                 <span className="text-text-muted text-[length:var(--size-caption)]">{t.def.stages.length} stage{t.def.stages.length === 1 ? '' : 's'} · {allSkills(t.def).length} skills · {t.def.measures.map((m) => m.name).join(', ') || 'no measurements'}</span>
               </span>
