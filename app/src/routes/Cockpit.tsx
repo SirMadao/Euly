@@ -1,7 +1,8 @@
+import './workspace.css';
 import { MissionSummary } from './Mission';
 import { useEffect, useMemo, useState } from 'react';
 import { agenda, allocate, focusSpans, focusTotals, learningDayStart, nextLearningDayStart, newId, type FocusSpan } from '@euly/shared';
-import { BarChart3, CalendarDays, ChevronRight, Inbox, Layers, Lightbulb, Timer } from 'lucide-react';
+import { BarChart3, CalendarDays, ChevronRight, GraduationCap, Hammer, Inbox, Layers, Lightbulb, Timer } from 'lucide-react';
 import { listActivities, openSession, provisionalXp, recomputeXp, saveCapture, sessionsBetween, xpStatus } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Button, Panel } from '../ui/kit';
@@ -46,24 +47,24 @@ export function Cockpit() {
   const spans = useMemo(() => (today.data ? allocate(focusSpans(today.data.intervals, dayStart, dayEnd, now)) : []), [today.data, dayStart, dayEnd, Math.floor(now / 30_000)]);
 
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
       <PendingReviews />
       {/* Hero row: clock beside the learning-day timeline (planned calendar above, credited focus below). */}
-      <div className="grid gap-[var(--space-xl)] xl:grid-cols-[minmax(15rem,auto)_1fr]">
-        <Panel className="justify-center">
-          <p className="m-0 clock glow-text text-[length:var(--size-clock)] leading-none font-[number:var(--weight-semibold)]" aria-label={`Time ${nowLabel}`}>{nowLabel}</p>
+      <div className="grid gap-[var(--space-xl)] lg:grid-cols-[minmax(15rem,auto)_minmax(0,1fr)]">
+        <Panel className="justify-center items-center text-center euly-lead">
+          <p className="m-0 clock glow-text text-[length:clamp(var(--size-clock-compact),15vw,var(--size-clock))] tracking-tight leading-none font-[number:var(--weight-semibold)]" aria-label={`Time ${nowLabel}`}>{nowLabel}</p>
           {londonParts(now).h < 4 && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Still {dateLabel}'s learning day · resets at 04:00</p>}
         </Panel>
         <Timeline now={now} spans={spans} colourOf={colourOf} />
       </div>
 
       {/* The live session: the only element with the active light. */}
-      <section aria-label={running ? 'Current session' : 'No active session'} className={`panel rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap items-center gap-[var(--space-xl)] ${running ? 'live' : ''}`}>
-        <div className="flex items-center gap-[var(--space-lg)] flex-1 min-w-[16rem]">
+      <section aria-label={running ? 'Current session' : 'No active session'} className={`panel euly-lead rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap items-center gap-[var(--space-xl)] ${running ? 'live' : ''}`}>
+        <div className="flex items-center gap-[var(--space-lg)] flex-1 min-w-[min(100%,16rem)]">
           <span aria-hidden className="tile" style={{ ['--tile' as string]: current ? `var(--subject-${current.colour})` : 'var(--surface-raised)', color: current ? undefined : 'var(--text-muted)' }}>{current ? current.name.slice(0, 1).toUpperCase() : <Timer className="icon" />}</span>
           <div className="flex flex-col gap-[var(--space-xs)] min-w-0">
             <p className="m-0 text-text-muted text-[length:var(--size-caption)] uppercase tracking-[0.08em]">{running ? 'Current session' : 'No active session'}</p>
-            <h2 className="m-0 text-[length:var(--size-page)] leading-tight truncate">{running ? current?.name ?? 'Session' : 'Ready when you are'}</h2>
+            <h2 className="m-0 text-[length:var(--size-page)] leading-tight">{running ? current?.name ?? 'Session' : 'Ready when you are'}</h2>
             <p className="m-0 text-text-muted flex items-center gap-[var(--space-sm)]">
               {running && state.kind === 'focusing' && <span aria-hidden className="dot-live" />}
               {running ? `${session!.mode[0]!.toUpperCase() + session!.mode.slice(1)} · ${r.phase}` : 'Pick a subject in Sanctuary to start the clock.'}
@@ -81,7 +82,7 @@ export function Cockpit() {
         <a href="#/sanctuary" className="btn-link btn-glow bg-accent border-accent gap-[var(--space-sm)]" style={{ color: 'var(--on-accent)' }}><Timer aria-hidden className="icon icon-sm" />{running ? 'Open Sanctuary' : 'Choose an activity'}</a>
       </section>
 
-      <div className="grid gap-[var(--space-xl)] xl:grid-cols-3">
+      <div className="grid gap-[var(--space-xl)] lg:grid-cols-3">
         <MissionSummary now={now} />
         <CalendarPanel now={now} />
         <Panel
@@ -96,7 +97,7 @@ export function Cockpit() {
               <div className="xp-bar" aria-hidden><span style={{ width: `${Math.min(100, (xp.data.intoLevel / xp.data.needed) * 100)}%` }} /></div>
             </a>
           )}
-          <div className="flex gap-[var(--space-xl)]">
+          <div className="grid grid-cols-2 gap-[var(--space-md)] euly-tile">
             <div><p className="m-0 text-text-muted text-[length:var(--size-caption)]">Study today</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.study) : '…'}</p></div>
             <div><p className="m-0 text-text-muted text-[length:var(--size-caption)]">Practice today</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.practice) : '…'}</p></div>
           </div>
@@ -149,7 +150,7 @@ function Timeline({ now, spans, colourOf }: { now: number; spans: FocusSpan[]; c
         </div>
         <span aria-hidden className="tl-now" style={{ left: pct(now) }} />
       </div>
-      <div aria-hidden className="relative h-5 text-text-muted text-[length:var(--size-caption)] clock">
+      <div aria-hidden className="relative h-5 whitespace-nowrap text-text-muted text-[length:var(--size-caption)] clock">
         {[0, 1, 2, 3, 4, 5].map((h) => <span key={h} className="absolute -translate-x-1/2 first:translate-x-0 last:-translate-x-full" style={{ left: `${h * 20}%` }}>{hm(from + h * hour)}</span>)}
       </div>
       <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Top lane: calendar. Bottom lane: focus Euly credited.</p>
@@ -170,7 +171,7 @@ function WeekStrip({ now, dayStart }: { now: number; dayStart: number }) {
     return focusTotals(focusSpans(week.data.intervals, s, i < 6 ? starts[i + 1]! : end, now)).total;
   });
   return (
-    <Panel title="This week" icon={<BarChart3 aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<a href="#/observatory" className="text-accent">Open Observatory</a>}>
+    <Panel title="This week" className="[&_.day-cell]:bg-surface-raised" icon={<BarChart3 aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<a href="#/observatory" className="text-accent">Open Observatory</a>}>
       <ol className="m-0 p-0 list-none grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-[var(--space-sm)]">
         {starts.map((s, i) => {
           const d = new Date(s + 12 * 3600_000);
@@ -250,7 +251,7 @@ function AcademyPriorities({ now }: { now: number }) {
   const fetchedAt = Math.max(0, ...parsed.map((p) => p.fetchedAt));
   const title = (s: string) => SUBJECT_TABS.find((t) => t.key === s)?.title ?? s;
   return (
-    <Panel title="Academy revision priorities · All papers" description={fetchedAt ? `From your tracker · last synced ${new Date(fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined} actions={<a href="#/academy" className="text-accent">Open Academy</a>}>
+    <Panel icon={<GraduationCap aria-hidden className="icon text-accent" />} title="Academy revision priorities · All papers" description={fetchedAt ? `From your tracker · last synced ${new Date(fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined} actions={<a href="#/academy" className="text-accent">Open Academy</a>}>
       {exam && <p className="m-0"><span className="clock">{countdown(exam.date, today)}</span> <span className="text-text-muted">to {title(exam.subject)} {exam.paper}</span></p>}
       {!loaded ? <p className="m-0 text-text-muted">Loading…</p> : !sheetId ? <p className="m-0 text-text-muted">Connect your tracker in Academy.</p> : next.length === 0 ? <p className="m-0 text-text-muted">No revision priorities.</p> : (
         <ol className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">
@@ -273,7 +274,7 @@ async function forgeSuggestions() {
 function ForgeSuggestions() {
   const s = useLive(forgeSuggestions);
   return (
-    <Panel title="Forge practice suggestions" actions={<a href="#/forge" className="text-accent">Open Forge</a>}>
+    <Panel icon={<Hammer aria-hidden className="icon text-accent" />} title="Forge practice suggestions" actions={<a href="#/forge" className="text-accent">Open Forge</a>}>
       {!s.data ? <p className="m-0 text-text-muted">Loading…</p> : s.data.studios === 0 ? <p className="m-0 text-text-muted">Create a studio in Forge.</p> : s.data.items.length === 0 ? <p className="m-0 text-text-muted">No practice suggestions.</p> : (
         <ol className="m-0 pl-[var(--space-lg)]">{s.data.items.map((i) => <li key={i.studio + i.skill}>{i.skill} <span className="text-text-muted text-[length:var(--size-caption)]">· {i.studio} · Ready to demonstrate</span></li>)}</ol>
       )}
