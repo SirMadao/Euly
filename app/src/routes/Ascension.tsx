@@ -1,3 +1,4 @@
+import { dialMarks } from '../ui/DialMarks';
 // Ascension (design/screens/ascension.md): attribute ranks from mapped, eligible learning records.
 // Units are derived here and never written to Odyssey's XP ledger.
 import { ChartNoAxesColumn, GitBranch, Settings2 } from 'lucide-react';
@@ -41,7 +42,7 @@ export function Ascension() {
   ];
 
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night ascension-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
         <a href="#/odyssey">Back to Odyssey</a>
         <div role="group" aria-label="Ascension view" className="flex flex-wrap gap-[var(--space-xs)]">
@@ -115,7 +116,7 @@ function Radar({ attrs, life }: { attrs: Attribute[]; life: Map<string, number> 
   const R = 110, C = 150;
   const pt = (i: number, v: number) => { const ang = (Math.PI * 2 * i) / Math.max(axes.length, 1) - Math.PI / 2; return [C + Math.cos(ang) * R * (v / scale), C + Math.sin(ang) * R * (v / scale)] as const; };
   return (
-    <div className="flex flex-col gap-[var(--space-sm)]">
+    <div className="radar-layout flex flex-col gap-[var(--space-sm)]">
       <fieldset className="border-0 p-0 m-0 flex flex-wrap gap-[var(--space-sm)]">
         <legend className="text-text-muted text-[length:var(--size-caption)]">Show on radar (up to 8)</legend>
         {attrs.map((a) => (
@@ -125,11 +126,14 @@ function Radar({ attrs, life }: { attrs: Attribute[]; life: Map<string, number> 
         ))}
       </fieldset>
       {axes.length < 3 ? <p className="m-0 text-text-muted">Choose at least three attributes for the radar, or use the table.</p> : (
-        <svg viewBox="0 0 300 300" role="img" aria-label={`Radar of ranks: ${axes.map((a, i) => `${a.name} rank ${ranks[i]}`).join(', ')}. Scale 0 to ${scale}.`} className="max-w-[360px] w-full">
+        <div className="radar-scope">
+          {dialMarks}
+          <svg viewBox="-30 -10 360 320" role="img" aria-label={`Radar of ranks: ${axes.map((a, i) => `${a.name} rank ${ranks[i]}`).join(', ')}. Scale 0 to ${scale}.`} className="max-w-[360px] w-full">
           {Array.from({ length: scale }, (_, k) => k + 1).map((ring) => <polygon key={ring} points={axes.map((_, i) => pt(i, ring).join(',')).join(' ')} fill="none" stroke="var(--border)" strokeWidth="1" />)}
           {axes.map((a, i) => { const [x, y] = pt(i, scale); const [lx, ly] = pt(i, scale * 1.18); return <g key={a.id}><line x1={C} y1={C} x2={x} y2={y} stroke="var(--border)" /><text x={lx} y={ly} textAnchor="middle" dominantBaseline="middle" fontSize="10" fill="var(--text)">{a.name}</text></g>; })}
           <polygon points={axes.map((_, i) => pt(i, ranks[i]!).join(',')).join(' ')} fill="none" stroke="var(--accent)" strokeWidth="2" />
-        </svg>
+          </svg>
+        </div>
       )}
       <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Scale: rank 0 at the centre to rank {scale} at the edge. The area of the shape is not a score.</p>
     </div>
