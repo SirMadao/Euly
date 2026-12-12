@@ -7,7 +7,7 @@ test('main menu: six v3 groups, collapsible, parent highlight, Ctrl+K search', a
     Command: ['Cockpit', 'Chronos', 'Mission Control', 'Sanctuary'],
     Knowledge: ['Academy', 'Athena'],
     Development: ['Ascension', 'Forge', 'Bushido'],
-    Lifestyle: ['Rhythm'],
+    Lifestyle: ['Athlete', 'Rhythm'],
     Progression: ['Odyssey'],
     Intelligence: ['Observatory']
   };

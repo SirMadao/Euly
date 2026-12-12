@@ -11,12 +11,13 @@ import { Odyssey, XpHistory } from './routes/Odyssey';
 import { ReviewSession } from './routes/Review';
 import { Observatory, WeeklyReview } from './routes/Observatory';
 import { ObservatoryCharts } from './routes/ObservatoryCharts';
+import { Athlete } from './routes/Athlete';
 import { MissionControl } from './routes/Mission';
 import { Ascension } from './routes/Ascension';
 import { Chronos } from './routes/Chronos';
 import { Rhythm } from './routes/Rhythm';
 import { Bushido } from './routes/Bushido';
-import { CalendarClock, ChevronDown, Gauge, GraduationCap, Telescope, Hammer, Inbox as InboxIcon, Library, Map as MapIcon, Search as SearchIcon, Moon, Settings as SettingsIcon, Swords, Target, Timer, TrendingUp, type LucideIcon } from 'lucide-react';
+import { CalendarClock, ChevronDown, Footprints, Gauge, GraduationCap, Telescope, Hammer, Inbox as InboxIcon, Library, Map as MapIcon, Search as SearchIcon, Moon, Settings as SettingsIcon, Swords, Target, Timer, TrendingUp, type LucideIcon } from 'lucide-react';
 
 type Route = { id: string; title: string; heading: string; render: () => ReactNode; nav: boolean; icon: LucideIcon; group?: Group; parent?: string };
 type Group = 'Command' | 'Knowledge' | 'Development' | 'Lifestyle' | 'Progression' | 'Intelligence';
@@ -33,6 +34,7 @@ const ROUTES: Route[] = [
   { id: 'ascension', title: 'Ascension', heading: 'Ascension', render: () => <Ascension />, nav: true, icon: TrendingUp, group: 'Development' },
   { id: 'forge', title: 'Forge', heading: 'Forge', render: () => <Forge />, nav: true, icon: Hammer, group: 'Development' },
   { id: 'bushido', title: 'Bushido', heading: 'Bushido', render: () => <Bushido />, nav: true, icon: Swords, group: 'Development' },
+  { id: 'athlete', title: 'Athlete', heading: 'Athlete', render: () => <Athlete />, nav: true, icon: Footprints, group: 'Lifestyle' },
   { id: 'rhythm', title: 'Rhythm', heading: 'Rhythm', render: () => <Rhythm />, nav: true, icon: Moon, group: 'Lifestyle' },
   { id: 'odyssey', title: 'Odyssey', heading: 'Odyssey', render: () => <Odyssey />, nav: true, icon: MapIcon, group: 'Progression' },
   { id: 'observatory', title: 'Observatory', heading: 'Observatory', render: () => <Observatory />, nav: true, icon: Telescope, group: 'Intelligence' },

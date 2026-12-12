@@ -593,6 +593,43 @@ CREATE TABLE media (
 );
 CREATE UNIQUE INDEX media_name ON media (name COLLATE NOCASE);
 `
+  },
+  {
+    // Athlete: repeatable tests and their dated results, plus dated recovery entries. Profile,
+    // current programme and the tactics board are small JSON values in meta (athlete.*).
+    version: 18,
+    sql: `
+CREATE TABLE athlete_test (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  unit TEXT NOT NULL DEFAULT '',
+  out_of REAL,
+  better TEXT NOT NULL,
+  protocol TEXT NOT NULL DEFAULT '',
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE athlete_result (
+  id TEXT PRIMARY KEY,
+  test_id TEXT NOT NULL REFERENCES athlete_test(id),
+  on_date TEXT NOT NULL,
+  value REAL NOT NULL,
+  context TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX athlete_result_test ON athlete_result (test_id, on_date);
+CREATE TABLE athlete_recovery (
+  id TEXT PRIMARY KEY,
+  on_date TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX athlete_recovery_on ON athlete_recovery (on_date);
+`
   }
 ];
 

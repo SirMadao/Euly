@@ -1,7 +1,7 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  type Principle, type Commitment, type CommitmentEvent, type CommitmentStatus, type RecordRef, type Reflection, ROADMAPS, type RoutinePart, type RoutinePlan, type RoutineStep, type SleepEntry, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, freeName, usedImages, totalXp, levelFor, EXAMS_2027, derivedId,
+  type Principle, type Commitment, type CommitmentEvent, type CommitmentStatus, type RecordRef, type Reflection, ROADMAPS, type RoutinePart, type RoutinePlan, type RoutineStep, type SleepEntry, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, freeName, usedImages, type AthleteTest, type AthleteResult, type RecoveryEntry, type RecoveryKind, type TestKind, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, demonstrationHistory, type Demonstration, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
@@ -1792,4 +1792,62 @@ export async function deleteUnusedMedia(ids: string[]): Promise<number> {
   const go = ids.filter((id) => still.has(id));
   if (go.length) await db.tx(go.map((id) => ({ sql: 'DELETE FROM media WHERE id = ?', bind: [id] })));
   return go.length;
+}
+
+// ---------- athlete ----------
+
+type TestRow = { id: string; name: string; kind: TestKind; unit: string; out_of: number | null; better: 'higher' | 'lower'; protocol: string; archived: number; created_at: number };
+const toTest = (r: TestRow): AthleteTest => ({ id: r.id, name: r.name, kind: r.kind, unit: r.unit, outOf: r.out_of, better: r.better, protocol: r.protocol, archived: r.archived === 1, createdAt: r.created_at });
+
+export async function listTests(): Promise<AthleteTest[]> {
+  return (await db.select<TestRow>('SELECT * FROM athlete_test ORDER BY archived, created_at')).map(toTest);
+}
+export async function saveTest(t: Omit<AthleteTest, 'id' | 'createdAt' | 'archived'> & { id?: string }): Promise<string> {
+  const name = t.name.trim();
+  if (!name) throw new Error('Give the test a name.');
+  if (t.id) {
+    // Kind, unit and scale are fixed once results exist, so records never mix incompatible results.
+    const [{ n }] = (await db.select<{ n: number }>('SELECT count(*) AS n FROM athlete_result WHERE test_id = ? AND deleted = 0', [t.id])) as [{ n: number }];
+    const [cur] = await db.select<TestRow>('SELECT * FROM athlete_test WHERE id = ?', [t.id]);
+    if (n && cur && (cur.kind !== t.kind || cur.unit !== t.unit || cur.out_of !== t.outOf || cur.better !== t.better)) throw new Error('This test already has results, so its kind, unit and scale stay as they are. Add a new test for a different measure.');
+    await db.tx([{ sql: 'UPDATE athlete_test SET name = ?, kind = ?, unit = ?, out_of = ?, better = ?, protocol = ? WHERE id = ?', bind: [name, t.kind, t.unit, t.outOf, t.better, t.protocol, t.id], must: true }]);
+    return t.id;
+  }
+  const id = newId();
+  await db.tx([{ sql: 'INSERT INTO athlete_test (id, name, kind, unit, out_of, better, protocol, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', bind: [id, name, t.kind, t.unit, t.outOf, t.better, t.protocol, Date.now()] }]);
+  return id;
+}
+export async function archiveTest(id: string, archived: boolean): Promise<void> {
+  await db.tx([{ sql: 'UPDATE athlete_test SET archived = ? WHERE id = ?', bind: [archived ? 1 : 0, id], must: true }]);
+}
+/** Delete a test only when it has no results; otherwise archive it. */
+export async function deleteTest(id: string): Promise<boolean> {
+  return db.tx([
+    { sql: 'DELETE FROM athlete_result WHERE test_id = ? AND deleted = 1', bind: [id] },
+    { sql: 'DELETE FROM athlete_test WHERE id = ? AND NOT EXISTS (SELECT 1 FROM athlete_result WHERE test_id = ?)', bind: [id, id], must: true }
+  ], true).catch(() => false);
+}
+
+export async function listResults(): Promise<AthleteResult[]> {
+  return (await db.select<{ id: string; test_id: string; on_date: string; value: number; context: string; created_at: number }>('SELECT * FROM athlete_result WHERE deleted = 0 ORDER BY on_date, created_at'))
+    .map((r) => ({ id: r.id, testId: r.test_id, on: r.on_date, value: r.value, context: r.context, createdAt: r.created_at }));
+}
+export async function saveResult(r: { id?: string; testId: string; on: string; value: number; context: string }): Promise<void> {
+  if (r.id) await db.tx([{ sql: 'UPDATE athlete_result SET on_date = ?, value = ?, context = ? WHERE id = ? AND deleted = 0', bind: [r.on, r.value, r.context.trim(), r.id], must: true }]);
+  else await db.tx([{ sql: 'INSERT INTO athlete_result (id, test_id, on_date, value, context, created_at) VALUES (?, ?, ?, ?, ?, ?)', bind: [newId(), r.testId, r.on, r.value, r.context.trim(), Date.now()] }]);
+}
+export async function deleteResult(id: string): Promise<void> {
+  await db.tx([{ sql: 'UPDATE athlete_result SET deleted = 1 WHERE id = ?', bind: [id], must: true }]);
+}
+
+export async function listRecovery(): Promise<RecoveryEntry[]> {
+  return (await db.select<{ id: string; on_date: string; kind: RecoveryKind; text: string; created_at: number }>('SELECT * FROM athlete_recovery WHERE deleted = 0 ORDER BY on_date DESC, created_at DESC'))
+    .map((r) => ({ id: r.id, on: r.on_date, kind: r.kind, text: r.text, createdAt: r.created_at }));
+}
+export async function saveRecovery(e: { on: string; kind: RecoveryKind; text: string }): Promise<void> {
+  if (!e.text.trim()) throw new Error('Write what you noticed.');
+  await db.tx([{ sql: 'INSERT INTO athlete_recovery (id, on_date, kind, text, created_at) VALUES (?, ?, ?, ?, ?)', bind: [newId(), e.on, e.kind, e.text.trim(), Date.now()] }]);
+}
+export async function deleteRecovery(id: string): Promise<void> {
+  await db.tx([{ sql: 'UPDATE athlete_recovery SET deleted = 1 WHERE id = ?', bind: [id], must: true }]);
 }
