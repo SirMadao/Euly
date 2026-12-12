@@ -1,3 +1,4 @@
+import { nightSky } from '../ui/NightSky';
 // Mission Control (design/screens/mission-control.md): goals with measured milestones, this
 // week's intentions and today's top three. Entered from Cockpit; a goal has a stable address
 // (#/mission?goal=<id>). A milestone is met only by its source: manual text, planned time and
@@ -116,7 +117,7 @@ export function MissionControl() {
   if (goalId && goals.data && !goal) return <Panel title="Goal not found"><p className="m-0">This goal was deleted.</p><a href="#/mission">Back to Mission Control</a></Panel>;
   if (goal) return <GoalView goal={goal} milestones={(milestones.data ?? []).filter((m) => m.goalId === goal.id)} results={results.data} now={now} />;
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night mission-view flex flex-col gap-[var(--space-xl)]">
       <p className="m-0 flex flex-wrap gap-[var(--space-md)] [&_a]:min-h-[var(--layout-target)] [&_a]:inline-flex [&_a]:items-center"><a href="#/bushido">Bushido · principles, commitments and reflections</a><a href="#/chronos">Chronos</a></p>
       <div className="grid items-start gap-[var(--space-xl)] xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] [overflow-wrap:anywhere]">
         <div className="flex flex-col gap-[var(--space-xl)]">
@@ -134,7 +135,8 @@ export function MissionControl() {
 function Goals({ goals, milestones, results }: { goals: Goal[] | undefined; milestones: Milestone[]; results: Map<string, MilestoneResult> | undefined }) {
   const [adding, setAdding] = useState(false);
   return (
-    <Panel icon={<Target aria-hidden className="icon text-accent" />} className="euly-lead" title="Goals" actions={!adding && <Button onClick={() => setAdding(true)}>Add goal</Button>}>
+    <Panel icon={<Target aria-hidden className="icon text-accent" />} className="scene goal-card" title="Goals" actions={!adding && <Button onClick={() => setAdding(true)}>Add goal</Button>}>
+      {nightSky}
       {adding && <GoalForm onDone={(id) => { setAdding(false); if (id) location.hash = goalHref(id); }} />}
       {!goals ? <p className="m-0 text-text-muted">Loading…</p> : goals.length === 0 ? !adding && <p className="m-0">What would you like to work towards? Add goal to start.</p> : (
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-md)]">
@@ -357,7 +359,7 @@ function Week({ now, goals, milestones }: { now: number; goals: Goal[]; mileston
   const label = (id: string | null) => { const m = milestones.find((x) => x.id === id); return m ? `${goals.find((g) => g.id === m.goalId)?.title ?? ''} · ${m.title}` : null; };
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   return (
-    <Panel icon={<CalendarDays aria-hidden className="icon text-accent" />} title="This week" description={`${dayLabel(week, { day: 'numeric', month: 'short' })} to ${dayLabel(days[6]!, { day: 'numeric', month: 'short' })} · Monday to Sunday`}>
+    <Panel icon={<CalendarDays aria-hidden className="icon text-accent" />} className="weekly-agenda" title="This week" description={`${dayLabel(week, { day: 'numeric', month: 'short' })} to ${dayLabel(days[6]!, { day: 'numeric', month: 'short' })} · Monday to Sunday`}>
       <h3 className="m-0">Calendar commitments</h3>
       <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]" aria-label="Calendar commitments this week">
         {days.map((k) => (
