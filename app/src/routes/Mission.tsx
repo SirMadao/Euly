@@ -3,6 +3,7 @@
 // (#/mission?goal=<id>). A milestone is met only by its source: manual text, planned time and
 // ticking a plan item never count. A goal's own outcome reads "Result pending" until a result
 // record exists (none does yet).
+import { CalendarDays, Flag, ListOrdered, Target } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SUBJECT_TABS, TOP, academyResult, allSkills, allocate, alreadyListed, carryOver, coverage, criterionProgress, criterionResult, focusSpans, goalSummary,
@@ -115,11 +116,13 @@ export function MissionControl() {
   if (goalId && goals.data && !goal) return <Panel title="Goal not found"><p className="m-0">This goal was deleted.</p><a href="#/mission">Back to Mission Control</a></Panel>;
   if (goal) return <GoalView goal={goal} milestones={(milestones.data ?? []).filter((m) => m.goalId === goal.id)} results={results.data} now={now} />;
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
-      <p className="m-0 flex flex-wrap gap-[var(--space-md)]"><a href="#/bushido">Bushido · principles, commitments and reflections</a><a href="#/chronos">Chronos</a></p>
-      <TopThree now={now} goals={goals.data ?? []} milestones={milestones.data ?? []} results={results.data} />
-      <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-        <Goals goals={goals.data} milestones={milestones.data ?? []} results={results.data} />
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+      <p className="m-0 flex flex-wrap gap-[var(--space-md)] [&_a]:min-h-[var(--layout-target)] [&_a]:inline-flex [&_a]:items-center"><a href="#/bushido">Bushido · principles, commitments and reflections</a><a href="#/chronos">Chronos</a></p>
+      <div className="grid items-start gap-[var(--space-xl)] xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] [overflow-wrap:anywhere]">
+        <div className="flex flex-col gap-[var(--space-xl)]">
+          <Goals goals={goals.data} milestones={milestones.data ?? []} results={results.data} />
+          <TopThree now={now} goals={goals.data ?? []} milestones={milestones.data ?? []} results={results.data} />
+        </div>
         <Week now={now} goals={goals.data ?? []} milestones={milestones.data ?? []} />
       </div>
     </div>
@@ -131,7 +134,7 @@ export function MissionControl() {
 function Goals({ goals, milestones, results }: { goals: Goal[] | undefined; milestones: Milestone[]; results: Map<string, MilestoneResult> | undefined }) {
   const [adding, setAdding] = useState(false);
   return (
-    <Panel title="Goals" actions={!adding && <Button onClick={() => setAdding(true)}>Add goal</Button>}>
+    <Panel icon={<Target aria-hidden className="icon text-accent" />} className="euly-lead" title="Goals" actions={!adding && <Button onClick={() => setAdding(true)}>Add goal</Button>}>
       {adding && <GoalForm onDone={(id) => { setAdding(false); if (id) location.hash = goalHref(id); }} />}
       {!goals ? <p className="m-0 text-text-muted">Loading…</p> : goals.length === 0 ? !adding && <p className="m-0">What would you like to work towards? Add goal to start.</p> : (
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-md)]">
@@ -139,7 +142,7 @@ function Goals({ goals, milestones, results }: { goals: Goal[] | undefined; mile
             const mine = milestones.filter((m) => m.goalId === g.id);
             const sum = goalSummary(mine.map((m) => ({ title: m.title, result: results?.get(m.id) ?? PENDING })));
             return (
-              <li key={g.id} className="flex flex-col gap-[var(--space-xs)] border-t border-border pt-[var(--space-sm)]">
+              <li key={g.id} className="euly-tile flex flex-col gap-[var(--space-xs)] rounded-control bg-surface-raised p-[var(--space-md)]">
                 <a href={goalHref(g.id)} className="font-[number:var(--weight-medium)]">{g.title}</a>
                 <span>{results || !mine.length ? sum.text : 'Checking…'}{sum.names.length ? `: ${sum.names.join(', ')}` : ''}{sum.partial && results ? ' · partial' : ''}</span>
                 {g.outcome && <span className="text-text-muted text-[length:var(--size-caption)]">{g.outcome} · Result pending</span>}
@@ -204,7 +207,7 @@ function GoalView({ goal, milestones, results, now }: { goal: Goal; milestones: 
         )}
         <p className="m-0" role="status">{sum.text}{sum.names.length ? `: ${sum.names.join(', ')}` : ''}{sum.partial && results ? '. Some sources are provisional or unavailable.' : ''}</p>
       </Panel>
-      <Panel title="Milestones" description="Each one answers “What would count?” and “Where can I see it?”" actions={!adding && !changing && <Button onClick={() => setAdding(true)}>Add milestone</Button>}>
+      <Panel icon={<Flag aria-hidden className="icon text-accent" />} title="Milestones" description="Each one answers “What would count?” and “Where can I see it?”" actions={!adding && !changing && <Button onClick={() => setAdding(true)}>Add milestone</Button>}>
         {(adding || changing) && <MilestoneForm goalId={goal.id} milestone={changing ?? undefined} before={changing ? results?.get(changing.id) : undefined} now={now} onDone={() => { setAdding(false); setChanging(null); }} />}
         {ordered.length === 0 ? !adding && <p className="m-0">Choose a measure: add a milestone from Academy, Sanctuary or Forge.</p> : (
           <ol className="m-0 p-0 list-none flex flex-col gap-[var(--space-md)]">
@@ -354,12 +357,12 @@ function Week({ now, goals, milestones }: { now: number; goals: Goal[]; mileston
   const label = (id: string | null) => { const m = milestones.find((x) => x.id === id); return m ? `${goals.find((g) => g.id === m.goalId)?.title ?? ''} · ${m.title}` : null; };
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   return (
-    <Panel title="This week" description={`${dayLabel(week, { day: 'numeric', month: 'short' })} to ${dayLabel(days[6]!, { day: 'numeric', month: 'short' })} · Monday to Sunday`}>
+    <Panel icon={<CalendarDays aria-hidden className="icon text-accent" />} title="This week" description={`${dayLabel(week, { day: 'numeric', month: 'short' })} to ${dayLabel(days[6]!, { day: 'numeric', month: 'short' })} · Monday to Sunday`}>
       <h3 className="m-0">Calendar commitments</h3>
       <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]" aria-label="Calendar commitments this week">
         {days.map((k) => (
-          <li key={k} className="flex flex-wrap gap-x-[var(--space-sm)]">
-            <span className="min-w-[7rem] text-text-muted">{dayLabel(k, { weekday: 'short', day: 'numeric' })}</span>
+          <li key={k} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-[var(--space-sm)] rounded-control bg-surface-raised p-[var(--space-sm)]">
+            <span className="text-accent tabular-nums">{dayLabel(k, { weekday: 'short', day: 'numeric' })}</span>
             {k < civilToday ? <span className="text-text-muted">Past</span>
               : events.data === undefined ? <span className="text-text-muted">Checking…</span>
               : events.data === null ? <span className="text-text-muted">Availability unknown · choose calendars in Cockpit</span>
@@ -422,14 +425,14 @@ function TopThree({ now, goals, milestones, results }: { now: number; goals: Goa
     requestAnimationFrame(() => document.getElementById(keep)?.focus());
   };
   return (
-    <Panel title={`Daily top three · ${dayLabel(today, { weekday: 'long' })}`} actions={!choosing && <Button onClick={() => setChoosing(true)}>Choose priorities</Button>}>
+    <Panel icon={<ListOrdered aria-hidden className="icon text-accent" />} title={`Daily top three · ${dayLabel(today, { weekday: 'long' })}`} actions={!choosing && <Button onClick={() => setChoosing(true)}>Choose priorities</Button>}>
       {msg && <p role="status" className="m-0 text-text-muted">{msg}</p>}
       {list.length === 0 && !choosing && <p className="m-0 text-text-muted">No priorities today. Rest is a valid plan.</p>}
       {list.length > 0 && (
         <ol className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]" aria-label="Today's priorities">
           {list.map((p, i) => (
             <li key={p.id} className="flex flex-wrap items-center gap-[var(--space-sm)] border-t border-border pt-[var(--space-sm)]">
-              <span className="clock w-6">{i + 1}</span>
+              <span className="clock rounded-control bg-surface-raised text-accent p-[var(--space-sm)]">{i + 1}</span>
               <span className="flex-1 min-w-[12rem] flex flex-col">
                 <span style={p.status === 'done' ? { textDecoration: 'line-through', color: 'var(--text-muted)' } : undefined}>{p.title}</span>
                 <span className="text-text-muted text-[length:var(--size-caption)]">{p.status === 'done' ? 'Planning action done · ' : ''}{p.origin.why}</span>
@@ -473,7 +476,7 @@ function Defer({ p, today, onDone }: { p: Priority; today: string; onDone: (t: s
   const [to, setTo] = useState(addDays(today, 1));
   if (!open) return <Button aria-label={`Defer ${p.title}`} onClick={() => setOpen(true)}>Defer</Button>;
   return (
-    <span className="flex items-end gap-[var(--space-xs)]">
+    <span className="flex flex-wrap items-end gap-[var(--space-xs)]">
       <Field label={`Defer ${p.title} to`}><input type="date" className={inputClass} min={addDays(today, 1)} value={to} onChange={(e) => setTo(e.target.value)} /></Field>
       <Button variant="primary" onClick={async () => {
         if (!to || to <= today) return;
