@@ -1,3 +1,4 @@
+import { CalendarDays, ChartColumn, Flag, GraduationCap, History, Layers, Medal, Target, Trophy } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   SUBJECT_TABS, achievements, countdown, daysSince, explainSpans, focusSpans, focusTotals, learningDayKey, learningDayStart, levelFor, xpToAdvance, QUEST_MIN_MS,
@@ -63,18 +64,18 @@ export function Odyssey() {
   ].sort((a, b) => b.day.localeCompare(a.day));
 
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
-      <div className="flex flex-wrap gap-[var(--space-md)]"><a href="#/xp">XP history</a><a href="#/ascension">View attribute growth</a><a href="#/settings">Game settings</a></div>
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+      <div className="flex flex-wrap items-center gap-[var(--space-md)] [&_a]:rounded-control [&_a]:bg-surface-raised [&_a]:px-[var(--space-md)] [&_a]:inline-flex [&_a]:items-center [&_a]:min-h-[var(--layout-target)]"><a href="#/xp">XP history</a><a href="#/ascension">View attribute growth</a><a href="#/settings">Game settings</a></div>
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-        <Panel title="Your profile">
+        <Panel icon={<Layers aria-hidden className="icon text-accent" />} className="euly-lead" title="Your profile">
           <LevelMeter level={lvl.level} into={lvl.intoLevel} needed={lvl.needed} />
           <p className="m-0">{lvl.intoLevel} of {lvl.needed} XP towards level {lvl.level + 1}</p>
-          <p className="m-0">Lifetime XP <span className="clock">{data.xp}</span></p>
+          <p className="m-0 euly-tile flex items-center justify-between gap-[var(--space-sm)]">Lifetime XP <span className="clock text-[length:var(--size-page)] text-accent">{data.xp}</span></p>
           <HowLevels xp={data.xp} level={lvl.level} />
           <p className="m-0 text-text-muted">{ach.some((a) => a.unlockedOn) ? `Title: ${[...ach].reverse().find((a) => a.unlockedOn)!.name}` : 'No title earned'}</p>
           <p className="m-0 text-text-muted text-[length:var(--size-caption)]">XP comes from credited focus time (the first 4 hours each learning day earn full XP, the next 4 hours half, then none) and finished quests (+10 daily, +30 weekly). Your level records activity. It says nothing about your worth.</p>
         </Panel>
-        <Panel title="XP by activity" description="Each activity's share of the XP above. Not a measure of skill.">
+        <Panel icon={<ChartColumn aria-hidden className="icon text-accent" />} title="XP by activity" description="Each activity's share of the XP above. Not a measure of skill.">
           {questTotal > 0 && <p className="m-0 flex justify-between"><span>Quests</span><a className="clock" href="#/xp?day=">{questTotal} XP</a></p>}
           {byActivity.size === 0 && questTotal === 0 ? <p className="m-0 text-text-muted">No XP yet.</p> : (
             <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
@@ -92,9 +93,9 @@ export function Odyssey() {
       </div>
       <Quests now={now} sessions={data.sessions} settled={facts.data.settled} off={facts.data.off} ledger={data.ledger} />
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-        <Panel title="Campaigns"><p className="m-0 text-text-muted">The Scholar, The Return and other campaigns arrive in a later update.</p></Panel>
+        <Panel icon={<Flag aria-hidden className="icon text-accent" />} title="Campaigns"><p className="m-0 text-text-muted">The Scholar, The Return and other campaigns arrive in a later update.</p></Panel>
         <ExamBosses now={now} />
-        <Panel title="Achievements">
+        <Panel icon={<Trophy aria-hidden className="icon text-accent" />} title="Achievements">
           <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
             {ach.map((a) => (
               <li key={a.key}>
@@ -104,7 +105,7 @@ export function Odyssey() {
             ))}
           </ul>
         </Panel>
-        <Panel title="Hall of fame">
+        <Panel icon={<Medal aria-hidden className="icon text-accent" />} title="Hall of fame">
           {hall.length === 0 ? <p className="m-0 text-text-muted">Your first recorded milestone will appear here.</p> : (
             <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
               {hall.map((h) => <li key={h.day + h.text}><span className="text-text-muted">{dayLabel(h.day)}</span> · {h.href ? <a href={h.href}>{h.text}</a> : h.text}</li>)}
@@ -147,13 +148,13 @@ function Quests({ now, sessions, settled, off, ledger }: { now: number; sessions
   const range = `${new Date(wk).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} to ${new Date(wkEnd).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, 04:00`;
   return (
     <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-      <Panel title="Daily quests" description="Today's learning day, until 04:00. Each finished quest adds its reward once, automatically.">
+      <Panel icon={<Target aria-hidden className="icon text-accent" />} title="Daily quests" description="Today's learning day, until 04:00. Each finished quest adds its reward once, automatically.">
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
           {item('session', latest ? `Latest: ${time(latest.endedAt!)}` : 'Sanctuary')}
           {item('evidence', 'Forge')}
         </ul>
       </Panel>
-      <Panel title="Weekly quests" description={`Monday to Monday: ${range}`}>
+      <Panel icon={<CalendarDays aria-hidden className="icon text-accent" />} title="Weekly quests" description={`Monday to Monday: ${range}`}>
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
           {item('focus-days', 'Sanctuary')}
           {item('topics', 'Reviews Euly sees in your tracker this week (Mark reviewed, or a review count or date that goes up)')}
@@ -170,7 +171,7 @@ function ExamBosses({ now }: { now: number }) {
   const today = londonDate(now);
   const title = (k: string) => SUBJECT_TABS.find((s) => s.key === k)?.title ?? k;
   return (
-    <Panel title="Exam bosses" description="Preparation counts topics reviewed in the last 28 days. It makes no prediction about marks.">
+    <Panel icon={<GraduationCap aria-hidden className="icon text-accent" />} title="Exam bosses" description="Preparation counts topics reviewed in the last 28 days. It makes no prediction about marks.">
       {!exams.data?.length ? <p className="m-0 text-text-muted">No exam dates recorded.</p> : (
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
           {exams.data.map((e) => {
@@ -333,7 +334,7 @@ function RecentXp({ rows, ledger: l, actName }: { rows: AwardRow[]; ledger: Ledg
     ...l.filter((e) => e.ruleId === QUEST_RULE.id).map((e) => ({ key: e.id, at: learningDayStart(Date.parse(`${e.period}T12:00:00Z`)) + 1, day: e.period, xp: e.units, text: `Quest · ${questName(e.sourceId.split(':')[0]!)}`, href: `#/xp?day=${e.period}&source=${QUEST_SOURCE[e.sourceId.split(':')[0]!] ?? 'quests'}` }))
   ].sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at).slice(0, 5);
   return (
-    <Panel title="Recent XP">
+    <Panel icon={<History aria-hidden className="icon text-accent" />} title="Recent XP">
       {items.length === 0 ? <p className="m-0 text-text-muted">No XP recorded yet. A finished Sanctuary session earns XP for its credited focus time.</p> : (
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
           {items.map((i) => <li key={i.key} className="flex flex-wrap justify-between gap-[var(--space-sm)]"><span><span className="clock">+{i.xp} XP</span> {i.text} <span className="text-text-muted">· {dayLabel(i.day)}</span></span><a href={i.href}>View calculation</a></li>)}
