@@ -14,7 +14,7 @@ test('Athlete: suggested tests, logging results, battery radar and table, record
     if (date) await log.getByLabel('Date').fill(date);
     await log.getByLabel(/^Result/).fill(value);
     await log.getByRole('button', { name: 'Save result' }).click();
-    await expect(log.getByRole('status')).toContainText(`Saved ${name}`);
+    await expect(log.getByRole('status')).toContainText(`Saved ${name}: ${value}`);
   };
   await save('Passing', '8', '2026-12-12');
   await save('First touch', '7');
@@ -38,14 +38,14 @@ test('Athlete: suggested tests, logging results, battery radar and table, record
 
   // Records: lower is better for the sprint.
   const records = page.getByRole('region', { name: 'Personal records' });
-  await expect(records.getByRole('row', { name: /Sprint 10 m 1\.92 s/ })).toBeVisible();
+  await expect(records.getByRole('listitem').filter({ hasText: 'Sprint 10 m' }).getByText('1.92 s')).toBeVisible();
   // Selecting an axis opens the test; a correction recalculates the record.
   await battery.getByRole('button', { name: /^Passing: 8\/10/ }).click();
   const hist = page.getByRole('region', { name: 'Passing results' });
   await hist.getByRole('button', { name: /^Correct result/ }).click();
   await hist.getByLabel('Result').fill('9');
   await hist.getByRole('button', { name: 'Save' }).click();
-  await expect(records.getByRole('row', { name: /Passing 9\/10/ })).toBeVisible();
+  await expect(records.getByRole('listitem').filter({ hasText: 'Passing' }).getByText('9/10')).toBeVisible();
   await expect(battery.getByRole('img', { name: /Passing 9\/10/ })).toBeVisible();
 
   // Board: add players with keyboard movement, an arrow, and the list editor; kept after reload.
@@ -73,9 +73,9 @@ test('Athlete: suggested tests, logging results, battery radar and table, record
   await prog.getByRole('button', { name: 'Save' }).click();
   await expect(prog.getByText('Acceleration · 4 × 10 m')).toBeVisible();
   const rec = page.getByRole('region', { name: 'Recovery' });
-  await expect(rec.getByText('No entry')).toBeVisible();
+  await expect(rec.getByText('No entry', { exact: true })).toBeVisible();
   await rec.getByRole('button', { name: 'Add entry' }).click();
-  await rec.getByLabel('Note').fill('Legs heavy; 10 min mobility');
+  await rec.getByLabel('Note', { exact: true }).fill('Legs heavy; 10 min mobility');
   await rec.getByRole('button', { name: 'Save entry' }).click();
   await expect(rec.getByText('Recovery: Legs heavy; 10 min mobility')).toBeVisible();
 
