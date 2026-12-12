@@ -1,3 +1,4 @@
+import './week-cells.css';
 // Chronos (design/screens/chronos.md): a realistic place in the week for the next topic or practice.
 // Calendar commitments are read-only; a planned block is an intention until the timer records it.
 // Google Calendar is written only from a named, confirmed preview (calendarWrite.ts).
@@ -90,7 +91,7 @@ export function Chronos() {
           </div>
         </div>
         <div className="period-heading flex flex-wrap items-center justify-between gap-[var(--space-md)]">
-          <h2 className="flex items-center gap-[var(--space-sm)]"><CalendarDays aria-hidden className="icon text-accent" />{dateLabel(days[0]!, false)} to {dateLabel(days[6]!)} · Europe/London</h2>
+          <h2 className="flex items-center gap-[var(--space-sm)]"><CalendarDays aria-hidden className="icon text-accent" />{dateLabel(days[0]!, false)} to {dateLabel(days[6]!)}{Intl.DateTimeFormat().resolvedOptions().timeZone !== 'Europe/London' && ' · Europe/London'}</h2>
           <div className="flex flex-wrap items-center gap-[var(--space-sm)]">
             <div role="group" aria-label="Chronos view" className="flex gap-[var(--space-xs)]">
               <Button aria-pressed={view === 'week'} variant={view === 'week' ? 'primary' : 'secondary'} onClick={() => setView('week')}>Week</Button>
@@ -159,7 +160,7 @@ function Suggestions({ now, onPlan, avail }: { now: number; onPlan: (p: Prefill)
           return (
             <li key={t.id} className="flex flex-col gap-[var(--space-xs)]">
               <span>{g.tab.title}{g.paper ? ` · ${g.paper.paper}, ${dateLabel(g.paper.date)}` : ''} · {t.ref} {t.name}</span>
-              <span className="text-text-muted text-[length:var(--size-caption)]">{why}</span>
+              <span className="text-text-muted text-[length:var(--size-caption)]">{r.score === null ? why : <>Priority {r.score}<span className="sr-only"> · {why}</span></>}</span>
               <Button className="self-start" onClick={() => onPlan({ title: `${g.tab.title}: ${t.ref} ${t.name}`.trim(), activityId: actFor(g.tab.title), source: { topicId: t.id, topicName: `${t.ref} ${t.name}`.trim(), subject: g.tab.key, why } })}>Find a slot</Button>
             </li>
           );
@@ -218,7 +219,7 @@ function BlockForm({ block, prefill, days, acts, busy, avail, intentions, onDone
   return (
     <section aria-labelledby="cf-h" className="rounded-panel border border-accent p-[var(--space-md)] flex flex-col gap-[var(--space-md)]">
       <h3 id="cf-h" ref={heading} tabIndex={-1} className="m-0">{block ? 'Edit block' : 'Plan a block'}</h3>
-      {source.why && <p className="m-0 text-text-muted">{source.topicName ?? source.skillName} · {source.why}</p>}
+      {source.why && <p className="m-0 text-text-muted">{source.topicName ?? source.skillName}<span className="sr-only"> · {source.why}</span></p>}
       <div className="grid gap-[var(--space-sm)] sm:grid-cols-2">
         <Field label="Title"><input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="Subject or activity">
@@ -311,10 +312,10 @@ function WeekItems({ view, days, events, blocks, known, selected, onOpen, acts }
       </li>
     );
   };
-  const empty = (d: string) => <p className="m-0 text-text-muted text-[length:var(--size-caption)]">{known ? 'No calendar commitments' : 'Availability unknown'}{blocks.some((b) => londonDateOf(b.startAt) === d) ? '' : ' · no plans'}</p>;
+  const empty = (d: string) => <p className="day-empty m-0 text-text-muted text-[length:var(--size-caption)]">{known ? 'No calendar commitments' : 'Availability unknown'}{blocks.some((b) => londonDateOf(b.startAt) === d) ? '' : ' · no plans'}</p>;
   if (view === 'week') {
     return (
-      <div className="week-board grid gap-[var(--space-sm)] sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7" aria-label="Week">
+      <div className="week-board calendar-cells grid gap-[var(--space-sm)] sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7" aria-label="Week">
         {days.map((d) => { const it = itemsFor(d); return (
           <section key={d} aria-label={weekdayLabel(d)} className="euly-tile min-w-0 flex flex-col gap-[var(--space-md)] rounded-control bg-surface-raised p-[var(--space-sm)]">
             <h3 className="text-accent text-[length:var(--size-caption)]">{weekdayLabel(d)}</h3>
@@ -359,8 +360,8 @@ function BlockDetail({ block: b, heading, facts, links, actName, onEdit, onClose
     <section aria-labelledby="cd-h" className="rounded-panel border border-border p-[var(--space-md)] flex flex-col gap-[var(--space-sm)]">
       <h3 id="cd-h" ref={heading} tabIndex={-1} className="m-0">{b.title}</h3>
       <p className="m-0">{weekdayLabel(londonDateOf(b.startAt))} · {hm(b.startAt)}–{hm(b.endAt)} {zoneOf(b.startAt)} · {b.activityId ? actName(b.activityId) : 'No activity'}</p>
-      {b.source.why && <p className="m-0 text-text-muted">{b.source.topicName ?? b.source.skillName} · {b.source.why}</p>}
-      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">{b.timing.mode === 'pomodoro' ? `${b.timing.rounds} × ${b.timing.focusMin} min focus · ${b.timing.shortBreak} min break${b.timing.longAfter ? ` · ${b.timing.longBreak} min after round ${b.timing.longAfter}` : ''}` : `${b.timing.focusMin} min focus`} · {Math.round(plannedFocusMs(segs) / MIN)} min planned</p>
+      {b.source.why && <p className="m-0 text-text-muted">{b.source.topicName ?? b.source.skillName}<span className="sr-only"> · {b.source.why}</span></p>}
+      <p className="m-0 text-text-muted text-[length:var(--size-caption)]"><span className="sr-only">{b.timing.mode === 'pomodoro' ? `${b.timing.rounds} × ${b.timing.focusMin} min focus · ${b.timing.shortBreak} min break${b.timing.longAfter ? ` · ${b.timing.longBreak} min after round ${b.timing.longAfter}` : ''}` : `${b.timing.focusMin} min focus`} · </span>{Math.round(plannedFocusMs(segs) / MIN)} min planned</p>
       <p className="m-0"><strong>{comparisonText(plannedFocusMs(segs), c, linked.size, awaiting)}</strong></p>
       {[...linked].length > 0 && (
         <ul className="m-0 pl-[var(--space-lg)]">{[...linked].map((s) => { const x = facts.sessions.find((y) => y.id === s); return <li key={s}>{x ? `${hm(x.startedAt)}–${x.endedAt ? hm(x.endedAt) : 'running'}` : 'Session'} <Button variant="link" onClick={() => void linkSession(s, null)}>Unlink</Button></li>; })}</ul>

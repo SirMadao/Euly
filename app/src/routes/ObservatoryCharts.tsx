@@ -1,3 +1,4 @@
+import './chart-panels.css';
 // Observatory charts (ChatGPT request 2026-12-12, references 18-observatory 1-5): data, calculations
 // and interactions only. Styling is deliberately plain and uses existing tokens; ChatGPT owns the final
 // visual pass. Every chart has a "View table" twin built from the same rows, and every figure comes from
@@ -115,7 +116,7 @@ function DayLanes({ spans, acts, sleep, now }: { spans: FocusSpan[]; acts: Activ
         <Table caption={`Lanes for ${dayLabel(key)}`} head={['Lane', 'Total', 'Entries', 'Source']} rows={lanes.map((l) => [l.name, duration(l.total), String(l.count), l.note ?? 'Credited sessions'])} />
       ) : (
         <div className="flex flex-col gap-[var(--space-sm)]">
-          <Axis />
+          <div className="day-axis"><Axis /></div>
           {lanes.map((l) => (
             <div key={l.name} className="obs-lane grid gap-[var(--space-sm)] items-center" style={{ gridTemplateColumns: '6rem 1fr 6rem' }}>
               <span>{l.name}</span>
@@ -267,7 +268,7 @@ function Heatmap({ spans, now }: { spans: FocusSpan[]; now: number }) {
           ))}
         </div>
       </div>
-      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Less → more: shades rank each active day against the others in the year.</p>
+      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Less → more<span className="sr-only">. Shades rank each active day against the others in the year.</span></p>
       {r.out}
     </section>
   );
@@ -367,11 +368,12 @@ function MonthlyDevelopment({ spans, acts, now }: { spans: FocusSpan[]; acts: Ac
         <>
           <div role="group" aria-label="Show or hide lines" className="flex flex-wrap gap-[var(--space-sm)]">
             {keys.map((k) => (
-              <button key={k} type="button" aria-pressed={!hidden.has(k)} onClick={() => toggle(k)} className="obs-legend inline-flex items-center gap-[var(--space-xs)]" style={{ opacity: hidden.has(k) ? 0.45 : 1 }}>
+              <button key={k} type="button" aria-pressed={!hidden.has(k)} onClick={() => toggle(k)} className="obs-legend inline-flex items-center gap-[var(--space-xs)]">
                 <span aria-hidden className="inline-block w-3 h-3 rounded-full" style={{ background: n.colour(k) }} />{n.label(k)}
               </button>
             ))}
           </div>
+          <div className="trend-frame">
           <svg viewBox={`0 0 ${W} ${H}`} className="obs-lines w-full h-auto" role="img" aria-label="Hours per month line chart; use the points or View table for values">
             {[0, 0.5, 1].map((f) => (
               <g key={f}><line x1={L} x2={W - Rp} y1={T + (H - T - B) * (1 - f)} y2={T + (H - T - B) * (1 - f)} stroke="var(--surface-raised)" />
@@ -385,6 +387,7 @@ function MonthlyDevelopment({ spans, acts, now }: { spans: FocusSpan[]; acts: Ac
               </g>
             ))}
           </svg>
+          </div>
           {r.out}
         </>
       )}

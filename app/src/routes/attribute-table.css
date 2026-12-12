@@ -1,0 +1,21 @@
+.ascension-view .attribute-ranks .obs-table {
+  border-collapse: separate;
+  border-spacing: 0 var(--space-sm);
+}
+.attribute-ranks .obs-table thead th { font-size: var(--size-caption); }
+.attribute-ranks .obs-table tbody th { font-weight: var(--weight-semibold); }
+.attribute-ranks .obs-table tbody td:nth-child(2) { color: var(--accent); font-family: var(--font-heading); font-weight: var(--weight-semibold); }
+.attribute-ranks .obs-table tbody td:nth-child(5) { color: var(--success); }
+@media (min-width: 480px) {
+  .attribute-ranks .obs-table tbody :is(th, td) {
+    background: linear-gradient(color-mix(in srgb, var(--accent) 9%, transparent), color-mix(in srgb, var(--accent) 3%, transparent));
+    border-block: 1px solid var(--glass-line, var(--surface-raised));
+    vertical-align: middle;
+  }
+  .attribute-ranks tbody th { border-radius: 12px 0 0 12px; padding-left: var(--space-lg); }
+  .attribute-ranks tbody td:last-child { border-radius: 0 12px 12px 0; padding-right: var(--space-lg); }
+}
+@media (max-width: 479px) {
+  .attribute-ranks tbody tr { margin-bottom: var(--space-md); border: 1px solid var(--glass-line, var(--border)); border-radius: 12px; }
+  :root body .ascension-view .attribute-ranks .obs-table tbody tr :is(th, td) { padding: var(--space-sm); text-align: right; }
+}
