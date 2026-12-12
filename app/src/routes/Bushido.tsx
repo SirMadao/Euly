@@ -1,3 +1,4 @@
+import { nightSky } from '../ui/NightSky';
 // Bushido (design/screens/bushido.md): principles, commitments and reflections in Dan's words.
 // Dan decides what an experience meant. Nothing here earns XP, completes a quest, builds a streak
 // or grows an attribute, and the screen works the same with gamification off.
@@ -52,7 +53,7 @@ export function Bushido() {
   );
 
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night bushido-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
         <a href="#/mission">Back to Mission Control</a>
         <div className="flex flex-wrap gap-[var(--space-xs)]">
@@ -62,7 +63,18 @@ export function Bushido() {
       </div>
       {msg && <p role="status" className="m-0 text-text-muted">{msg}</p>}
       {empty && !sel && (
-        <Panel icon={<Compass aria-hidden className="icon text-accent" />} className="euly-lead euly-hero items-center text-center justify-center min-h-[17rem] [&_header>div]:flex-col" title="What’s one thing you’d like to follow through on?">
+        <Panel icon={<Compass aria-hidden className="icon text-accent" />} className="scene onboarding journal-intro justify-center min-h-[17rem]" title="What’s one thing you’d like to follow through on?">
+          {nightSky}
+      <svg aria-hidden="true" className="illustration gate" viewBox="0 0 400 300" fill="none">
+        <path fill="#100d26" d="M30 260 102 233 160 240 199 227 262 236 331 243 400 275V300H0Z"/>
+        <path fill="#251333" stroke="#f3b9fb" strokeWidth="1.5" d="M103 55H124L114 245H87ZM276 55H297L313 245H286Z"/>
+        <path fill="#150f29" d="M74 75H136V85H74ZM264 75H326V85H264ZM183 67H217V121H183ZM52 105H348V120H52Z"/>
+        <path fill="#180e29" stroke="#ffbef4" strokeWidth="2" d="M17 23Q200 65 383 23L357 53Q200 87 43 53Z"/>
+        <path d="M40 55Q200 89 360 55M58 106H343" stroke="#ec7f99" strokeWidth="4"/>
+        <path d="M115 122Q200 172 285 122" stroke="#251432" strokeWidth="5"/>
+        <path d="M143 136l-3 10 4 1-4 8 6 1-3 6M255 136l3 10-4 1 4 8-6 1 3 6M184 145v9h4l-4 8h4v8M217 145v9h-4l4 8h-4v8" stroke="#fff3db" strokeWidth="3"/>
+        <path d="M168 240H232M160 247H240M152 256H248M139 268H261M121 284H279" stroke="#ac83ce" strokeWidth="4"/>
+      </svg>
           <div className="flex flex-wrap gap-[var(--space-sm)]">
             <Button id="bushido-empty-commit" variant="primary" onClick={() => open({ kind: 'new-commitment', principleId: null }, 'bushido-empty-commit')}>Write a commitment</Button>
             <Button id="bushido-empty-principle" onClick={() => open({ kind: 'new-principle' }, 'bushido-empty-principle')}>Add a principle</Button>
