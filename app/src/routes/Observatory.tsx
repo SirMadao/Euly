@@ -178,7 +178,7 @@ function TimePanel({ period, now, facts, activities, studios }: { period: Period
   const dayRows = period.kind === 'day' ? rowsFor(buckets[0]!) : [];
   return (
     <Panel icon={<Timer aria-hidden className="icon text-accent" />} className="euly-lead" title="Time recorded" description="Sanctuary · credited focus time, breaks excluded, each minute counted once">
-      <div className="flex flex-wrap gap-[var(--space-xl,2rem)]">
+      <div className="recorded-metrics flex flex-wrap gap-[var(--space-xl,2rem)]">
         <Metric label="Study" value={duration(tot.study)} />
         <Metric label="Practice" value={duration(tot.practice)} />
         <Metric label="Total" value={duration(tot.study + tot.practice)} />
@@ -500,7 +500,7 @@ export function Observatory() {
   if (d.error) return <Alert>Observatory couldn't read your records: {d.error}</Alert>;
   if (!d.ready) return <div className="flex flex-col gap-[var(--space-lg)]"><Tabs current="overview" /><p className="text-text-muted">Loading…</p></div>;
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-lg)]">
+    <div className="euly-view euly-night observatory-view flex flex-col gap-[var(--space-lg)]">
       <Tabs current="overview" />
       <PeriodBar p={p} now={now} terms={d.terms} />
       {p.period && (
