@@ -174,13 +174,15 @@ function BoardPanel({ board }: { board: Board }) {
   const [b, setB] = useState(board);
   const ref = useRef(board);
   ref.current = b;
-  const written = useRef(JSON.stringify(board));
-  useEffect(() => { const j = JSON.stringify(board); if (j !== written.current) { written.current = j; setB(board); } }, [board]);
+  // Every value written here; a stored board equal to one of them is this window's own save
+  // coming back (possibly an older one, after a quicker newer change), so it never replaces the local copy.
+  const written = useRef(new Set([JSON.stringify(board)]));
+  useEffect(() => { const j = JSON.stringify(board); if (!written.current.has(j)) { written.current = new Set([j]); setB(board); } }, [board]);
   const svg = useRef<SVGSVGElement>(null);
   const drag = useRef<string | null>(null);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const persist = (next: Board) => { ref.current = next; setB(next); written.current = JSON.stringify(next); void setMeta(BOARD, written.current); };
+  const persist = (next: Board) => { ref.current = next; setB(next); const j = JSON.stringify(next); written.current.add(j); void setMeta(BOARD, j); };
   const update = (f: (cur: Board) => Board) => persist(f(ref.current));
   const moved = (cur: Board, id: string, x: number, y: number): Board => ({ ...cur, players: cur.players.map((p) => (p.id === id ? { ...p, x: clampPos(x), y: clampPos(y) } : p)) });
   const add = (side: 'us' | 'them') => update((cur) => {
