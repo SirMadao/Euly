@@ -43,7 +43,7 @@ export function Rhythm() {
     return <ManageRoutines startNew={managing === 'new'} plans={plans.data} activities={acts.data} day={day} onDone={(m) => { setManaging(false); if (m) setMsg(m); requestAnimationFrame(() => manageButton.current?.focus()); }} />;
   }
   return (
-    <div className="euly-view euly-night rhythm-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud rhythm-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
         <a href="#/cockpit">Back to Cockpit</a>
         <div className="flex flex-wrap gap-[var(--space-xs)]" role="group" aria-label="Day">
