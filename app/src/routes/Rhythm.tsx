@@ -1,6 +1,7 @@
 // Rhythm (design/screens/rhythm.md): sleep, wake and routines in one daily view. Each record says
 // how Euly knows it: Dan's entry or check-in, or settled credited Sanctuary time. Rest and blank
 // days are never failures; there is no streak or success rate.
+import { CalendarDays, History, Moon, Sunrise } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   WEEKDAYS, daySummary, learningDayKey, newId, nights, plansOn, stepRule, stepState, wakeBeforeBed, wallTime,
@@ -41,7 +42,7 @@ export function Rhythm() {
     return <ManageRoutines startNew={managing === 'new'} plans={plans.data} activities={acts.data} day={day} onDone={(m) => { setManaging(false); if (m) setMsg(m); requestAnimationFrame(() => manageButton.current?.focus()); }} />;
   }
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
         <a href="#/cockpit">Back to Cockpit</a>
         <div className="flex flex-wrap gap-[var(--space-xs)]" role="group" aria-label="Day">
@@ -51,14 +52,14 @@ export function Rhythm() {
         </div>
       </div>
       {msg && <p role="status" className="m-0 text-text-muted">{msg}</p>}
-      <Panel title={longDay(day)} description={isRest ? 'Rest day' : todays.length ? 'Routine day' : 'Nothing planned'}
+      <Panel icon={<CalendarDays aria-hidden className="icon text-accent" />} className="euly-lead lg:grid! lg:grid-cols-[1fr_auto_auto] lg:items-center" title={longDay(day)} description={isRest ? 'Rest day' : todays.length ? 'Routine day' : 'Nothing planned'}
         actions={<Button ref={manageButton} onClick={() => setManaging('list')}>Manage routines</Button>}>
         <RestControl day={day} isRest={isRest} plans={todays} onDone={setMsg} />
       </Panel>
-      <div className="grid gap-[var(--space-xl)] lg:grid-cols-[2fr_1fr]">
+      <div className="grid gap-[var(--space-xl)] lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
         <div className="flex flex-col gap-[var(--space-xl)]">
           {plans.data.length === 0 ? (
-            <Panel title="What belongs in your morning?">
+            <Panel icon={<Sunrise aria-hidden className="icon text-accent" />} className="euly-hero min-h-[16rem]" title="What belongs in your morning?">
               <p className="m-0">Make a routine of a few steps. Each step is either something you mark as done, or time on a Sanctuary activity.</p>
               <div className="flex flex-wrap gap-[var(--space-sm)]"><Button variant="primary" onClick={() => setManaging('new')}>Create routine</Button><a href="#sleep" className="self-center">Record sleep or wake</a></div>
             </Panel>
@@ -173,7 +174,7 @@ const instant = (v: { date: string; time: string; pick: number | null }): number
 function SleepPanel({ day, onMsg }: { day: string; onMsg: (m: string) => void }) {
   const entries = useLive(listSleep);
   const [editing, setEditing] = useState<SleepNight | 'new' | null>(null);
-  if (!entries.data) return <Panel title="Sleep and wake"><p className="m-0 text-text-muted">Loading…</p></Panel>;
+  if (!entries.data) return <Panel icon={<Moon aria-hidden className="icon text-accent" />} title="Sleep and wake"><p className="m-0 text-text-muted">Loading…</p></Panel>;
   const list = nights(entries.data).filter((n) => n.day === day);
   return (
     <Panel title="Sleep and wake" description="Entered by you · times in Europe/London">
@@ -233,7 +234,7 @@ function RecentDays({ today, plans, rest, onOpen }: { today: string; plans: Rout
   const facts = useLive(() => rhythmFacts(Date.now()), [today]);
   const days = Array.from({ length: 7 }, (_, i) => shift(today, -i - 1)).filter((d) => d >= from);
   return (
-    <Panel title="Recent days">
+    <Panel icon={<History aria-hidden className="icon text-accent" />} title="Recent days">
       {!checks.data || !sleep.data || !facts.data ? <p className="m-0 text-text-muted">Loading…</p> : (
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
           {days.map((d) => {
@@ -244,7 +245,7 @@ function RecentDays({ today, plans, rest, onOpen }: { today: string; plans: Rout
               done: p.steps.filter((s) => stepState(s, d, done.has(`${p.routineId}/${s.key}`), facts.data!.spans, null).kind === 'done').length
             }));
             const hasEntries = sleep.data!.some((e) => learningDayKey(e.at) === d);
-            return <li key={d}><button type="button" className="text-left min-h-[var(--layout-target)] bg-transparent border-0 p-0 text-accent cursor-pointer underline" onClick={() => onOpen(d)}>{shortDay(d)}</button> · {daySummary(rest.has(d), parts, hasEntries)}</li>;
+            return <li key={d} className="rounded-control bg-surface-raised px-[var(--space-md)] tabular-nums"><button type="button" className="text-left min-h-[var(--layout-target)] bg-transparent border-0 p-0 text-accent cursor-pointer underline" onClick={() => onOpen(d)}>{shortDay(d)}</button> · {daySummary(rest.has(d), parts, hasEntries)}</li>;
           })}
         </ul>
       )}
