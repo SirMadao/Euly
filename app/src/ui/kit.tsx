@@ -1,11 +1,15 @@
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from 'react';
 
-export function Panel({ title, description, children, actions, className = '', style }: { title?: string; description?: string; children?: ReactNode; actions?: ReactNode; className?: string; style?: CSSProperties }) {
+export function Panel({ title, description, children, actions, className = '', style, icon, aside }: { title?: string; description?: string; children?: ReactNode; actions?: ReactNode; className?: string; style?: CSSProperties; icon?: ReactNode; aside?: ReactNode }) {
   return (
     <section aria-label={title} style={style} className={`panel rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-col gap-[var(--space-md)] ${className}`}>
       {title && (
         <header>
-          <h2>{title}</h2>
+          <div className="flex items-center gap-[var(--space-sm)]">
+            {icon}
+            <h2 className="flex-1">{title}</h2>
+            {aside}
+          </div>
           {description && <p className="text-text-muted text-[length:var(--size-caption)] m-0">{description}</p>}
         </header>
       )}

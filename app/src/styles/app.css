@@ -116,3 +116,58 @@ dialog::backdrop { background: rgb(0 0 0 / 0.4); }
 .seg > button { min-height: var(--layout-target); padding: 0 var(--space-lg); border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font: inherit; }
 .seg > button:hover { color: var(--text); background: var(--surface-raised); }
 .seg > button[aria-current] { background: var(--accent); color: var(--on-accent); }
+
+/* ── Visual v3 fidelity (Dan, 2026-12-12): Cockpit style gets depth, glass and glow; Minimal stays flat. ── */
+:root:not([data-style='minimal']) body {
+  background:
+    radial-gradient(1100px 560px at 88% -12%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 62%),
+    radial-gradient(900px 520px at -8% 108%, color-mix(in srgb, var(--subject-violet) 9%, transparent), transparent 60%),
+    var(--canvas);
+  background-attachment: fixed;
+}
+:root:not([data-style='minimal']) .panel {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 90%, var(--text) 4%), var(--surface) 70%);
+  border-color: color-mix(in srgb, var(--border) 30%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 7%, transparent), 0 10px 28px rgb(0 0 0 / 0.16);
+}
+:root:not([data-style='minimal']) aside { background: color-mix(in srgb, var(--surface) 82%, transparent); backdrop-filter: blur(16px); }
+/* The live session alone gets the light (visual-v3: "The active session gets the light"). */
+.live {
+  border-color: var(--accent) !important;
+  background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 12%, var(--surface)) 0%, var(--surface) 55%, color-mix(in srgb, var(--subject-violet) 7%, var(--surface)) 100%) !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent), 0 0 32px color-mix(in srgb, var(--accent) 24%, transparent), inset 0 1px 0 color-mix(in srgb, var(--text) 9%, transparent) !important;
+}
+:root[data-style='minimal'] .live { box-shadow: none !important; background: var(--surface) !important; }
+.glow-text { text-shadow: 0 0 28px color-mix(in srgb, var(--accent) 28%, transparent); }
+:root[data-style='minimal'] .glow-text { text-shadow: none; }
+:root[data-style='minimal'] .ring-halo { display: none; }
+.tile { display: grid; place-items: center; flex-shrink: 0; width: 4rem; height: 4rem; border-radius: 16px; font-size: var(--size-section); font-weight: var(--weight-semibold); color: var(--canvas);
+  background: linear-gradient(140deg, var(--tile, var(--accent)), color-mix(in srgb, var(--tile, var(--accent)) 62%, var(--canvas)));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 6px 18px color-mix(in srgb, var(--tile, var(--accent)) 30%, transparent); }
+.tile-sm { width: 2.25rem; height: 2.25rem; border-radius: 10px; font-size: var(--size-caption); }
+.dot-live { width: 0.625rem; height: 0.625rem; border-radius: 999px; background: var(--success); box-shadow: 0 0 10px var(--success); animation: euly-pulse 2s ease-in-out infinite; }
+@keyframes euly-pulse { 50% { opacity: 0.45; } }
+.btn-glow { box-shadow: 0 6px 22px color-mix(in srgb, var(--accent) 35%, transparent); }
+:root[data-style='minimal'] .btn-glow { box-shadow: none; }
+.badge { display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 var(--space-sm); border-radius: var(--radius-control); font-size: var(--size-caption); }
+.xp-bar { height: 0.625rem; border-radius: 999px; background: var(--xp-track); overflow: hidden; }
+.xp-bar > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--xp-fill), var(--accent)); box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 40%, transparent); transition: width var(--motion-state); }
+/* Timeline lanes */
+.tl { position: relative; }
+.tl-lane { position: relative; height: 2.5rem; border-radius: var(--radius-control); background: color-mix(in srgb, var(--canvas) 55%, transparent); }
+.tl-block { position: absolute; top: 3px; bottom: 3px; border-radius: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 var(--space-sm); display: flex; align-items: center; font-size: var(--size-caption); font-weight: var(--weight-medium); color: var(--canvas); }
+.tl-now { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
+.tl-now::before { content: ''; position: absolute; top: -5px; left: -4px; width: 10px; height: 10px; border-radius: 999px; background: var(--accent); }
+.day-cell { border-radius: var(--radius-control); border: var(--layout-stroke) solid color-mix(in srgb, var(--border) 35%, transparent); padding: var(--space-sm) var(--space-md); background: color-mix(in srgb, var(--canvas) 40%, transparent); }
+.day-cell[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 25%, transparent); }
+/* Sanctuary ring clock */
+.ring-clock { position: relative; display: grid; place-items: center; width: min(24rem, 80vw); aspect-ratio: 1; }
+.ring-clock > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.seg-icons > label { gap: var(--space-sm); }
+@media (prefers-reduced-motion: reduce) { .dot-live { animation: none; } .xp-bar > span { transition: none; } }
+@media (forced-colors: active) {
+  .live, .tile, .btn-glow, .day-cell[aria-current], .tl-now { box-shadow: none !important; }
+  .glow-text { text-shadow: none; }
+  .tl-block { forced-color-adjust: none; border: 1px solid CanvasText; }
+  .ring-halo { display: none; }
+}
