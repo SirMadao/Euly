@@ -3,7 +3,6 @@ import { BackupDue } from './ui/BackupDue';
 import { Cockpit } from './routes/Cockpit';
 import { Sanctuary } from './routes/Sanctuary';
 import { Settings } from './routes/Settings';
-import { Inbox } from './routes/Inbox';
 import { Academy } from './routes/Academy';
 import { Forge } from './routes/Forge';
 import { Athena } from './routes/Athena';
@@ -40,13 +39,23 @@ const ROUTES: Route[] = [
   { id: 'rhythm', title: 'Rhythm', heading: 'Rhythm', render: () => <Rhythm />, nav: true, icon: Moon, group: 'Lifestyle' },
   { id: 'odyssey', title: 'Odyssey', heading: 'Odyssey', render: () => <Odyssey />, nav: true, icon: MapIcon, group: 'Progression' },
   { id: 'observatory', title: 'Observatory', heading: 'Observatory', render: () => <Observatory />, nav: true, icon: Telescope, group: 'Intelligence' },
-  { id: 'review', title: 'Review session', heading: 'Review session', render: () => <ReviewSession />, nav: false, icon: Timer, parent: 'sanctuary' },
-  { id: 'observatory-charts', title: 'Observatory', heading: 'Charts', render: () => <ObservatoryCharts />, nav: false, icon: Telescope, parent: 'observatory' },
-  { id: 'weekly-review', title: 'Observatory', heading: 'Weekly review', render: () => <WeeklyReview />, nav: false, icon: Telescope, parent: 'observatory' },
-  { id: 'xp', title: 'XP history', heading: 'XP history', render: () => <XpHistory />, nav: false, icon: TrendingUp, parent: 'odyssey' },
-  { id: 'inbox', title: 'Inbox', heading: 'Inbox', render: () => <Inbox />, nav: false, icon: InboxIcon },
+  { id: 'review', title: 'Review session', heading: 'Review session', render: () => <Night name="review"><ReviewSession /></Night>, nav: false, icon: Timer, parent: 'sanctuary' },
+  { id: 'observatory-charts', title: 'Charts', heading: 'Charts', render: () => <ObservatoryCharts />, nav: false, icon: Telescope, parent: 'observatory' },
+  { id: 'weekly-review', title: 'Weekly review', heading: 'Weekly review', render: () => <WeeklyReview />, nav: false, icon: Telescope, parent: 'observatory' },
+  { id: 'xp', title: 'XP history', heading: 'XP history', render: () => <Night name="xp"><XpHistory /></Night>, nav: false, icon: TrendingUp, parent: 'odyssey' },
+  { id: 'inbox', title: 'Inbox', heading: 'Inbox', render: () => <InboxRedirect />, nav: false, icon: InboxIcon },
   { id: 'settings', title: 'Settings', heading: 'Settings', render: () => <Settings />, nav: false, icon: SettingsIcon }
 ];
+
+/** Theme wrapper for screens whose component doesn't render its own view container. */
+function Night({ name, children }: { name: string; children: ReactNode }) {
+  return <div className={`euly-view euly-night ${name}-view flex flex-col gap-[var(--space-xl)]`}>{children}</div>;
+}
+/** The Inbox lives in Cortex now; the old address still works. */
+function InboxRedirect() {
+  useEffect(() => { location.replace('#/cortex?view=inbox'); }, []);
+  return <p className="text-text-muted">Opening the Inbox in Cortex…</p>;
+}
 
 function useRoute(): Route {
   const get = () => ROUTES.find((r) => `#/${r.id}` === location.hash.split('?')[0]) ?? ROUTES[0]!;
