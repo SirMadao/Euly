@@ -76,3 +76,48 @@
   .observatory-charts :is(.obs-lines,.obs-track .obs-bar,.obs-heat) { animation: hud-reveal .6s ease-out; }
   .observatory-charts .obs-donut svg { animation: hud-sweep .55s ease-out; }
 }
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] main .observatory-charts {
+    .panel:has(.obs-track) .obs-axis { color: var(--accent); margin-bottom: 6px; }
+    .grid:has(> .obs-track):not(.obs-lane) {
+      min-height: 24px;
+      padding-block: 3px;
+      font: 400 var(--size-caption)/1.4 var(--font-clock);
+      color: var(--text-muted);
+      border-bottom: 1px solid #132137;
+    }
+    .grid:has(> .obs-track:empty) .obs-track {
+      height: 6px !important;
+      background: repeating-linear-gradient(90deg,#294259 0 1px,transparent 1px calc(100% / 6)), #101b2a !important;
+    }
+    .grid:has(> .obs-track:not(:empty)) {
+      color: var(--text);
+      background: linear-gradient(90deg,#093148,transparent 65%);
+      box-shadow: inset 2px 0 var(--accent);
+    }
+    .grid:has(> .obs-track) > span:first-child { padding-left: 8px; }
+    .grid:has(> .obs-track:not(:empty)) .clock { color: var(--accent); }
+    .grid:has(> .obs-track):hover { background-color: #10243a; }
+    .panel:has(.obs-donut) > div:has(> .seg) { justify-content: space-between; gap: 12px; }
+    div:has(> .obs-donut) {
+      justify-content: center;
+      padding: clamp(12px,2vw,28px);
+      gap: clamp(18px,4vw,64px);
+      background: radial-gradient(circle at 10% 50%,#0d2536,transparent 38%),#050c16;
+      border: 1px solid var(--glass-line);
+    }
+    .obs-donut { flex-shrink: 0; outline: 1px solid #36566f; outline-offset: 5px; }
+    .obs-donut circle { stroke-width: 8; }
+    .obs-donut + ul { gap: 16px; min-width: min(100%,14rem); }
+    .obs-donut + ul > li.flex-col { gap: 9px; }
+    .obs-donut + ul > li.flex-col > span:last-child {
+      height: 10px;
+      border-radius: 1px;
+      mask-image: repeating-linear-gradient(90deg,black 0 10px,transparent 10px 12px);
+    }
+    section:has(> div > .obs-heat) { border-top: 1px solid var(--glass-line); padding-top: 20px; margin-top: 10px; }
+    section:has(.obs-heat) h3 { font: var(--hud-label); text-transform: uppercase; color: var(--amber); letter-spacing: .15em; }
+    .obs-heat { width: 100%; min-width: max-content; }
+  }
+}

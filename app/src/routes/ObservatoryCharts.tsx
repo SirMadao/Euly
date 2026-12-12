@@ -260,7 +260,7 @@ function Heatmap({ spans, now }: { spans: FocusSpan[]; now: number }) {
       </div>
       <p className="m-0 text-text-muted">{h.activeDays} active day{h.activeDays === 1 ? '' : 's'} · {duration(h.total)}</p>
       <div className="overflow-x-auto">
-        <div role="grid" aria-label={`Focus per day in ${year}`} className="obs-heat grid gap-[2px]" style={{ gridTemplateRows: 'repeat(7, 11px)', gridTemplateColumns: `repeat(${weeks}, 11px)`, gridAutoFlow: 'column' }}>
+        <div role="grid" aria-label={`Focus per day in ${year}`} className="obs-heat grid gap-[2px]" style={{ gridTemplateRows: 'repeat(7, 11px)', gridTemplateColumns: `repeat(${weeks}, minmax(11px, 1fr))`, gridAutoFlow: 'column' }}>
           {h.cells.map((c) => (
             <span key={c.key} role="gridcell" {...(c.key <= todayKey ? r.bind(`${dayLabel(c.key)} ${c.key.slice(0, 4)}: ${c.ms ? duration(c.ms) : 'no focus'}`) : { 'aria-label': `${dayLabel(c.key)}: future` })}
               data-level={c.level} className="obs-heat-cell rounded-[2px]"
