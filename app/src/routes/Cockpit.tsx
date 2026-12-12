@@ -1,3 +1,4 @@
+import './flight.css';
 import { dialMarks } from '../ui/DialMarks';
 import { nightSky } from '../ui/NightSky';
 import './workspace.css';
@@ -49,19 +50,46 @@ export function Cockpit() {
   const spans = useMemo(() => (today.data ? allocate(focusSpans(today.data.intervals, dayStart, dayEnd, now)) : []), [today.data, dayStart, dayEnd, Math.floor(now / 30_000)]);
 
   return (
-    <div className="euly-view euly-night cockpit-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud cockpit-view flex flex-col gap-[var(--space-xl)]">
       <PendingReviews />
-      {/* Hero row: clock beside the learning-day timeline (planned calendar above, credited focus below). */}
-      <div className="grid gap-[var(--space-xl)] lg:grid-cols-[minmax(18rem,2fr)_minmax(0,3fr)]">
+      <div className="flight-stats grid gap-[var(--space-md)]">
         <Panel className="scene time-view justify-center">
+          <h2 className="hud-label">Now</h2>
           {nightSky}
           <div aria-hidden className="time-orbit">{dialMarks}</div>
           <p className="m-0 flex items-center gap-[var(--space-sm)]"><CalendarDays aria-hidden className="icon icon-sm" />{dateLabel}</p>
           <p className="m-0 clock glow-text text-[length:clamp(var(--size-clock-compact),15vw,var(--size-clock))] tracking-tight leading-none font-[number:var(--weight-semibold)]" aria-label={`Time ${nowLabel}`}>{nowLabel}</p>
           {londonParts(now).h < 4 && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Still {dateLabel}'s learning day · resets at 04:00</p>}
         </Panel>
-        <Timeline now={now} spans={spans} colourOf={colourOf} />
+        <Panel className="hud-level"
+          title={game.data === false || !xp.data ? "Today's totals" : `Level ${xp.data.level}`}
+          icon={<Layers aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}
+          actions={<span className="flex flex-wrap gap-[var(--space-md)]"><a href="#/odyssey" className="text-accent">Open Odyssey</a><a href="#/observatory" className="text-accent">View Observatory</a></span>}
+        >
+          {game.data !== false && xp.data && xp.data.needed > 0 && (
+            <a href="#/odyssey" className="level-meter no-underline text-text flex flex-col gap-[var(--space-sm)]" aria-label={`Open Odyssey. Level ${xp.data.level}, ${xp.data.intoLevel} of ${xp.data.needed} XP`}>
+              <div className="level-dial" aria-hidden="true">
+                {dialMarks}
+                <svg viewBox="0 0 100 100" fill="none" strokeWidth="5">
+                  <circle cx="50" cy="50" r="36" stroke="var(--glass-ink)" />
+                  <circle cx="50" cy="50" r="36" stroke="currentColor" pathLength={xp.data.needed} strokeDasharray={`${xp.data.intoLevel} ${xp.data.needed}`} transform="rotate(-90 50 50)" />
+                </svg>
+                <span>{xp.data.level}</span>
+              </div>
+              <p className="m-0 clock text-[length:var(--size-section)]">{xp.data.intoLevel} <span className="text-text-muted">/ {xp.data.needed} XP</span></p>
+              <div className="xp-bar" aria-hidden><span style={{ width: `${Math.min(100, (xp.data.intoLevel / xp.data.needed) * 100)}%` }} /></div>
+            </a>
+          )}
+        </Panel>
+        <section className="hud-tile focus-stats"><h2 className="hud-label">Focus today</h2>
+          <div className="focus-totals">
+            <div><p className="focus-label m-0 text-text-muted text-[length:var(--size-caption)]">Study today</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.study) : '…'}</p></div>
+            <div><p className="focus-label m-0 text-text-muted text-[length:var(--size-caption)]">Practice today</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.practice) : '…'}</p></div>
+          </div>
+          <a href="#/rhythm" className="text-accent text-[length:var(--size-caption)]">Open Rhythm</a>
+        </section>
       </div>
+      <Timeline now={now} spans={spans} colourOf={colourOf} />
 
       {/* The live session: the only element with the active light. */}
       <section aria-label={running ? 'Current session' : 'No active session'} className={`panel current-session euly-lead rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap items-center gap-[var(--space-xl)] ${running ? 'live' : ''}`}>
@@ -87,41 +115,16 @@ export function Cockpit() {
         <a href="#/sanctuary" className="btn-link btn-glow bg-accent border-accent gap-[var(--space-sm)]" style={{ color: 'var(--on-accent)' }}><Timer aria-hidden className="icon icon-sm" />{running ? 'Open Sanctuary' : 'Choose an activity'}</a>
       </section>
 
-      <div className="today-panels grid gap-[var(--space-xl)] lg:grid-cols-3">
-        <MissionSummary now={now} />
+      <div className="today-panels grid gap-[var(--space-xl)]">
+        <div className="next-actions hud-tile"><h2 className="hud-label">Next actions</h2><MissionSummary now={now} /></div>
         <CalendarPanel now={now} />
-        <Panel
-          title={game.data === false || !xp.data ? "Today's totals" : `Level ${xp.data.level}`}
-          icon={<Layers aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}
-          actions={<span className="flex flex-wrap gap-[var(--space-md)]"><a href="#/odyssey" className="text-accent">Open Odyssey</a><a href="#/observatory" className="text-accent">View Observatory</a></span>}
-        >
-          {game.data !== false && xp.data && xp.data.needed > 0 && (
-            <a href="#/odyssey" className="level-meter no-underline text-text flex flex-col gap-[var(--space-sm)]" aria-label={`Open Odyssey. Level ${xp.data.level}, ${xp.data.intoLevel} of ${xp.data.needed} XP`}>
-              <div className="level-dial" aria-hidden="true">
-                {dialMarks}
-                <svg viewBox="0 0 100 100" fill="none" strokeWidth="5">
-                  <circle cx="50" cy="50" r="36" stroke="var(--glass-ink)" />
-                  <circle cx="50" cy="50" r="36" stroke="currentColor" pathLength={xp.data.needed} strokeDasharray={`${xp.data.intoLevel} ${xp.data.needed}`} transform="rotate(-90 50 50)" />
-                </svg>
-                <span>{xp.data.level}</span>
-              </div>
-              <p className="m-0 clock text-[length:var(--size-section)]">{xp.data.intoLevel} <span className="text-text-muted">/ {xp.data.needed} XP</span></p>
-              <div className="xp-bar" aria-hidden><span style={{ width: `${Math.min(100, (xp.data.intoLevel / xp.data.needed) * 100)}%` }} /></div>
-            </a>
-          )}
-          <div className="grid grid-cols-2 gap-[var(--space-md)] euly-tile">
-            <div><p className="m-0 text-text-muted text-[length:var(--size-caption)]">Study today</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.study) : '…'}</p></div>
-            <div><p className="m-0 text-text-muted text-[length:var(--size-caption)]">Practice today</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.practice) : '…'}</p></div>
-          </div>
-          <a href="#/rhythm" className="text-accent text-[length:var(--size-caption)]">Open Rhythm</a>
-        </Panel>
+        <DailyQuote dayStart={dayStart} />
       </div>
       <WeekStrip now={now} dayStart={dayStart} />
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <AcademyPriorities now={now} />
         <ForgeSuggestions />
       </div>
-      <DailyQuote dayStart={dayStart} />
       <QuickCapture />
     </div>
   );
@@ -145,7 +148,7 @@ function Timeline({ now, spans, colourOf }: { now: number; spans: FocusSpan[]; c
   const focus = spans.filter((s) => s.end > from && s.start < to);
   const summary = `Learning day timeline, ${hm(from)} to ${hm(to)}. ${timed.length} calendar ${timed.length === 1 ? 'event' : 'events'} and ${focus.length} focus ${focus.length === 1 ? 'block' : 'blocks'} in view.`;
   return (
-    <Panel title="Learning day" icon={<CalendarDays aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}
+    <Panel className="hud-timeline" title="Learning day" icon={<CalendarDays aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}
       aside={next ? <a href="#/chronos" className="no-underline text-text text-[length:var(--size-caption)] flex items-center gap-[var(--space-xs)]"><b>Next</b> · {next.title} {hm(next.start)} · in {inMin >= 60 ? `${Math.floor(inMin / 60)} h ${String(inMin % 60).padStart(2, '0')} min` : `${inMin} min`}<ChevronRight aria-hidden className="icon icon-sm" /></a> : undefined}>
       <div className="tl flex flex-col gap-[var(--space-xs)]" role="img" aria-label={summary}>
         <div className="tl-lane" title="Calendar">
@@ -308,7 +311,8 @@ function DailyQuote({ dayStart }: { dayStart: number }) {
   const q = pick.data;
   if (!q) return null;
   return (
-    <figure className="m-0 rounded-panel bg-surface p-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">
+    <figure className="hud-tile transmission m-0 rounded-panel bg-surface p-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">
+      <h2 className="hud-label">Transmission</h2>
       <blockquote className="m-0 whitespace-pre-wrap">“{q.text}”</blockquote>
       <figcaption className="text-text-muted text-[length:var(--size-caption)]">{[displayAuthor(q.author), q.sourceTitle, q.locator].filter(Boolean).join(' · ')} · <a href={`#/athena?item=${q.itemId}`}>Open in Athena</a></figcaption>
     </figure>
