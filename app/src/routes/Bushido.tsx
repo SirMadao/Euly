@@ -1,6 +1,7 @@
 // Bushido (design/screens/bushido.md): principles, commitments and reflections in Dan's words.
 // Dan decides what an experience meant. Nothing here earns XP, completes a quest, builds a streak
 // or grows an attribute, and the screen works the same with gamification off.
+import { BookOpen, Compass, NotebookPen, Target } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { COMMITMENT_LABEL, REFLECTION_PROMPTS, learningDayKey, newId, openOrder, reviewText, type Commitment, type CommitmentEvent, type Principle, type RecordRef, type Reflection } from '@euly/shared';
 import {
@@ -51,7 +52,7 @@ export function Bushido() {
   );
 
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
         <a href="#/mission">Back to Mission Control</a>
         <div className="flex flex-wrap gap-[var(--space-xs)]">
@@ -61,17 +62,17 @@ export function Bushido() {
       </div>
       {msg && <p role="status" className="m-0 text-text-muted">{msg}</p>}
       {empty && !sel && (
-        <Panel title="What’s one thing you’d like to follow through on?">
+        <Panel icon={<Compass aria-hidden className="icon text-accent" />} className="euly-lead euly-hero items-center text-center justify-center min-h-[17rem] [&_header>div]:flex-col" title="What’s one thing you’d like to follow through on?">
           <div className="flex flex-wrap gap-[var(--space-sm)]">
             <Button id="bushido-empty-commit" variant="primary" onClick={() => open({ kind: 'new-commitment', principleId: null }, 'bushido-empty-commit')}>Write a commitment</Button>
             <Button id="bushido-empty-principle" onClick={() => open({ kind: 'new-principle' }, 'bushido-empty-principle')}>Add a principle</Button>
           </div>
         </Panel>
       )}
-      <div className="grid gap-[var(--space-xl)] lg:grid-cols-[1fr_1.4fr]">
+      <div className="grid gap-[var(--space-xl)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] [&>div:empty]:hidden [&>div:empty+div]:col-span-full">
         <div className={`flex flex-col gap-[var(--space-xl)] ${sel ? 'max-lg:hidden' : ''}`}>
           {!empty && (
-            <Panel title="Current commitments">
+            <Panel icon={<Target aria-hidden className="icon text-accent" />} className="[&_li]:rounded-control [&_li]:p-[var(--space-sm)] [&_li]:bg-surface-raised" title="Current commitments">
               {current.length === 0 ? <p className="m-0 text-text-muted">No open commitments.</p> : (
                 <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
                   {current.map((c) => (
@@ -93,7 +94,7 @@ export function Bushido() {
             </Panel>
           )}
           {!empty && (
-            <Panel title="Principles" actions={<Button id="bushido-add-principle" onClick={() => open({ kind: 'new-principle' }, 'bushido-add-principle')}>Add a principle</Button>}>
+            <Panel icon={<BookOpen aria-hidden className="icon text-accent" />} title="Principles" actions={<Button id="bushido-add-principle" onClick={() => open({ kind: 'new-principle' }, 'bushido-add-principle')}>Add a principle</Button>}>
               {principles.data.length === 0 ? <p className="m-0 text-text-muted">No principles yet.</p> : (
                 <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
                   {principles.data.map((p) => (
@@ -111,7 +112,7 @@ export function Bushido() {
         </div>
         <div className="flex flex-col gap-[var(--space-xl)]">
           {detail}
-          <Panel title="Reflections">
+          <Panel icon={<NotebookPen aria-hidden className="icon text-accent" />} title="Reflections">
             {reflections.data.length === 0 ? (
               <div className="flex flex-col gap-[var(--space-sm)]">
                 <p className="m-0 text-text-muted">A blank page whenever you want one.</p>
