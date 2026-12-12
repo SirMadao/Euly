@@ -3,6 +3,7 @@
 import { londonInstant, normaliseEvents, type CalEvent, type GEvent } from '@euly/shared';
 import { CALENDAR_READONLY, getToken, hasToken } from './auth';
 import { explainGoogleError } from './sheets';
+import { ICS_ID, readIcs } from './ics';
 
 export type CalendarInfo = { id: string; summary: string; colour: string | null; primary: boolean };
 const API = 'https://www.googleapis.com/calendar/v3';
@@ -32,8 +33,11 @@ const londonMidnight = (iso: string) => { const [y, m, d] = iso.split('-').map(N
 
 /** Events overlapping [from, to) from each chosen calendar, recurring events expanded. */
 export async function readEvents(calendars: CalendarInfo[], from: number, to: number): Promise<CalEvent[]> {
-  const t = await getToken(CALENDAR_READONLY);
-  const all = await Promise.all(calendars.map(async (c) => {
+  // The secret-iCal "calendar" needs no Google sign-in; ask for a token only if a real one is chosen.
+  const ics = calendars.find((c) => c.id === ICS_ID);
+  const google = calendars.filter((c) => c.id !== ICS_ID);
+  const t = google.length ? await getToken(CALENDAR_READONLY) : '';
+  const all = await Promise.all([...(ics ? [readIcs(from, to, ics.colour)] : []), ...google.map(async (c) => {
     const items: GEvent[] = [];
     let page: string | undefined;
     do {
@@ -43,6 +47,6 @@ export async function readEvents(calendars: CalendarInfo[], from: number, to: nu
       page = r.nextPageToken;
     } while (page);
     return normaliseEvents(c.id, items, c.colour, londonMidnight);
-  }));
+  })]);
   return all.flat();
 }
