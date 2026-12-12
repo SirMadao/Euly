@@ -3,7 +3,7 @@ import {
   ITEM_TYPES, STATUSES, STATUS_TEXT, SUBJECT_TABS, TYPE_LABEL, UNITS_FOR, formatTimestamp, matches, newId, parseTimestamp,
   progressError, progressText, spokenTimestamp, urlKey, videoAt, type Filters, type ItemStatus, type ItemType, type ProgressUnit
 } from '@euly/shared';
-import { ExternalLink, Plus } from 'lucide-react';
+import { BookOpen, BookPlus, ExternalLink, Folders, ListFilter, Plus } from 'lucide-react';
 import {
   addGroup, addItem, addLink, addMember, addNote, deleteItem, deleteNote, findByUrl, listGroups, listItems, listLinks, listNotes, listStudios,
   removeLink, removeMember, setNoteFlags, swapMembers, updateItem, type Item, type Link
@@ -37,7 +37,7 @@ export function Athena() {
   if (item) return <ItemDetail item={item} links={links.data.filter((l) => l.itemId === item.id)} onBack={() => setOpen(null)} />;
 
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
         <nav aria-label="Athena views" className="seg">
           {VIEWS.map((v) => (
@@ -79,10 +79,10 @@ function Library({ items, links, filters, setFilters, onOpen }: { items: Item[];
       </select>
     </fieldset>
   );
-  if (items.length === 0) return <Panel title="Your library is empty" description="Use Quick add to save a book, article, paper, video, podcast, course, website or quotation." />;
+  if (items.length === 0) return <Panel icon={<BookOpen aria-hidden className="icon text-accent" />} className="euly-hero euly-lead items-center text-center min-h-[20rem] justify-center [&_header]:max-w-[48ch] [&_header>div]:flex-col" title="Your library is empty" description="Use Quick add to save a book, article, paper, video, podcast, course, website or quotation." />;
   return (
-    <div className="grid gap-[var(--space-xl)] xl:grid-cols-[16rem_1fr]">
-      <Panel title="Filter library">
+    <div className="grid gap-[var(--space-xl)] lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <Panel icon={<ListFilter aria-hidden className="icon text-accent" />} className="self-start" title="Filter library">
         {group('type', 'Type', ITEM_TYPES.map((t) => [t, TYPE_LABEL[t]]))}
         {group('status', 'Status', STATUSES.map((s) => [s, STATUS_TEXT[s]]))}
         {group('tag', 'Tag', tags.map((t) => [t, t]))}
@@ -91,7 +91,7 @@ function Library({ items, links, filters, setFilters, onOpen }: { items: Item[];
       </Panel>
       <Panel title={`${rows.length} matching item${rows.length === 1 ? '' : 's'}`}>
         {rows.length === 0 ? <p className="m-0 text-text-muted">Nothing matches these filters.</p> : (
-          <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-md)]">{rows.map((i) => <li key={i.id}><ItemRow item={i} onOpen={onOpen} /></li>)}</ul>
+          <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-md)]">{rows.map((i) => <li key={i.id} className="euly-tile rounded-control bg-surface-raised p-[var(--space-md)]"><ItemRow item={i} onOpen={onOpen} /></li>)}</ul>
         )}
       </Panel>
     </div>
@@ -127,7 +127,7 @@ export function QuickAdd({ onDone }: { onDone: (id: string | null) => void }) {
   }
 
   return (
-    <Panel title="Quick add" description="Euly doesn't fetch pages, so fill in what you know. Everything except the title and type can wait.">
+    <Panel icon={<BookPlus aria-hidden className="icon text-accent" />} title="Quick add" description="Euly doesn't fetch pages, so fill in what you know. Everything except the title and type can wait.">
       <form className="flex flex-col gap-[var(--space-md)]" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Field label="Web link (optional)"><input className={inputClass} value={url} onChange={(e) => { setUrl(e.target.value); setDupe(null); }} placeholder="https://…" autoFocus /></Field>
         {domain && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Source: {domain}</p>}
@@ -187,7 +187,7 @@ function ItemDetail({ item, links, onBack }: { item: Item; links: Link[]; onBack
         {item.type === 'quotation' && <blockquote className="m-0 border-l-2 border-border pl-[var(--space-md)] whitespace-pre-wrap">{item.quoteText}</blockquote>}
         {item.type === 'quotation' && <a href="#/athena" onClick={() => onBack()}>Collections, Favourites and Cockpit are in Quotes</a>}
       </Panel>
-      <nav aria-label="Item sections" className="flex gap-[var(--space-sm)]">
+      <nav aria-label="Item sections" className="flex flex-wrap gap-[var(--space-sm)]">
         {(['notes', 'links'] as const).map((t) => (
           <button key={t} type="button" aria-current={tab === t ? 'true' : undefined} onClick={() => setTab(t)}
             className={`min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control border cursor-pointer text-text ${tab === t ? 'border-accent bg-surface-raised' : 'border-border bg-transparent'}`}>{t === 'notes' ? 'Notes & highlights' : 'Links & organisation'}</button>
@@ -444,7 +444,7 @@ function Links({ item, links }: { item: Item; links: Link[] }) {
         </div>
         <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Goal links arrive with goals.</p>
       </Panel>
-      <Panel title="Collections">
+      <Panel icon={<Folders aria-hidden className="icon text-accent" />} title="Collections">
         {memberOf.length === 0 ? <p className="m-0 text-text-muted">Not in any collection.</p> : (
           <ul className="m-0 p-0 list-none">{memberOf.map((g) => <li key={g.id}>{g.name} <span className="text-text-muted text-[length:var(--size-caption)]">{g.kind === 'list' ? 'Reading list' : 'Collection'}</span></li>)}</ul>
         )}
