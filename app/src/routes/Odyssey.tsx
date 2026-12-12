@@ -88,7 +88,7 @@ export function Odyssey() {
         <p className="m-0 euly-tile flex items-center justify-between gap-[var(--space-sm)]">Lifetime XP <span className="clock text-[length:var(--size-page)] text-accent">{data.xp}</span></p>
         <HowLevels xp={data.xp} level={lvl.level} />
         <p className="m-0 text-text-muted">{ach.some((a) => a.unlockedOn) ? `Title: ${[...ach].reverse().find((a) => a.unlockedOn)!.name}` : 'No title earned'}</p>
-        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">XP comes from credited focus time (the first 4 hours each learning day earn full XP, the next 4 hours half, then none) and finished quests (+10 daily, +30 weekly). Your level records activity. It says nothing about your worth.</p>
+        <p className="sr-only">XP comes from credited focus time (the first 4 hours each learning day earn full XP, the next 4 hours half, then none) and finished quests (+10 daily, +30 weekly). Your level records activity. It says nothing about your worth.</p>
       </Panel>
       <Quests now={now} sessions={data.sessions} settled={facts.data.settled} off={facts.data.off} ledger={data.ledger} />
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
@@ -173,7 +173,7 @@ function Quests({ now, sessions, settled, off, ledger }: { now: number; sessions
       <Panel icon={<CalendarDays aria-hidden className="icon text-accent" />} title="Weekly quests" description={`Monday to Monday: ${range}`}>
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
           {item('focus-days', 'Sanctuary')}
-          {item('topics', 'Reviews Euly sees in your tracker this week (Mark reviewed, or a review count or date that goes up)')}
+          {item('topics', 'Reviews recorded this week')}
         </ul>
       </Panel>
       <p className="m-0 text-text-muted xl:col-span-2">Rest days cost no XP, and nothing resets when you rest.</p>
@@ -187,7 +187,8 @@ function ExamBosses({ now }: { now: number }) {
   const today = londonDate(now);
   const title = (k: string) => SUBJECT_TABS.find((s) => s.key === k)?.title ?? k;
   return (
-    <Panel icon={<GraduationCap aria-hidden className="icon text-accent" />} title="Exam bosses" description="Preparation counts topics reviewed in the last 28 days. It makes no prediction about marks.">
+    <Panel icon={<GraduationCap aria-hidden className="icon text-accent" />} title="Exam bosses">
+      <p className="sr-only">Preparation counts topics reviewed in the last 28 days. It makes no prediction about marks.</p>
       {!exams.data?.length ? <p className="m-0 text-text-muted">No exam dates recorded.</p> : (
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
           {exams.data.map((e) => {
@@ -297,10 +298,10 @@ export function XpHistory() {
                 <div className="grid gap-x-[var(--space-md)] sm:grid-cols-[1fr_6rem_10rem_10rem] items-baseline">
                   <span>{dayLabel(r.day)} · {time(r.award.at)} <span className="text-text-muted">· {actName(r.award.activityId)} · Sanctuary</span></span>
                   <span className="clock" aria-label={`${r.award.xp} XP credited for ${actName(r.award.activityId)}, ${r.award.cap.toLowerCase()}`}>{r.award.xp > 0 ? `+${r.award.xp}` : '0'} XP</span>
-                  <span className="text-text-muted">Focus time v2</span>
-                  <span className="text-text-muted">{r.award.cap}</span>
+                  <span className="sr-only">Focus time v2</span>
+                  <span className="sr-only">{r.award.cap}</span>
                 </div>
-                <Button variant="link" className="self-start" aria-expanded={open === r.award.key} onClick={() => setOpen(open === r.award.key ? null : r.award.key)}>{open === r.award.key ? 'Hide calculation' : 'View calculation'}</Button>
+                <Button variant="link" className="self-start" aria-expanded={open === r.award.key} onClick={() => setOpen(open === r.award.key ? null : r.award.key)}>{open === r.award.key ? 'Hide details' : 'View details'}</Button>
                 {open === r.award.key && <Calculation a={r.award} />}
               </li>
             ))}
@@ -317,9 +318,11 @@ function Calculation({ a }: { a: SpanAward }) {
     <section aria-label="Calculation" className="rounded-control bg-canvas p-[var(--space-md)]">
       <dl className="grid grid-cols-[max-content_1fr] gap-x-[var(--space-lg)] gap-y-[var(--space-xs)] m-0">
         {row('Eligible focus', `${duration(a.ms)} credited this learning day (breaks, overlaps and time with gamification off excluded)`)}
+        <div className="sr-only">
         {row('Already counted that day', `${a.minutesBefore} min before this entry's first minute (minutes count in time order)`)}
-        {row('Rule', 'Focus time v2: first 240 min a day at 1 XP/min, next 240 min at ½ XP/min, then 0')}
-        {row('This session', `${a.fullMin} min full rate + ${a.halfMin} min half rate${a.noneMin ? ` + ${a.noneMin} min past the daily limit` : ''}`)}
+          {row('Rule', 'Focus time v2: first 240 min a day at 1 XP/min, next 240 min at ½ XP/min, then 0')}
+          {row('This session', `${a.fullMin} min full rate + ${a.halfMin} min half rate${a.noneMin ? ` + ${a.noneMin} min past the daily limit` : ''}`)}
+        </div>
         {row('Credited', `${a.xp} XP`)}
       </dl>
     </section>
@@ -334,8 +337,8 @@ function HowLevels({ xp, level }: { xp: number; level: number }) {
     <details>
       <summary className="min-h-[var(--layout-target)] flex items-center cursor-pointer">How levels work</summary>
       <div className="flex flex-col gap-[var(--space-xs)] text-[length:var(--size-caption)]">
-        <p className="m-0">Level 1 starts at 0 XP. Advancing from level L costs 120 × L<sup>1.35</sup> XP, rounded to the nearest whole XP. Thresholds add up.</p>
-        <p className="m-0">Level {level} started at {start(level)} XP. Level {level + 1} starts at {next} XP: 120 × {level}<sup>1.35</sup> = {xpToAdvance(level)} XP after level {level}. You need {next - xp} more.</p>
+        <p className="sr-only">Level 1 starts at 0 XP. Advancing from level L costs 120 × L<sup>1.35</sup> XP, rounded to the nearest whole XP. Thresholds add up.</p>
+        <p className="m-0">Level {level} started at {start(level)} XP. Level {level + 1} starts at {next} XP<span className="sr-only">: 120 × {level}<sup>1.35</sup> = {xpToAdvance(level)} XP after level {level}</span>. You need {next - xp} more.</p>
         <ol className="m-0 pl-[var(--space-lg)]" aria-label="Level thresholds">{[1, 2, 3, 4, 5, 6].map((L) => <li key={L} value={L}>Level {L} at {start(L)} XP</li>)}</ol>
         <p className="m-0 text-text-muted">A rest day leaves your XP and level unchanged.</p>
       </div>
@@ -353,7 +356,7 @@ function RecentXp({ rows, ledger: l, actName }: { rows: AwardRow[]; ledger: Ledg
     <Panel icon={<History aria-hidden className="icon text-accent" />} title="Recent XP">
       {items.length === 0 ? <p className="m-0 text-text-muted">No XP recorded yet. A finished Sanctuary session earns XP for its credited focus time.</p> : (
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
-          {items.map((i) => <li key={i.key} className="flex flex-wrap justify-between gap-[var(--space-sm)]"><span><span className="clock">+{i.xp} XP</span> {i.text} <span className="text-text-muted">· {dayLabel(i.day)}</span></span><a href={i.href}>View calculation</a></li>)}
+          {items.map((i) => <li key={i.key} className="flex flex-wrap justify-between gap-[var(--space-sm)]"><span><span className="clock">+{i.xp} XP</span> {i.text} <span className="text-text-muted">· {dayLabel(i.day)}</span></span><a href={i.href}>View details</a></li>)}
         </ul>
       )}
     </Panel>
@@ -375,19 +378,19 @@ function Streak({ settled, off, now }: { settled: Interval[]; off: OffPeriod[]; 
     return [...m].sort((a, b) => b[0].localeCompare(a[0]));
   }, [settled, off, now]);
   if (shown.data === undefined) return null;
-  if (shown.data !== '1') return <Panel title="Practice streak · optional"><p className="m-0 text-text-muted">Hidden. It counts days with at least 10 minutes of focus; rest days never reset it.</p><Button onClick={() => void setMeta('odyssey.streak', '1')}>Show practice streak</Button></Panel>;
+  if (shown.data !== '1') return <Panel title="Practice streak · optional"><p className="m-0 text-text-muted">Hidden.<span className="sr-only"> It counts days with at least 10 minutes of focus; rest days never reset it.</span></p><Button onClick={() => void setMeta('odyssey.streak', '1')}>Show practice streak</Button></Panel>;
   const counted = days.filter(([, ms]) => ms >= QUEST_MIN_MS);
   return (
     <Panel title="Practice streak · optional">
       <p className="m-0"><span className="clock">{counted.length}</span> active day{counted.length === 1 ? '' : 's'} · rest days preserved</p>
-      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">A day counts once when it has 10 minutes of credited focus. There are no resets, freezes or streak bonuses, and it earns no XP.</p>
+      <p className="sr-only">A day counts once when it has 10 minutes of credited focus. There are no resets, freezes or streak bonuses, and it earns no XP.</p>
       <div className="flex flex-wrap gap-[var(--space-sm)]">
         <Button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide days' : 'View days'}</Button>
         <Button onClick={() => void setMeta('odyssey.streak', '0')}>Hide streak</Button>
       </div>
       {open && (days.length === 0 ? <p className="m-0 text-text-muted">No focus recorded yet.</p> : (
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]" aria-label="Days with focus">
-          {days.map(([d, ms]) => <li key={d}>{dayLabel(d)} · {duration(ms)} · {ms >= QUEST_MIN_MS ? <a href={`#/xp?day=${d}&source=sanctuary`}>Counted</a> : <span className="text-text-muted">Below 10 min, not counted</span>}</li>)}
+          {days.map(([d, ms]) => <li key={d}>{dayLabel(d)} · {duration(ms)} · {ms >= QUEST_MIN_MS ? <a href={`#/xp?day=${d}&source=sanctuary`}>Counted</a> : <span className="text-text-muted">Not counted</span>}</li>)}
         </ul>
       ))}
     </Panel>
