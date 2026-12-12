@@ -119,8 +119,8 @@ export function MissionControl() {
   return (
     <div className="euly-view euly-night mission-view flex flex-col gap-[var(--space-xl)]">
       <p className="m-0 flex flex-wrap gap-[var(--space-md)] [&_a]:min-h-[var(--layout-target)] [&_a]:inline-flex [&_a]:items-center"><a href="#/bushido">Bushido · principles, commitments and reflections</a><a href="#/chronos">Chronos</a></p>
-      <div className="grid items-start gap-[var(--space-xl)] xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] [overflow-wrap:anywhere]">
-        <div className="flex flex-col gap-[var(--space-xl)]">
+      <div className="flex flex-col gap-[var(--space-xl)] [overflow-wrap:anywhere]">
+        <div className="grid gap-[var(--space-xl)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
           <Goals goals={goals.data} milestones={milestones.data ?? []} results={results.data} />
           <TopThree now={now} goals={goals.data ?? []} milestones={milestones.data ?? []} results={results.data} />
         </div>
@@ -360,40 +360,46 @@ function Week({ now, goals, milestones }: { now: number; goals: Goal[]; mileston
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   return (
     <Panel icon={<CalendarDays aria-hidden className="icon text-accent" />} className="weekly-agenda" title="This week" description={`${dayLabel(week, { day: 'numeric', month: 'short' })} to ${dayLabel(days[6]!, { day: 'numeric', month: 'short' })} · Monday to Sunday`}>
-      <h3 className="m-0">Calendar commitments</h3>
-      <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]" aria-label="Calendar commitments this week">
-        {days.map((k) => (
-          <li key={k} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-[var(--space-sm)] rounded-control bg-surface-raised p-[var(--space-sm)]">
-            <span className="text-accent tabular-nums">{dayLabel(k, { weekday: 'short', day: 'numeric' })}</span>
-            {k < civilToday ? <span className="text-text-muted">Past</span>
-              : events.data === undefined ? <span className="text-text-muted">Checking…</span>
-              : events.data === null ? <span className="text-text-muted">Availability unknown · choose calendars in Cockpit</span>
-              : !events.data.known.has(k) ? <span className="text-text-muted">Availability unknown · refresh the week in Chronos</span>
-              : !events.data.byDay.get(k)?.length ? <span>Nothing on your calendar</span>
-              : <span>{events.data.byDay.get(k)!.map((e) => `${e.allDay ? 'All day' : time(e.start)} ${e.title}`).join(' · ')}</span>}
-          </li>
-        ))}
-      </ul>
-      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Read-only. Euly reads today's agenda only, so other days show as unknown.</p>
-      <h3 className="m-0">Intentions</h3>
-      {intentions.data?.length ? (
-        <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
-          {intentions.data.map((x: Intention) => (
-            <li key={x.id} className="flex flex-wrap items-center gap-[var(--space-sm)]">
-              <span className="flex-1">{x.title}{label(x.milestoneId) && <span className="text-text-muted text-[length:var(--size-caption)]"> · {label(x.milestoneId)}</span>}</span>
-              {scheduled(x.id) ? <a className="text-[length:var(--size-caption)]" href="#/chronos">Scheduled · {new Date(scheduled(x.id)!.startAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}</a> : <span className="text-text-muted text-[length:var(--size-caption)]">Unscheduled</span>}
-              <Button aria-label={`Remove ${x.title}`} onClick={() => deleteIntention(x.id)}>Remove</Button>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="m-0 text-text-muted">No intentions this week. A sparse week is fine.</p>}
-      <form className="flex flex-wrap items-end gap-[var(--space-sm)]" onSubmit={async (e) => { e.preventDefault(); if (!title.trim()) return; await addIntention(newId(), week, title, ms || null); setTitle(''); setMs(''); }}>
-        <Field label="Intended action"><input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Two sessions on complex numbers" /></Field>
-        <Field label="For milestone (optional)"><select className={inputClass} value={ms} onChange={(e) => setMs(e.target.value)}><option value="">None</option>{milestones.map((m) => <option key={m.id} value={m.id}>{label(m.id)}</option>)}</select></Field>
-        <Button type="submit">Add intention</Button>
-      </form>
-      <p className="m-0"><a href="#/chronos">Plan the week in Chronos</a></p>
-      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">An intention is scheduled once a Chronos block names it. Google Calendar changes only after you confirm a preview in Chronos.</p>
+      <div className="grid gap-[var(--space-lg)] xl:grid-cols-2">
+        <div className="min-w-0 flex flex-col gap-[var(--space-md)]">
+          <h3 className="m-0">Calendar commitments</h3>
+          <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]" aria-label="Calendar commitments this week">
+            {days.map((k) => (
+              <li key={k} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-[var(--space-sm)] rounded-control bg-surface-raised p-[var(--space-sm)]">
+                <span className="text-accent tabular-nums">{dayLabel(k, { weekday: 'short', day: 'numeric' })}</span>
+                {k < civilToday ? <span className="text-text-muted">Past</span>
+                  : events.data === undefined ? <span className="text-text-muted">Checking…</span>
+                  : events.data === null ? <span className="text-text-muted">Availability unknown · choose calendars in Cockpit</span>
+                  : !events.data.known.has(k) ? <span className="text-text-muted">Availability unknown · refresh the week in Chronos</span>
+                  : !events.data.byDay.get(k)?.length ? <span>Nothing on your calendar</span>
+                  : <span>{events.data.byDay.get(k)!.map((e) => `${e.allDay ? 'All day' : time(e.start)} ${e.title}`).join(' · ')}</span>}
+              </li>
+            ))}
+          </ul>
+          <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Read-only. Euly reads today's agenda only, so other days show as unknown.</p>
+        </div>
+        <div className="min-w-0 flex flex-col gap-[var(--space-md)]">
+          <h3 className="m-0">Intentions</h3>
+          {intentions.data?.length ? (
+            <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
+              {intentions.data.map((x: Intention) => (
+                <li key={x.id} className="flex flex-wrap items-center gap-[var(--space-sm)]">
+                  <span className="flex-1">{x.title}{label(x.milestoneId) && <span className="text-text-muted text-[length:var(--size-caption)]"> · {label(x.milestoneId)}</span>}</span>
+                  {scheduled(x.id) ? <a className="text-[length:var(--size-caption)]" href="#/chronos">Scheduled · {new Date(scheduled(x.id)!.startAt).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}</a> : <span className="text-text-muted text-[length:var(--size-caption)]">Unscheduled</span>}
+                  <Button aria-label={`Remove ${x.title}`} onClick={() => deleteIntention(x.id)}>Remove</Button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="m-0 text-text-muted">No intentions this week. A sparse week is fine.</p>}
+          <form className="flex flex-wrap items-end gap-[var(--space-sm)]" onSubmit={async (e) => { e.preventDefault(); if (!title.trim()) return; await addIntention(newId(), week, title, ms || null); setTitle(''); setMs(''); }}>
+            <Field label="Intended action"><input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Two sessions on complex numbers" /></Field>
+            <Field label="For milestone (optional)"><select className={inputClass} value={ms} onChange={(e) => setMs(e.target.value)}><option value="">None</option>{milestones.map((m) => <option key={m.id} value={m.id}>{label(m.id)}</option>)}</select></Field>
+            <Button type="submit">Add intention</Button>
+          </form>
+          <p className="m-0"><a href="#/chronos">Plan the week in Chronos</a></p>
+          <p className="m-0 text-text-muted text-[length:var(--size-caption)]">An intention is scheduled once a Chronos block names it. Google Calendar changes only after you confirm a preview in Chronos.</p>
+        </div>
+      </div>
     </Panel>
   );
 }
