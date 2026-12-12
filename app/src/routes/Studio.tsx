@@ -305,15 +305,18 @@ function PageView({ studio, page, pages, sections, from }: { studio: Studio; pag
   // edits in a row never look like an edit from another window.
   const mine = useRef<{ updatedAt: number; body: string } | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const [pending, setPending] = useState(0);
+  const [savedOnce, setSavedOnce] = useState(false);
   function saveBody(body: string) {
     setSaveErr(null);
+    setPending((n) => n + 1);
     queue.current = queue.current.then(async () => {
       const own = mine.current && mine.current.updatedAt > page.updatedAt ? mine.current : null;
       const base = own ? { ...page, updatedAt: own.updatedAt, body: own.body } : page;
       const r = await savePage(base, { title: page.title, section: page.section, type: page.type, aliases: page.aliases, tags: page.tags, body });
-      if (r.ok) { if (r.updatedAt) mine.current = { updatedAt: r.updatedAt, body }; }
+      if (r.ok) { if (r.updatedAt) mine.current = { updatedAt: r.updatedAt, body }; setSavedOnce(true); }
       else if (r.current) setClash({ mine: body }); else setSaveErr(r.reason);
-    });
+    }).catch((e: Error) => setSaveErr(`Not saved: ${e.message}`)).finally(() => setPending((n) => n - 1));
     return queue.current;
   }
 
@@ -335,6 +338,7 @@ function PageView({ studio, page, pages, sections, from }: { studio: Studio; pag
       {page.type === 'daily' && page.day && <DailySessions studio={studio} day={page.day} />}
       {page.type === 'roadmap' && <DefinitionRoadmap studio={studio} />}
       <Markdown key={clash ? "clash" : "live"} source={page.body} ctx={ctx} title={page.title} onEdit={saveBody} />
+      <p role="status" className="m-0 min-h-[1.25em] text-text-muted text-[length:var(--size-caption)]">{pending ? 'Saving…' : savedOnce ? 'All changes saved' : ''}</p>
       {clash && (
         <Panel title="This page changed in another window">
           <p className="m-0">Your edit wasn't saved over it. Choose which text to keep.</p>

@@ -102,6 +102,7 @@ test('live editing: two quick edits in a row in one window both save, with no "a
   await page.getByRole('textbox', { name: EDIT }).fill('Two edited');
   await page.getByRole('heading', { name: 'Quick edits' }).click();
   await expect(page.getByText('Two edited')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'All changes saved' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'This page changed in another window' })).toHaveCount(0);
   await page.reload();
   await expect(page.getByText('One edited')).toBeVisible();
