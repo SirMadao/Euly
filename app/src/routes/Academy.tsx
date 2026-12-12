@@ -110,7 +110,7 @@ export function Academy() {
   const scopeLabel = scopeExam ? `${scopeExam.paper} / ${scopeExam.code} · ${longDate(scopeExam.date)}` : 'All papers';
 
   return (
-    <div className="euly-view euly-night academy-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud academy-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
         <p role="status" className="m-0 text-text-muted">
           {sync.busy ? 'Reading your Sheet…' : fetchedAt ? `Sheet data as at ${when(fetchedAt)} · Age calculated for ${longDate(today)}` : 'Not synced yet'}
@@ -415,7 +415,7 @@ function ConnectTracker() {
   const [link, setLink] = useState('');
   const [err, setErr] = useState<string | null>(null);
   return (
-    <Panel icon={<Sheet aria-hidden className="icon text-accent" />} className="euly-view euly-night scene onboarding tracker-intro min-h-[24rem] [&_form]:text-left [&_form]:w-full [&_form]:max-w-[34rem] [&_p]:max-w-[65ch]" title="Connect your tracker" description="Euly reads your topic-tracker Sheet with read-only access. It keeps a copy on this PC so Academy works offline.">
+    <Panel icon={<Sheet aria-hidden className="icon text-accent" />} className="euly-view euly-night hud scene onboarding tracker-intro min-h-[24rem] [&_form]:text-left [&_form]:w-full [&_form]:max-w-[34rem] [&_p]:max-w-[65ch]" title="Connect your tracker" description="Euly reads your topic-tracker Sheet with read-only access. It keeps a copy on this PC so Academy works offline.">
       {nightSky}
       <svg aria-hidden="true" className="illustration temple" viewBox="0 0 400 300" fill="none">
         <path d="M0 300V275L51 268 98 220 176 209 263 220 324 255 400 266V300Z" fill="#080f24"/>
