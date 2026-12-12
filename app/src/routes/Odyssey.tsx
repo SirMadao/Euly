@@ -1,3 +1,5 @@
+import { dialMarks } from '../ui/DialMarks';
+import { nightSky } from '../ui/NightSky';
 import { CalendarDays, ChartColumn, Flag, GraduationCap, History, Layers, Medal, Target, Trophy } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
@@ -64,17 +66,32 @@ export function Odyssey() {
   ].sort((a, b) => b.day.localeCompare(a.day));
 
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night odyssey-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] [&_a]:rounded-control [&_a]:bg-surface-raised [&_a]:px-[var(--space-md)] [&_a]:inline-flex [&_a]:items-center [&_a]:min-h-[var(--layout-target)]"><a href="#/xp">XP history</a><a href="#/ascension">View attribute growth</a><a href="#/settings">Game settings</a></div>
+      <Panel icon={<Layers aria-hidden className="icon text-accent" />} className="scene profile-card" title="Your profile">
+        {nightSky}
+        <div className="level-hero">
+          <div className="level-seal">
+            {dialMarks}
+            <svg className="crest" aria-hidden viewBox="0 0 100 110" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M50 3 95 28V80L50 106 5 80V28Z" fill="var(--canvas)" />
+            <path d="M50 10 89 32V76L50 99 11 76V32Z" fill="var(--glass-ink)" />
+            <path d="M50 19 58 43 76 51 58 59 50 84 42 59 24 51 42 43Z" fill="currentColor" />
+            <path d="M50 26V76L56 56 70 51 56 46Z" fill="var(--canvas)" stroke="none" />
+            </svg>
+          </div>
+          <div className="level-info">
+            <LevelMeter level={lvl.level} into={lvl.intoLevel} needed={lvl.needed} />
+            <p className="m-0 clock">{lvl.intoLevel} of {lvl.needed} XP towards level {lvl.level + 1}</p>
+          </div>
+        </div>
+        <p className="m-0 euly-tile flex items-center justify-between gap-[var(--space-sm)]">Lifetime XP <span className="clock text-[length:var(--size-page)] text-accent">{data.xp}</span></p>
+        <HowLevels xp={data.xp} level={lvl.level} />
+        <p className="m-0 text-text-muted">{ach.some((a) => a.unlockedOn) ? `Title: ${[...ach].reverse().find((a) => a.unlockedOn)!.name}` : 'No title earned'}</p>
+        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">XP comes from credited focus time (the first 4 hours each learning day earn full XP, the next 4 hours half, then none) and finished quests (+10 daily, +30 weekly). Your level records activity. It says nothing about your worth.</p>
+      </Panel>
+      <Quests now={now} sessions={data.sessions} settled={facts.data.settled} off={facts.data.off} ledger={data.ledger} />
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-        <Panel icon={<Layers aria-hidden className="icon text-accent" />} className="euly-lead" title="Your profile">
-          <LevelMeter level={lvl.level} into={lvl.intoLevel} needed={lvl.needed} />
-          <p className="m-0">{lvl.intoLevel} of {lvl.needed} XP towards level {lvl.level + 1}</p>
-          <p className="m-0 euly-tile flex items-center justify-between gap-[var(--space-sm)]">Lifetime XP <span className="clock text-[length:var(--size-page)] text-accent">{data.xp}</span></p>
-          <HowLevels xp={data.xp} level={lvl.level} />
-          <p className="m-0 text-text-muted">{ach.some((a) => a.unlockedOn) ? `Title: ${[...ach].reverse().find((a) => a.unlockedOn)!.name}` : 'No title earned'}</p>
-          <p className="m-0 text-text-muted text-[length:var(--size-caption)]">XP comes from credited focus time (the first 4 hours each learning day earn full XP, the next 4 hours half, then none) and finished quests (+10 daily, +30 weekly). Your level records activity. It says nothing about your worth.</p>
-        </Panel>
         <Panel icon={<ChartColumn aria-hidden className="icon text-accent" />} title="XP by activity" description="Each activity's share of the XP above. Not a measure of skill.">
           {questTotal > 0 && <p className="m-0 flex justify-between"><span>Quests</span><a className="clock" href="#/xp?day=">{questTotal} XP</a></p>}
           {byActivity.size === 0 && questTotal === 0 ? <p className="m-0 text-text-muted">No XP yet.</p> : (
@@ -86,20 +103,17 @@ export function Odyssey() {
             </ul>
           )}
         </Panel>
-      </div>
-      <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <RecentXp rows={data.rows} ledger={data.ledger} actName={(id) => data.activities.find((a) => a.id === id)?.name ?? 'Unassigned'} />
-        <Streak settled={facts.data.settled} off={facts.data.off} now={now} />
       </div>
-      <Quests now={now} sessions={data.sessions} settled={facts.data.settled} off={facts.data.off} ledger={data.ledger} />
+        <Streak settled={facts.data.settled} off={facts.data.off} now={now} />
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <Panel icon={<Flag aria-hidden className="icon text-accent" />} title="Campaigns"><p className="m-0 text-text-muted">The Scholar, The Return and other campaigns arrive in a later update.</p></Panel>
         <ExamBosses now={now} />
         <Panel icon={<Trophy aria-hidden className="icon text-accent" />} title="Achievements">
           <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-sm)]">
             {ach.map((a) => (
-              <li key={a.key}>
-                <p className="m-0">{a.name} · <span style={{ color: `var(--rarity-${a.rarity})` }}>{RARITY_TEXT[a.rarity]}</span> · <span className="text-text-muted">{a.unlockedOn ? `Unlocked ${dayLabel(a.unlockedOn)}` : 'Not yet unlocked'}</span></p>
+              <li key={a.key} style={{ ['--hue' as string]: `var(--rarity-${a.rarity})` }}>
+                <p className="m-0">{a.name} · <span style={{ color: 'var(--hue)' }}>{RARITY_TEXT[a.rarity]}</span> · <span className="text-text-muted">{a.unlockedOn ? `Unlocked ${dayLabel(a.unlockedOn)}` : 'Not yet unlocked'}</span></p>
                 <p className="m-0 text-text-muted text-[length:var(--size-caption)]">{a.criterion}</p>
               </li>
             ))}
@@ -138,9 +152,11 @@ function Quests({ now, sessions, settled, off, ledger }: { now: number; sessions
     const { done } = questProgress(q, f, start);
     const got = earned.has(derivedId(QUEST_RULE.id, QUEST_RULE.version, q.key, learningDayKey(start)));
     return (
-      <li className="flex flex-col">
+      <li className="quest-row flex flex-col">
+        <svg aria-hidden viewBox="0 0 36 40" className="quest-gem" fill="none" stroke="currentColor"><path d="M18 2 34 11V29L18 38 2 29V11Z" fill="currentColor" fillOpacity=".12" /><path d="M18 8 25 20 18 32 11 20Z" fill="currentColor" /><path d="M18 12 22 20 18 28Z" fill="var(--canvas)" stroke="none" /></svg>
         <span className="flex justify-between gap-[var(--space-md)]"><span>{q.name}</span><span className="clock" style={{ color: done >= q.of ? 'var(--success)' : undefined }}>{Math.min(done, q.of)} of {q.of}</span></span>
-        <span className="text-text-muted text-[length:var(--size-caption)]">{source} · {got ? <a href={`#/xp?source=${QUEST_SOURCE[q.key]}&day=`}>Award recorded · +{QUEST_XP[q.cycle]} XP</a> : done >= q.of ? 'Complete · award pending' : `Reward +${QUEST_XP[q.cycle]} XP`}</span>
+        <progress className="quest-progress" aria-hidden="true" value={Math.min(done, q.of)} max={q.of} />
+        <span className="text-text-muted text-[length:var(--size-caption)] clock">{source} · {got ? <a href={`#/xp?source=${QUEST_SOURCE[q.key]}&day=`}>Award recorded · +{QUEST_XP[q.cycle]} XP</a> : done >= q.of ? 'Complete · award pending' : `Reward +${QUEST_XP[q.cycle]} XP`}</span>
       </li>
     );
   };
