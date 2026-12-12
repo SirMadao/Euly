@@ -39,10 +39,9 @@ export function Athena() {
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
-        <nav aria-label="Athena views" className="flex flex-wrap gap-[var(--space-sm)]">
+        <nav aria-label="Athena views" className="seg">
           {VIEWS.map((v) => (
-            <button key={v.id} type="button" aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)}
-              className={`min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control border cursor-pointer text-text ${view === v.id ? 'border-accent bg-surface-raised' : 'border-border bg-transparent'}`}>{v.label}</button>
+            <button key={v.id} type="button" aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)}>{v.label}</button>
           ))}
         </nav>
         <Button variant="primary" icon={<Plus aria-hidden className="icon icon-sm" />} onClick={() => setAdding(true)}>Quick add</Button>

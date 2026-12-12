@@ -133,9 +133,9 @@ export function Academy() {
         })}
       </nav>
       {subject === 'further-maths' && (
-        <div role="group" aria-label="Strand" className="flex flex-wrap gap-[var(--space-md)]">
+        <div role="radiogroup" aria-label="Strand" className="seg">
           {[null, ...STRANDS].map((s) => (
-            <label key={s ?? 'all'} className="flex items-center gap-[var(--space-xs)] cursor-pointer">
+            <label key={s ?? 'all'}>
               <input type="radio" name="strand" checked={strand === s} onChange={() => setStrand(s)} />{s ?? 'All strands'}
             </label>
           ))}
@@ -144,13 +144,13 @@ export function Academy() {
 
       {snap?.headerOk && papers.length > 0 && (
         <div className="flex flex-col gap-[var(--space-xs)]">
-          <div role="radiogroup" aria-label="Paper scope" className="flex flex-wrap items-center gap-[var(--space-md)]">
-            <span className="text-text-muted">Paper scope:</span>
-            <label className="flex items-center gap-[var(--space-xs)] cursor-pointer">
+          <span className="text-text-muted text-[length:var(--size-caption)]">Paper scope</span>
+          <div role="radiogroup" aria-label="Paper scope" className="seg">
+            <label>
               <input type="radio" name="scope" checked={!scopeExam} onChange={() => setScopes({ ...scopes, [subject]: null })} />All papers
             </label>
             {papers.map((e) => (
-              <label key={e.id} className={`flex items-center gap-[var(--space-xs)] ${hasMapping(e.id) ? 'cursor-pointer' : 'text-text-muted'}`}>
+              <label key={e.id}>
                 <input type="radio" name="scope" disabled={!hasMapping(e.id)} checked={scopeExam?.id === e.id} onChange={() => setScopes({ ...scopes, [subject]: e.id })} />
                 {e.paper} / {new Date(e.date + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}{!hasMapping(e.id) && ' · Topic mapping unavailable'}
               </label>
@@ -168,7 +168,7 @@ export function Academy() {
       ) : (
         <>
           <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-            <Panel title={`${tab.title} / ${tab.board}${strand ? ` · ${strand}` : ''}`}>
+            <Panel className="order-1 xl:order-none" title={`${tab.title} / ${tab.board}${strand ? ` · ${strand}` : ''}`}>
               <div className="flex flex-wrap gap-[var(--space-xl)]">
                 <div>
                   <p className="m-0 text-text-muted">Coverage{strand || scopeExam ? ' · Whole subject' : ''}</p>
@@ -182,10 +182,8 @@ export function Academy() {
                 </div>
               </div>
             </Panel>
-            <ExamPanel subject={subject} today={today} />
-          </div>
-          <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-            <Panel title={`Revise next / ${scopeLabel}`} description="Days since review + 3 × (difficulty − 1). Difficulty 1 is strongest, 5 weakest.">
+            <div className="order-3 xl:order-none"><ExamPanel subject={subject} today={today} /></div>
+            <Panel className="order-2 xl:order-none" title={`Revise next / ${scopeLabel}`} description="Days since review + 3 × (difficulty − 1). Difficulty 1 is strongest, 5 weakest.">
               {next.length === 0 ? (
                 <p className="m-0 text-text-muted">{scoped ? <>No eligible topics for this paper. <Button variant="link" onClick={() => setScopes({ ...scopes, [subject]: null })}>Clear scope</Button></> : 'No revision priorities.'}</p>
               ) : (
@@ -194,12 +192,12 @@ export function Academy() {
                 </ol>
               )}
             </Panel>
-            <Panel title="Topics">
-              <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-[var(--space-md)]">
+            <Panel className="order-4 xl:order-none" title="Topics">
+              <div role="radiogroup" aria-label="Show" className="seg">
                 {FILTERS.map((f) => (
-                  <label key={f.id} className="flex items-center gap-[var(--space-xs)] cursor-pointer">
+                  <label key={f.id}>
                     <input type="radio" name="filter" checked={filter === f.id} onChange={() => setFilter(f.id)} />
-                    {f.label} <span className="text-text-muted">({f.id === 'all' ? topics.length : topics.filter((t) => statusOf(t, today) === f.id).length})</span>
+                    {f.label} <span className="seg-count">({f.id === 'all' ? topics.length : topics.filter((t) => statusOf(t, today) === f.id).length})</span>
                   </label>
                 ))}
               </div>
