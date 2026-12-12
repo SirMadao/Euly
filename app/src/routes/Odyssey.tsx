@@ -1,3 +1,4 @@
+import './xp-instruments.css';
 import { dialMarks } from '../ui/DialMarks';
 import { nightSky } from '../ui/NightSky';
 import { CalendarDays, ChartColumn, Flag, GraduationCap, History, Layers, Medal, Target, Trophy } from 'lucide-react';
@@ -66,7 +67,7 @@ export function Odyssey() {
   ].sort((a, b) => b.day.localeCompare(a.day));
 
   return (
-    <div className="euly-view euly-night odyssey-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud odyssey-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] [&_a]:rounded-control [&_a]:bg-surface-raised [&_a]:px-[var(--space-md)] [&_a]:inline-flex [&_a]:items-center [&_a]:min-h-[var(--layout-target)]"><a href="#/xp">XP history</a><a href="#/ascension">View attribute growth</a><a href="#/settings">Game settings</a></div>
       <Panel icon={<Layers aria-hidden className="icon text-accent" />} className="scene profile-card" title="Your profile">
         {nightSky}
@@ -80,7 +81,7 @@ export function Odyssey() {
             <path d="M50 26V76L56 56 70 51 56 46Z" fill="var(--canvas)" stroke="none" />
             </svg>
           </div>
-          <div className="level-info">
+          <div className="level-info xp-instrument">
             <LevelMeter level={lvl.level} into={lvl.intoLevel} needed={lvl.needed} />
             <p className="m-0 clock">{lvl.intoLevel} of {lvl.needed} XP towards level {lvl.level + 1}</p>
           </div>
