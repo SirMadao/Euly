@@ -80,7 +80,7 @@ export function Chronos() {
   const open = (id: string) => { setSelected(id); setEditing(null); };
 
   return (
-    <div className="euly-view euly-night chronos-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud chronos-view flex flex-col gap-[var(--space-xl)]">
       <div className="panel rounded-panel border border-surface-raised bg-surface p-[var(--space-lg)] xl:p-[var(--space-xl)] euly-lead flex flex-col gap-[var(--space-md)] min-w-0 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
           <a href="#/mission">Back to Mission Control</a>
