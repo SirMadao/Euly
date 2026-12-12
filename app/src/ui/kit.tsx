@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from 'react'
 
 export function Panel({ title, description, children, actions, className = '', style }: { title?: string; description?: string; children?: ReactNode; actions?: ReactNode; className?: string; style?: CSSProperties }) {
   return (
-    <section aria-label={title} style={style} className={`panel rounded-panel bg-surface p-[var(--space-lg)] flex flex-col gap-[var(--space-md)] ${className}`}>
+    <section aria-label={title} style={style} className={`panel rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-col gap-[var(--space-md)] ${className}`}>
       {title && (
         <header>
           <h2>{title}</h2>

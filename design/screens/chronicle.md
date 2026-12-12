@@ -6,6 +6,8 @@ Keep a private account of what mattered on a particular day, from a morning inte
 
 ## Layout
 
+Development / Chronicle. Open a selected day with morning intentions before evening reflections. Keep decision and gratitude entries individually titled in date order. The optional memory panel shows only media belonging to the selected entry. The brief supplies no Chronicle image; use the quiet reading layout from Athena.
+
 Wide: date index, entry editor, then a narrow related-memories panel. Daily, decision and gratitude entries share one editor. A life timeline, reviews, On this day and letters to future self open from the index. Compact: date list → entry → related memories.
 
 ## Components

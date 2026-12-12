@@ -130,32 +130,18 @@ export function Sanctuary() {
           {completed} <Button variant="link" onClick={clearCompleted}>Dismiss</Button>
         </Alert>
       )}
-      <div className="grid gap-[var(--space-xl)] xl:grid-cols-3">
-        <Panel title="Subjects and activities" className="order-2 xl:order-1">
-          {list.length === 0 && <p className="text-text-muted m-0">No subjects or activities yet. Add one below.</p>}
-          <div role="radiogroup" aria-label="Subject or activity" className="flex flex-col gap-[var(--space-xs)]">
-            {list.map((a) => (
-              <label key={a.id} style={activityId === a.id ? { background: `var(--tint-selected-${a.colour})` } : undefined} className={`flex items-center gap-[var(--space-sm)] rounded-control px-[var(--space-md)] min-h-[var(--layout-target)] cursor-pointer ${activityId === a.id ? '' : 'hover:bg-surface-raised'}`}>
-                <input type="radio" name="activity" checked={activityId === a.id} disabled={running} onChange={() => setSelected(a.id)} />
-                <Swatch colour={a.colour} />
-                <span className="flex-1">{a.name}</span>
-                <span className="text-text-muted clock">{duration(totals.byActivity[a.id] ?? 0)}</span>
-              </label>
-            ))}
-          </div>
-          <AddActivity />
-          <ManageActivities busyId={running ? session?.activityId ?? null : null} />
-        </Panel>
-
-        <Panel title={current ? current.name : 'Focus timer'} className="order-1 xl:order-2 xl:col-span-2" style={state.kind === 'focusing' && current ? activeCard(current.colour) : undefined}>
-          <fieldset disabled={running} className="flex flex-wrap gap-[var(--space-lg)] border-0 p-0 m-0">
+      <div className="grid gap-[var(--space-xl)] xl:grid-cols-3 items-start">
+        <Panel title={current ? current.name : 'Focus timer'} className="xl:col-span-2" style={{ ...(running ? { borderColor: 'var(--accent)' } : {}), ...(state.kind === 'focusing' && current ? activeCard(current.colour) : {}) }}>
+          <fieldset disabled={running} className="flex flex-wrap items-end justify-center gap-[var(--space-lg)] border-0 p-0 m-0">
             <legend className="sr-only">Mode</legend>
-            {MODES.map((m) => (
-              <label key={m.id} className="flex items-center gap-[var(--space-xs)] cursor-pointer">
-                <input type="radio" name="mode" checked={(running ? session!.mode : mode) === m.id} onChange={() => setMode(m.id)} />
-                {m.label}
-              </label>
-            ))}
+            <div className="flex rounded-control border border-border overflow-hidden">
+              {MODES.map((m) => (
+                <label key={m.id} className="flex items-center gap-[var(--space-xs)] min-h-[var(--layout-target)] px-[var(--space-lg)] cursor-pointer text-text-muted has-[:checked]:bg-accent has-[:checked]:text-on-accent has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--focus)]">
+                  <input type="radio" name="mode" className="sr-only" checked={(running ? session!.mode : mode) === m.id} onChange={() => setMode(m.id)} />
+                  {m.label}
+                </label>
+              ))}
+            </div>
             {!running && mode !== 'stopwatch' && (
               <Field label="Focus minutes" error={focusErr}>
                 <input className={`${inputClass} w-28`} inputMode="numeric" value={focusMin} onChange={(e) => setFocusMin(e.target.value)} />
@@ -168,11 +154,11 @@ export function Sanctuary() {
             )}
           </fieldset>
 
-          <div className="flex flex-wrap items-center justify-center gap-[var(--space-xl)] py-[var(--space-lg)]">
+          <div className="flex flex-wrap items-center justify-center gap-[var(--space-xl)] py-[var(--space-xl)]">
             {current && ring && <Instrument colour={current.colour} fraction={ring.fraction} dashed={ring.dashed} />}
             <div className="flex flex-col items-center gap-[var(--space-sm)]">
               <p className="m-0 text-text-muted">{running ? r.phase : selected ? 'Ready' : 'Choose a subject'}</p>
-              <div className="clock text-[length:var(--size-clock-compact)] sm:text-[length:var(--size-clock)] leading-none" role="timer" aria-label={`${r.phase} clock`}>
+              <div className="clock text-[length:var(--size-clock-compact)] sm:text-[length:var(--size-clock)] leading-none tabular-nums" role="timer" aria-label={`${r.phase} clock`}>
                 {clock(running ? r.clock : 0)}
               </div>
               {r.sub && running && <p className="m-0 text-text-muted clock">{r.sub}</p>}
@@ -209,38 +195,54 @@ export function Sanctuary() {
             )}
           </div>
         </Panel>
+        <div className="flex flex-col gap-[var(--space-xl)]">
+        <Panel title="Today's focus" actions={<Button variant="link" aria-expanded={showIntervals} onClick={() => setShowIntervals((v) => !v)}>{showIntervals ? 'Hide intervals' : 'Show intervals'}</Button>}>
+          <p className="m-0 text-[length:var(--size-page)] clock leading-none">{duration(totals.total)}</p>
+          <div className="relative w-full rounded-control bg-canvas" style={{ height: 'var(--layout-strip)' }} aria-hidden>
+            {allocate(spans).map((s, i) => (
+              <span key={`f${i}`} className="absolute top-0 bottom-0" style={{ left: `${((s.start - dayStart) / (dayEnd - dayStart)) * 100}%`, width: `max(2px, calc(${((s.end - s.start) / (dayEnd - dayStart)) * 100}% - 1px))`, background: `var(--subject-${colourOf(s.activityId)})` }} />
+            ))}
+            {breaks.map((b, i) => (
+              <span key={`b${i}`} className="absolute top-[3px] bottom-[3px] border border-dashed border-text-muted" style={{ left: `${((b.start - dayStart) / (dayEnd - dayStart)) * 100}%`, width: `max(2px, ${((b.end - b.start) / (dayEnd - dayStart)) * 100}%)` }} />
+            ))}
+          </div>
+          <div className="flex justify-between text-text-muted text-[length:var(--size-caption)]">
+            <span>04:00</span>
+            <span>04:00 next day</span>
+          </div>
+          {spans.length === 0 && <p className="m-0 text-text-muted">No focus recorded today.</p>}
+          {showIntervals && (
+            <ol className="m-0 pl-[var(--space-lg)]">
+              {[...(today.data?.intervals ?? [])].sort((a, b) => a.startAt - b.startAt).map((i) => {
+                const s = today.data!.sessions.find((x) => x.id === i.sessionId)!;
+                const end = i.endAt ?? (i.deadlineAt ? Math.min(now, i.deadlineAt) : now);
+                return (
+                  <li key={i.id}>
+                    {time(Math.max(i.startAt, dayStart))}–{i.endAt === null ? 'now' : time(Math.min(end, dayEnd))} · {i.phase === 'focus' ? 'Focus' : 'Break'} · {list.find((a) => a.id === (i.activityId ?? s.activityId))?.name ?? 'Unknown'} · {duration(Math.min(end, dayEnd) - Math.max(i.startAt, dayStart))}
+                    {i.startAt < dayStart && ' (continues from yesterday)'}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </Panel>
+          <Panel title="Subjects and activities">
+            {list.length === 0 && <p className="text-text-muted m-0">No subjects or activities yet. Add one below.</p>}
+            <div role="radiogroup" aria-label="Subject or activity" className="flex flex-col gap-[var(--space-xs)]">
+              {list.map((a) => (
+                <label key={a.id} style={activityId === a.id ? { background: `var(--tint-selected-${a.colour})` } : undefined} className={`flex items-center gap-[var(--space-sm)] rounded-control px-[var(--space-md)] min-h-[var(--layout-target)] cursor-pointer ${activityId === a.id ? '' : 'hover:bg-surface-raised'}`}>
+                  <input type="radio" name="activity" checked={activityId === a.id} disabled={running} onChange={() => setSelected(a.id)} />
+                  <Swatch colour={a.colour} />
+                  <span className="flex-1">{a.name}</span>
+                  <span className="text-text-muted clock">{duration(totals.byActivity[a.id] ?? 0)}</span>
+                </label>
+              ))}
+            </div>
+            <AddActivity />
+            <ManageActivities busyId={running ? session?.activityId ?? null : null} />
+          </Panel>
+        </div>
       </div>
-
-      <Panel title="Today's focus" className="order-3" actions={<Button variant="link" aria-expanded={showIntervals} onClick={() => setShowIntervals((v) => !v)}>{showIntervals ? 'Hide intervals' : 'Show intervals'}</Button>}>
-        <p className="m-0 text-[length:var(--size-section)] clock">{duration(totals.total)}</p>
-        <div className="relative w-full rounded-control bg-canvas" style={{ height: 'var(--layout-strip)' }} aria-hidden>
-          {allocate(spans).map((s, i) => (
-            <span key={`f${i}`} className="absolute top-0 bottom-0" style={{ left: `${((s.start - dayStart) / (dayEnd - dayStart)) * 100}%`, width: `max(2px, calc(${((s.end - s.start) / (dayEnd - dayStart)) * 100}% - 1px))`, background: `var(--subject-${colourOf(s.activityId)})` }} />
-          ))}
-          {breaks.map((b, i) => (
-            <span key={`b${i}`} className="absolute top-[3px] bottom-[3px] border border-dashed border-text-muted" style={{ left: `${((b.start - dayStart) / (dayEnd - dayStart)) * 100}%`, width: `max(2px, ${((b.end - b.start) / (dayEnd - dayStart)) * 100}%)` }} />
-          ))}
-        </div>
-        <div className="flex justify-between text-text-muted text-[length:var(--size-caption)]">
-          <span>04:00</span>
-          <span>04:00 next day</span>
-        </div>
-        {spans.length === 0 && <p className="m-0 text-text-muted">No focus recorded today.</p>}
-        {showIntervals && (
-          <ol className="m-0 pl-[var(--space-lg)]">
-            {[...(today.data?.intervals ?? [])].sort((a, b) => a.startAt - b.startAt).map((i) => {
-              const s = today.data!.sessions.find((x) => x.id === i.sessionId)!;
-              const end = i.endAt ?? (i.deadlineAt ? Math.min(now, i.deadlineAt) : now);
-              return (
-                <li key={i.id}>
-                  {time(Math.max(i.startAt, dayStart))}–{i.endAt === null ? 'now' : time(Math.min(end, dayEnd))} · {i.phase === 'focus' ? 'Focus' : 'Break'} · {list.find((a) => a.id === (i.activityId ?? s.activityId))?.name ?? 'Unknown'} · {duration(Math.min(end, dayEnd) - Math.max(i.startAt, dayStart))}
-                  {i.startAt < dayStart && ' (continues from yesterday)'}
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </Panel>
     </div>
   );
 }

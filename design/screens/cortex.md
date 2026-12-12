@@ -6,6 +6,8 @@ Keep a note, its sources and the ideas that refer back to it together. Dan can r
 
 ## Layout
 
+Knowledge / Cortex. In split view, align the rendered heading with the source heading when switching panes. In graph view, selecting a note reveals its titled incoming and outgoing links beside the graph. For an orphan show “No links yet”. This follows the reference sequence from note clusters to source/preview and rendered maths.
+
 Wide: vault and search results at left, tabs and split editor/preview in the centre, backlinks and outline at right. Switch the centre to graph, canvas, mind map or PDF. Compact: one pane at a time, with a labelled return to the previous result.
 
 ## Components

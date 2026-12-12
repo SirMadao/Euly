@@ -40,29 +40,52 @@ export function Cockpit() {
   const current = activities.data?.find((a) => a.id === session?.activityId);
   const dateLabel = new Date(dayStart).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
+  const nowLabel = new Date(now).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
+  const longDate = new Date(now).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long' });
+
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
-      <p className="m-0 text-text-muted">
-        {dateLabel}
-        {londonParts(now).h < 4 && <> · Learning day · resets at 04:00</>}
-      </p>
       <PendingReviews />
-      <MissionSummary now={now} />
-      <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
-        <Panel title={running ? current?.name ?? 'Session' : 'No active session'} style={state.kind === 'focusing' && current ? activeCard(current.colour) : undefined} actions={<a href="#/sanctuary" className="text-accent">{running ? 'Open Sanctuary' : 'Choose an activity'}</a>}>
+      {/* Hero: the time of day beside the live session, which alone gets the active light. */}
+      <div className="grid gap-[var(--space-xl)] xl:grid-cols-[minmax(14rem,auto)_1fr]">
+        <Panel className="justify-center">
+          <p className="m-0 clock text-[length:var(--size-clock)] leading-none" aria-label={`Time ${nowLabel}`}>{nowLabel}</p>
+          <p className="m-0 text-text-muted">
+            {longDate}
+            {londonParts(now).h < 4 && <><br />Still {dateLabel}'s learning day · resets at 04:00</>}
+          </p>
+        </Panel>
+        <section
+          aria-label={running ? 'Current session' : 'No active session'}
+          className="panel rounded-panel bg-surface border p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap items-center gap-[var(--space-xl)]"
+          style={{ borderColor: running ? 'var(--accent)' : 'var(--surface-raised)', ...(state.kind === 'focusing' && current ? activeCard(current.colour) : {}) }}
+        >
+          <div className="flex-1 min-w-[12rem] flex flex-col gap-[var(--space-xs)]">
+            <p className="m-0 text-text-muted text-[length:var(--size-caption)] uppercase tracking-wide">{running ? 'Current session' : 'No active session'}</p>
+            <h2 className="flex items-center gap-[var(--space-sm)]">{running ? <>{current && <Swatch colour={current.colour} />}{current?.name ?? 'Session'}</> : 'Ready when you are'}</h2>
+            {running ? (
+              <p className="m-0 text-text-muted">{session!.mode[0]!.toUpperCase() + session!.mode.slice(1)} · {r.phase}</p>
+            ) : (
+              <p className="m-0 text-text-muted">Pick an activity in Sanctuary to start the clock.</p>
+            )}
+          </div>
           {running && (
-            <>
-              <p className="m-0 text-text-muted flex items-center gap-[var(--space-sm)]">{current && <Swatch colour={current.colour} />}{session!.mode[0]!.toUpperCase() + session!.mode.slice(1)} · {r.phase}</p>
+            <div className="flex flex-col gap-[var(--space-xs)]">
               <div className="clock text-[length:var(--size-clock-compact)] leading-none" role="timer" aria-label={`${r.phase} clock`}>{clock(r.clock)}</div>
               {r.sub && <p className="m-0 text-text-muted clock">{r.sub}</p>}
               {game.data !== false && <Provisional key={session!.id} minute={minute} paused={state.kind !== 'focusing'} />}
-            </>
+            </div>
           )}
-        </Panel>
+          <a href="#/sanctuary" className="btn-link bg-accent text-on-accent border-accent">{running ? 'Open Sanctuary' : 'Choose an activity'}</a>
+        </section>
+      </div>
+      <div className="grid gap-[var(--space-xl)] xl:grid-cols-3">
+        <MissionSummary now={now} />
+        <CalendarPanel now={now} />
         <Panel title="Today's totals" actions={<span className="flex flex-wrap gap-[var(--space-md)]"><a href="#/rhythm" className="text-accent">Open Rhythm</a><a href="#/observatory" className="text-accent">View Observatory</a></span>}>
           <div className="flex gap-[var(--space-xl)]">
-            <div><p className="m-0 text-text-muted">Study</p><p className="m-0 clock text-[length:var(--size-page)]">{totals ? duration(totals.study) : '…'}</p></div>
-            <div><p className="m-0 text-text-muted">Practice</p><p className="m-0 clock text-[length:var(--size-page)]">{totals ? duration(totals.practice) : '…'}</p></div>
+            <div><p className="m-0 text-text-muted">Study</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.study) : '…'}</p></div>
+            <div><p className="m-0 text-text-muted">Practice</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.practice) : '…'}</p></div>
           </div>
           {game.data === false ? null : xp.data ? (
             <a href="#/odyssey" className="no-underline text-text" aria-label={`Open Odyssey. Level ${xp.data.level}, ${xp.data.intoLevel} of ${xp.data.needed} XP`}><LevelMeter level={xp.data.level} into={xp.data.intoLevel} needed={xp.data.needed} /></a>
@@ -70,11 +93,10 @@ export function Cockpit() {
             <p className="m-0 text-text-muted">Level unavailable</p>
           )}
         </Panel>
-        <CalendarPanel now={now} />
-        <div className="flex flex-col gap-[var(--space-xl)]">
-          <AcademyPriorities now={now} />
-          <ForgeSuggestions />
-        </div>
+      </div>
+      <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
+        <AcademyPriorities now={now} />
+        <ForgeSuggestions />
       </div>
       <DailyQuote dayStart={dayStart} />
       <QuickCapture />

@@ -6,6 +6,8 @@ Let Dan review his football training through repeatable tests and match evidence
 
 ## Layout
 
+Lifestyle / Athlete. Use the profile, drill radar and half-pitch as three distinct panels, following the football references. Selecting a radar axis opens the underlying test and date. Selecting a match marker opens its event and video position. On narrow screens put the measured results list before the radar and offer the board’s position list alongside its opener.
+
 Wide: profile and latest dated drill battery beside a tactical half-pitch. Below sit the current programme, drill/gym log and personal records. Match detail hosts video and annotations. Compact: programme and Log training first, then profile, board, measurements and recovery.
 
 ## Components
