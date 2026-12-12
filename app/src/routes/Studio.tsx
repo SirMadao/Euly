@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   PAGE_TYPE_LABEL, PRACTICE_SECTION, TYPE_LABEL, athenaEmbed, athenaId, backlinks, learningDayStart, linkGraph, linkLabel, londonDate, nextLearningDayStart,
-  pageTags, pagesFrom, resolveTarget, sectionForFolder, skillStatuses, spaceFor, SKILL_LABEL, titleTaken, type PageType, type WikiLink
+  pageTags, pagesFrom, resolveTarget, sectionForFolder, skillStatuses, spaceFor, SKILL_LABEL, titleTaken, type PageType, type WikiLink, baseName, embedSize, isImageName
 } from '@euly/shared';
 import {
   addSection, createPage, dayPractice, ensureDaily, listItems, listPages, listSections, retirePage, savePage, seedStarterPages, studioEvidence,
@@ -12,7 +12,8 @@ import {
 } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Alert, Button, Field, Panel, inputClass } from '../ui/kit';
-import { Markdown, embedText, type MdContext } from '../ui/Markdown';
+import { Markdown, attachAll, embedText, imageFiles, type MdContext } from '../ui/Markdown';
+import { attachImage, imageEmbed, useMediaUrl } from '../files/media';
 import { duration, time } from '../ui/format';
 import { StudioImport } from './StudioImport';
 
@@ -375,6 +376,7 @@ function useMdContext(studio: Studio, page: Page, pages: Page[], items: Item[] |
       );
     },
     embed: (l, key) => <Embed key={key} link={l} items={items} />,
+    attach,
     // Dataview `LIST FROM "folder"`: notes imported from that folder, plus pages made in Euly in
     // the section that folder maps to (the Game Log for Games/). Index pages and this page are left out.
     pagesFrom: (from, newestFirst, key) => {
@@ -395,7 +397,23 @@ function useMdContext(studio: Studio, page: Page, pages: Page[], items: Item[] |
   };
 }
 
+/** Store an image for a page and give back its embed. */
+const attach: NonNullable<MdContext['attach']> = async (file) => {
+  const r = await attachImage(file);
+  return r.ok ? { ok: true, text: imageEmbed(r.name) } : r;
+};
+
+function PageImage({ link }: { link: WikiLink }) {
+  const name = baseName(link.target);
+  const url = useMediaUrl(name);
+  const { width, alt } = embedSize(link.alias);
+  if (url === undefined) return <span className="text-text-muted">Loading image…</span>;
+  if (url === null) return <span className="text-text-muted">Image “{name}” isn't in Euly yet. Import it with your notes, or paste it again.</span>;
+  return <img src={url} alt={alt ?? name} loading="lazy" className="md-img block max-w-full h-auto rounded-control" style={width ? { width: `min(100%, ${width}px)` } : undefined} />;
+}
+
 function Embed({ link, items }: { link: WikiLink; items: Item[] | null }) {
+  if (isImageName(baseName(link.target))) return <PageImage link={link} />;
   const id = athenaId(link);
   if (!id) return <span className="text-text-muted">Embedded file “{embedText(link)}” (not supported yet; kept as written)</span>;
   if (!items) return <span className="text-text-muted">Loading {link.alias ?? 'resource'}…</span>;
@@ -580,6 +598,14 @@ function PageEditor({ studio, page, pages, sections, items, onDone }: { studio: 
     link: (l, k) => { const r = resolveTarget(l.target, pages); return r.kind === 'page' ? <span key={k} className="text-accent">{linkLabel(l)}</span> : <span key={k} className="text-text-muted underline decoration-dotted">{linkLabel(l)} (no page)</span>; },
     embed: (l, k) => <Embed key={k} link={l} items={items} />
   };
+  const [imgErr, setImgErr] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  async function addImages(files: File[], at = caret) {
+    if (!files.length) return;
+    const r = await attachAll(attach, files);
+    setImgErr(r.errors.length ? r.errors.join(' ') : null);
+    if (r.text) { setCaret(at); insert(`${at > 0 && d.body[at - 1] !== '\n' ? '\n' : ''}${r.text}\n`, at); }
+  }
 
   return (
     <form className="flex flex-col gap-[var(--space-md)]" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -594,16 +620,22 @@ function PageEditor({ studio, page, pages, sections, items, onDone }: { studio: 
       <div role="tablist" aria-label="Editor" className="flex gap-[var(--space-sm)]">
         {(['edit', 'preview'] as const).map((t) => <button key={t} role="tab" type="button" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-[var(--layout-target)] px-[var(--space-md)] rounded-control border cursor-pointer text-text ${tab === t ? 'border-accent bg-surface-raised' : 'border-border bg-transparent'}`}>{t === 'edit' ? 'Edit' : 'Preview'}</button>)}
         <Button onClick={() => setEmbedding((v) => !v)}>Embed Athena resource</Button>
+        <Button onClick={() => picker.current?.click()}>Add image</Button>
+        <input ref={picker} type="file" accept="image/*" multiple className="sr-only" aria-label="Choose images to add" tabIndex={-1}
+          onChange={(e) => { const f = Array.from(e.target.files ?? []); e.target.value = ''; void addImages(f); }} />
       </div>
+      {imgErr && <Alert tone="warning">{imgErr}</Alert>}
       {embedding && <AthenaPicker items={items} onPick={(it) => { insert(`\n${athenaEmbed(it.id, it.title)}\n`); setEmbedding(false); }} onCancel={() => setEmbedding(false)} />}
       {tab === 'edit' ? (
         <>
           <Field label="Page text (Markdown)">
             <textarea ref={area} rows={18} className={`${inputClass} py-[var(--space-sm)] font-mono`} value={d.body}
               onChange={(e) => { setD({ ...d, body: e.target.value }); setCaret(e.target.selectionStart); }}
-              onSelect={(e) => setCaret(e.currentTarget.selectionStart)} />
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+              onPaste={(e) => { const f = imageFiles(e.clipboardData); if (f.length) { e.preventDefault(); void addImages(f, e.currentTarget.selectionStart); } }}
+              onDrop={(e) => { const f = imageFiles(e.dataTransfer); if (f.length) { e.preventDefault(); void addImages(f, e.currentTarget.selectionStart); } }} />
           </Field>
-          <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Type [[ to link a page in this studio. [[Page|your words]] keeps your wording.</p>
+          <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Type [[ to link a page in this studio. [[Page|your words]] keeps your wording. Paste or drop an image to add it.</p>
           {typing && (
             <div aria-label="Link suggestions" role="group" className="flex flex-wrap gap-[var(--space-sm)]">
               {suggestions.length === 0 ? <span className="text-text-muted">No page matches “{typing[1]}”. Saving keeps it as a link with no page yet.</span> : suggestions.map((p) => (

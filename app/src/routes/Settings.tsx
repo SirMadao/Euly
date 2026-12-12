@@ -7,7 +7,7 @@ import { db } from '../db/client';
 import type { BackupSummary } from '../db/protocol';
 import { useLive } from '../ui/hooks';
 import { Alert, Button, Panel } from '../ui/kit';
-import { gameOn, getMeta, setGame, setMeta } from '../db/repo';
+import { deleteUnusedMedia, gameOn, getMeta, listMedia, setGame, setMeta, unusedMedia } from '../db/repo';
 import { signOut } from '../google/auth';
 import { applyTheme, getStyle, getTheme, type Style, type Theme } from '../ui/theme';
 
@@ -199,6 +199,7 @@ export function Settings() {
           </Panel>
         </div>
         <div className="settings-stack">
+          <ImagesPanel />
           <GamePanel />
           <GooglePanel />
         </div>
@@ -240,6 +241,33 @@ function GamePanel() {
         </div>
       </fieldset>
       {msg && <p role="status" className="m-0 text-text-muted">{msg}</p>}
+    </Panel>
+  );
+}
+
+function ImagesPanel() {
+  const all = useLive(listMedia);
+  const unused = useLive(unusedMedia);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const mb = (b: number) => `${(b / 1048576).toFixed(1)} MB`;
+  const total = (all.data ?? []).reduce((t, m) => t + m.size, 0);
+  const spare = unused.data ?? [];
+  return (
+    <Panel title="Images" description="Images you paste, drop or import into studio pages are kept inside Euly's data on this PC, so backups include them.">
+      <p className="m-0">{all.data ? `${all.data.length} image${all.data.length === 1 ? '' : 's'}, ${mb(total)}` : '…'}{spare.length ? ` · ${spare.length} no longer used on any page (${mb(spare.reduce((t, m) => t + m.size, 0))})` : ''}</p>
+      {spare.length > 0 && !confirm && <Button className="self-start" onClick={() => { setConfirm(true); setMsg(null); }}>Delete unused images…</Button>}
+      {confirm && (
+        <div role="alertdialog" aria-label="Delete unused images" className="flex flex-col gap-[var(--space-sm)]">
+          <p className="m-0">Delete {spare.length} image{spare.length === 1 ? '' : 's'} that no page shows? This can't be undone, except by restoring a backup.</p>
+          <ul className="m-0 pl-[var(--space-lg)] text-text-muted">{spare.slice(0, 8).map((m) => <li key={m.id}>{m.name}</li>)}{spare.length > 8 && <li>and {spare.length - 8} more</li>}</ul>
+          <div className="flex gap-[var(--space-sm)]">
+            <Button variant="primary" onClick={async () => { const n = await deleteUnusedMedia(spare.map((m) => m.id)); setConfirm(false); setMsg(`Deleted ${n} image${n === 1 ? '' : 's'}.`); }}>Delete</Button>
+            <Button onClick={() => setConfirm(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {msg && <p role="status" className="m-0">{msg}</p>}
     </Panel>
   );
 }

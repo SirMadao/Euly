@@ -75,7 +75,9 @@ describe('Obsidian import', () => {
     expect(rep.body).toBe('Black: [[Caro-Kann|my defence]] and [[Caro-Kann|CK]] and [[Missing]] and [[Caro-Kann#^block1]]');
     // [[London]] in the game note means the other London (the opening), not itself.
     expect(p.create.find((c) => c.path === 'Chess/Game Log/London.md')!.body).toBe('Game in London v Sam, see [[London]]');
-    expect(p.unresolved.map((u) => [u.raw, u.reason])).toEqual([['[[Missing]]', 'missing'], ['[[Caro-Kann#^block1]]', 'unsupported'], ['![[board.png]]', 'unsupported']]);
+    expect(p.unresolved.map((u) => [u.raw, u.reason])).toEqual([['[[Missing]]', 'missing'], ['[[Caro-Kann#^block1]]', 'unsupported']]);
+    // Image embeds are shown natively and imported with the notes, so they aren't "unsupported".
+    expect(p.create.some((c) => c.body.includes('![[board.png]]'))).toBe(true);
   });
   it('re-importing unchanged notes proposes nothing; changed notes wait for review; template overlaps need a choice', () => {
     const p1 = prepareImport(plan, { 'Chess/Game Log/London.md': { title: 'Game v Sam (London)' } }, {}, []);

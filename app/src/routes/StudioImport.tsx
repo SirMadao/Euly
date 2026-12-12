@@ -3,13 +3,14 @@
 // section; nothing is written until the reviewed batch is applied in one transaction.
 import { useEffect, useMemo, useState } from 'react';
 import {
-  PAGE_TYPE_LABEL, PRACTICE_SECTION, STUDIO_KINDS, backlinks, derivedId, lineDiff, planImport, prepareImport, spaceFor,
+  PAGE_TYPE_LABEL, PRACTICE_SECTION, STUDIO_KINDS, backlinks, derivedId, imageRefs, isImageName, lineDiff, planImport, prepareImport, spaceFor,
   type ImportPlan, type LinkChoice, type NoteDecision, type PageType, type Prepared, type Section, type SourceFile, type Space
 } from '@euly/shared';
-import { applyImport, editedSinceImport, undoImport, type Page, type Studio, type StudioSection } from '../db/repo';
+import { applyImport, editedSinceImport, getMedia, undoImport, type Page, type Studio, type StudioSection } from '../db/repo';
 import { Alert, Button, Field, Panel, inputClass } from '../ui/kit';
 import { Markdown, type MdContext } from '../ui/Markdown';
 import { studioHref } from './Studio';
+import { attachImage } from '../files/media';
 
 type Step = 'choose' | 'map' | 'links' | 'review' | 'done';
 const MAX_BYTES = 2_000_000;
@@ -19,6 +20,9 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
   const [step, setStep] = useState<Step>('choose');
   const [vocab, setVocab] = useState(studio.template);
   const [files, setFiles] = useState<SourceFile[] | null>(null);
+  // Image files in the chosen folder, by file name (Obsidian embeds by name). Kept in memory only.
+  const [images, setImages] = useState<Map<string, File>>(new Map());
+  const [imgNote, setImgNote] = useState<string | null>(null);
   const [decisions, setDecisions] = useState<Record<string, NoteDecision>>({});
   const [links, setLinks] = useState<LinkChoice>({});
   const [busy, setBusy] = useState(false);
@@ -53,16 +57,39 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
     try {
       const out: SourceFile[] = [];
       const unreadable: string[] = [];
+      const imgs = new Map<string, File>();
       for (const f of Array.from(list)) {
+        if (isImageName(f.name) && !/(^|\/)\.(obsidian|trash|git)\//.test(f.webkitRelativePath)) imgs.set(f.name.toLowerCase(), f);
         const rel = (f.webkitRelativePath || f.name).split('/').slice(1).join('/') || f.name;
         let text = '';
         if (/\.md$/i.test(f.name) && f.size <= MAX_BYTES) { try { text = await f.text(); } catch { unreadable.push(rel); continue; } }
         out.push({ path: rel, text });
       }
-      setFiles(out); setDecisions({}); setLinks({}); setStep('map');
+      setFiles(out); setImages(imgs); setImgNote(null); setDecisions({}); setLinks({}); setStep('map');
       if (unreadable.length) setErr(`Couldn't read ${unreadable.join(', ')}. Those notes are left out; choose the folder again to retry.`);
     } catch (e) { setErr(`Couldn't read the folder: ${(e as Error).message}. Choose it again.`); }
     finally { setBusy(false); }
+  }
+
+  // Images the selected notes embed: found in the folder, or not.
+  const wanted = useMemo(() => {
+    const names = new Set<string>();
+    for (const f of files ?? []) for (const n of imageRefs(f.text)) names.add(n.toLowerCase());
+    return { found: [...names].filter((n) => images.has(n)), missing: [...names].filter((n) => !images.has(n)) };
+  }, [files, images]);
+  async function importImages(): Promise<string> {
+    let added = 0, kept = 0;
+    const failed: string[] = [];
+    for (const n of wanted.found) {
+      const f = images.get(n)!;
+      const before = await getMedia(f.name);
+      const r = await attachImage(f, { name: f.name, keepExisting: true }).catch((e: Error) => ({ ok: false as const, reason: e.message }));
+      if (!r.ok) failed.push(r.reason); else if (before) kept++; else added++;
+    }
+    const parts = [`${added} image${added === 1 ? '' : 's'} added`];
+    if (kept) parts.push(`${kept} already in Euly`);
+    if (wanted.missing.length) parts.push(`${wanted.missing.length} not found in the folder`);
+    return `${parts.join(', ')}.${failed.length ? ` ${failed.join(' ')}` : ''}`;
   }
 
   async function commit() {
@@ -80,6 +107,7 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
         ...prepared.create.filter((c) => unresolvedPaths.has(c.path)).map((c) => ({ id: derivedId('forge-import', studio.id, c.path, c.hash), title: c.title })),
         ...prepared.replace.filter((r) => unresolvedPaths.has(r.path)).map((r) => ({ id: r.id, title: r.title }))
       ];
+      if (wanted.found.length) setImgNote(await importImages());
       setDone({ batch, created: prepared.create.length, replaced: prepared.replace.length, unresolved });
       setStep('done');
     } catch (e) { setErr(`The import wasn't saved: ${(e as Error).message}. Your mapping is kept; try again.`); }
@@ -100,6 +128,7 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
       <div className="flex flex-col gap-[var(--space-lg)]">
         {header}
         <Alert tone="success">Imported: {done.created} new page{done.created === 1 ? '' : 's'}{done.replaced ? `, ${done.replaced} updated` : ''}. Your source files were not changed.</Alert>
+        {imgNote && <Alert tone="success">Images: {imgNote}</Alert>}
         {err && <Alert>{err}</Alert>}
         {done.unresolved.length > 0 && (
           <Panel title="Pages with links that have no page yet">
@@ -154,7 +183,14 @@ export function StudioImport({ studio, pages, sections }: { studio: Studio; page
         {err && <Alert tone="warning">{err}</Alert>}
         <Panel title="What was found">
           <p className="m-0">{plan.notes.length} Markdown note{plan.notes.length === 1 ? '' : 's'}: {counts.new} new, {counts.overlap} matching template pages, {counts.changed} changed since the last import, {counts.unchanged} unchanged (will be skipped).</p>
-          {plan.attachments.length > 0 && <details><summary className="cursor-pointer min-h-[var(--layout-target)] flex items-center">{plan.attachments.length} other file{plan.attachments.length === 1 ? '' : 's'} not imported (images, PDFs and so on)</summary><ul className="m-0 pl-[var(--space-lg)]">{plan.attachments.map((a) => <li key={a}>{a}</li>)}</ul></details>}
+          {(wanted.found.length > 0 || wanted.missing.length > 0) && (
+            <div className="flex flex-col gap-[var(--space-xs)]">
+              <p className="m-0">These notes show {wanted.found.length + wanted.missing.length} image{wanted.found.length + wanted.missing.length === 1 ? '' : 's'}: {wanted.found.length} found in the folder{wanted.missing.length ? `, ${wanted.missing.length} not found (choose the whole vault to include its attachments folder)` : ''}. Found images are added when you apply the import, kept on this PC inside Euly's data and included in backups.</p>
+              {wanted.found.length > 0 && <Button className="self-start" disabled={busy} onClick={async () => { setBusy(true); try { setImgNote(await importImages()); } finally { setBusy(false); } }}>Add images now (for notes already imported)</Button>}
+              {imgNote && <p role="status" className="m-0">{imgNote}</p>}
+            </div>
+          )}
+          {plan.attachments.length > 0 && <details><summary className="cursor-pointer min-h-[var(--layout-target)] flex items-center">{plan.attachments.length} other file{plan.attachments.length === 1 ? '' : 's'} not imported as pages (images, PDFs and so on)</summary><ul className="m-0 pl-[var(--space-lg)]">{plan.attachments.map((a) => <li key={a}>{a}</li>)}</ul></details>}
           {plan.skipped.length > 0 && <p className="m-0 text-text-muted">Skipped {plan.skipped.length} Obsidian settings file{plan.skipped.length === 1 ? '' : 's'}.</p>}
         </Panel>
         {counts.overlap > 0 && (

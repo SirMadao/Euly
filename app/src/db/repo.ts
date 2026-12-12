@@ -1,7 +1,7 @@
 // Domain reads and writes. Every fact write also appends an op to the outbox,
 // so sync can be added later without migrating data.
 import {
-  type Principle, type Commitment, type CommitmentEvent, type CommitmentStatus, type RecordRef, type Reflection, ROADMAPS, type RoutinePart, type RoutinePlan, type RoutineStep, type SleepEntry, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, totalXp, levelFor, EXAMS_2027, derivedId,
+  type Principle, type Commitment, type CommitmentEvent, type CommitmentStatus, type RecordRef, type Reflection, ROADMAPS, type RoutinePart, type RoutinePlan, type RoutineStep, type SleepEntry, focusLedger, questLedger, eligibleSpans, type Timing, type FocusSpan, STARTER_ATTRIBUTES, attributeId, sanctuaryEvents, academyEvents, forgeEvents, athenaEvents, type Attribute, type Mapping, type Family, type SourceEvent, parseTab, reviewEvents, statusOf, londonDate, learningDayStart as dayStartOf, QUEST_RULE, keepEarned, Hlc, newId, freeName, usedImages, totalXp, levelFor, EXAMS_2027, derivedId,
   settledIntervals, finish, lastObserved, reviewReasons, dayImpact, addedXp, trimIntervals, trimError, correctionError,
   type ReviewReason, type Observed, skillStatuses, allocate, focusSpans, evidenceFor, type DefVersion, type Carry, demonstrationHistory, type Demonstration, type StudioDef, type Evidence, urlKey, type ItemType, type ItemStatus, type Progress, type ProgressUnit,
   type Exam, STARTER_COLLECTIONS, normText, formatTimestamp, type CockpitMode, type Quote, type QuoteCollection, type DailyPick, spaceFor, titleTaken, retarget, dailyTitle, PRACTICE_SECTION, type Section, type PageType, type PageRef, type Prepared,
@@ -1742,4 +1742,54 @@ export async function linkablePages(): Promise<Array<{ id: string; title: string
   return db.select<{ id: string; title: string; studioId: string; studioName: string }>(
     'SELECT p.id, p.title, p.studio_id AS studioId, s.name AS studioName FROM forge_page p JOIN studio s ON s.id = p.studio_id WHERE p.retired = 0 AND s.deleted = 0 ORDER BY s.name, p.title'
   );
+}
+
+// ---------- media (images in studio pages) ----------
+
+export type MediaMeta = { id: string; name: string; mime: string; size: number; createdAt: number };
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource));
+  return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * Store an image and return the name pages should embed. The same bytes under the same name are
+ * stored once; a different image whose name is taken gets a free name ("x 1.png") unless
+ * `keepExisting` is set (imports), in which case the existing image wins and its name is returned.
+ */
+export async function saveMedia(name: string, mime: string, bytes: Uint8Array, opts: { keepExisting?: boolean } = {}): Promise<{ name: string; added: boolean }> {
+  const hash = await sha256(bytes);
+  const same = await db.select<{ name: string; sha256: string }>('SELECT name, sha256 FROM media WHERE name = ? COLLATE NOCASE', [name]);
+  if (same[0] && (same[0].sha256 === hash || opts.keepExisting)) return { name: same[0].name, added: false };
+  const taken = (await db.select<{ name: string }>('SELECT name FROM media')).map((r) => r.name);
+  const finalName = freeName(name, taken);
+  await db.tx([{ sql: 'INSERT INTO media (id, name, mime, size, sha256, bytes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', bind: [newId(), finalName, mime, bytes.byteLength, hash, bytes, Date.now()], must: true }]);
+  return { name: finalName, added: true };
+}
+
+export async function getMedia(name: string): Promise<{ mime: string; bytes: Uint8Array } | null> {
+  const r = await db.select<{ mime: string; bytes: Uint8Array }>('SELECT mime, bytes FROM media WHERE name = ? COLLATE NOCASE', [name]);
+  return r[0] ?? null;
+}
+
+export async function listMedia(): Promise<MediaMeta[]> {
+  return (await db.select<{ id: string; name: string; mime: string; size: number; created_at: number }>('SELECT id, name, mime, size, created_at FROM media ORDER BY created_at'))
+    .map((r) => ({ id: r.id, name: r.name, mime: r.mime, size: r.size, createdAt: r.created_at }));
+}
+
+/** Images no studio page embeds, including retired pages. */
+export async function unusedMedia(): Promise<MediaMeta[]> {
+  // Retired pages count too: an Undo can bring them back.
+  const bodies = (await db.select<{ body: string }>('SELECT body FROM forge_page')).map((r) => r.body);
+  const used = usedImages(bodies);
+  return (await listMedia()).filter((m) => !used.has(m.name.toLowerCase()));
+}
+
+/** Delete images by id, re-checking each is still unused at the moment of deletion. */
+export async function deleteUnusedMedia(ids: string[]): Promise<number> {
+  const still = new Set((await unusedMedia()).map((m) => m.id));
+  const go = ids.filter((id) => still.has(id));
+  if (go.length) await db.tx(go.map((id) => ({ sql: 'DELETE FROM media WHERE id = ?', bind: [id] })));
+  return go.length;
 }
