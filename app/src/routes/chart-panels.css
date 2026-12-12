@@ -45,3 +45,79 @@
   .grid:has(> .obs-track, > .obs-axis), .day-axis { min-width: 39rem; }
   .day-axis { min-width: calc(39rem - 12rem - 2 * var(--space-sm)); }
 }
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] main .observatory-charts {
+    .obs-track {
+      border-radius: 1px;
+      background-color: #0f2031 !important;
+      background-image: repeating-linear-gradient(90deg,#345572 0 1px,transparent 1px calc(100% / 6)), radial-gradient(#22415b 1px,transparent 1px) !important; background-size: auto, 10px 10px !important;
+    }
+    .obs-track .obs-bar { border-radius: 1px; filter: drop-shadow(0 0 3px #42caff55); }
+    .obs-track .obs-bar:focus-visible, .obs-heat-cell:focus-visible { outline-color: var(--amber); }
+    .obs-donut {
+      background: radial-gradient(circle,#06101a 48%,transparent 49%),repeating-conic-gradient(#45627b 0 .6deg,transparent .6deg 6deg);
+      box-shadow: 0 0 16px #00caff14;
+    }
+    .obs-donut .clock { font-size: var(--size-title); color: var(--amber); text-shadow: var(--hud-glow); }
+    .obs-donut svg { filter: drop-shadow(0 0 4px #42caff33); }
+    .obs-donut + ul .clock { color: var(--accent); }
+    .obs-legend[aria-pressed=true] { border-color: var(--accent); }
+    .obs-heat-cell[data-level="4"] { box-shadow: 0 0 7px #4fdfff66; }
+    .trend-frame { background: radial-gradient(#24425b 1px,transparent 1px) 0 0/14px 14px, var(--ink); }
+    .obs-lines line { stroke: #58809b; stroke-dasharray: 1 3; }
+    .obs-lines polyline { filter: drop-shadow(0 0 2px #66dfff77); }
+    .obs-lines text { font-family: var(--font-clock); }
+    .obs-readout { color: var(--glacier); }
+    .obs-readout:empty { min-height: 0; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .observatory-charts :is(.obs-lines,.obs-track .obs-bar,.obs-heat) { animation: hud-reveal .6s ease-out; }
+  .observatory-charts .obs-donut svg { animation: hud-sweep .55s ease-out; }
+}
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] main .observatory-charts {
+    .panel:has(.obs-track) .obs-axis { color: var(--accent); margin-bottom: 6px; }
+    .grid:has(> .obs-track):not(.obs-lane) {
+      min-height: 24px;
+      padding-block: 3px;
+      font: 400 var(--size-caption)/1.4 var(--font-clock);
+      color: var(--text-muted);
+      border-bottom: 1px solid #132137;
+    }
+    .grid:has(> .obs-track:empty) .obs-track {
+      height: 6px !important;
+      background: repeating-linear-gradient(90deg,#294259 0 1px,transparent 1px calc(100% / 6)), #101b2a !important;
+    }
+    .grid:has(> .obs-track:not(:empty)) {
+      color: var(--text);
+      background: linear-gradient(90deg,#093148,transparent 65%);
+      box-shadow: inset 2px 0 var(--accent);
+    }
+    .grid:has(> .obs-track) > span:first-child { padding-left: 8px; }
+    .grid:has(> .obs-track:not(:empty)) .clock { color: var(--accent); }
+    .grid:has(> .obs-track):hover { background-color: #10243a; }
+    .panel:has(.obs-donut) > div:has(> .seg) { justify-content: space-between; gap: 12px; }
+    div:has(> .obs-donut) {
+      justify-content: center;
+      padding: clamp(12px,2vw,28px);
+      gap: clamp(18px,4vw,64px);
+      background: radial-gradient(circle at 10% 50%,#0d2536,transparent 38%),#050c16;
+      border: 1px solid var(--glass-line);
+    }
+    .obs-donut { flex-shrink: 0; outline: 1px solid #36566f; outline-offset: 5px; }
+    .obs-donut circle { stroke-width: 8; }
+    .obs-donut + ul { gap: 16px; min-width: min(100%,14rem); }
+    .obs-donut + ul > li.flex-col { gap: 9px; }
+    .obs-donut + ul > li.flex-col > span:last-child {
+      height: 10px;
+      border-radius: 1px;
+      mask-image: repeating-linear-gradient(90deg,black 0 10px,transparent 10px 12px);
+    }
+    section:has(> div > .obs-heat) { border-top: 1px solid var(--glass-line); padding-top: 20px; margin-top: 10px; }
+    section:has(.obs-heat) h3 { font: var(--hud-label); text-transform: uppercase; color: var(--amber); letter-spacing: .15em; }
+    .obs-heat { width: 100%; min-width: max-content; }
+  }
+}
