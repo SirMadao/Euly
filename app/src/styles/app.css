@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import './tokens.css';
+@import './fonts.css';
 
 @theme inline {
   --color-canvas: var(--canvas);
@@ -30,15 +31,22 @@ body {
   font-size: var(--size-body);
   line-height: var(--leading-body);
 }
-h1, h2, h3 { line-height: var(--leading-tight); font-weight: var(--weight-semibold); margin: 0; }
-h1 { font-size: var(--size-page); }
+h1, h2, h3, h4, h5, h6 { font-family: var(--font-heading); letter-spacing: -.025em; line-height: var(--leading-tight); font-weight: var(--weight-semibold); margin: 0; }
+h1 { font-size: clamp(var(--size-title), 6vw, var(--size-page)); overflow-wrap: anywhere; }
 h2 { font-size: var(--size-section); }
 a { color: var(--accent); }
 :focus-visible {
   outline: var(--layout-ring) solid var(--focus);
   outline-offset: var(--layout-ring-gap);
 }
-.clock { font-family: var(--font-clock); font-variant-numeric: tabular-nums; }
+/* Keep each palette to three weights. */
+:root[data-style="cockpit"][data-theme="dark"] {
+  --weight-medium: var(--weight-semibold);
+}
+:root[data-style="cockpit"][data-theme="dark"] h1 { font-weight: var(--weight-bold); }
+strong, b, th { font-weight: var(--weight-semibold); }
+small { font-size: var(--size-label); }
+.clock, [role="timer"] { font-family: var(--font-clock); font-variant-numeric: tabular-nums; }
 .skip-link { position: absolute; left: -9999px; }
 .skip-link:focus { left: var(--space-lg); top: var(--space-lg); z-index: 50; background: var(--surface); padding: var(--space-sm) var(--space-md); }
 .panel { transition: background-color var(--motion-state), box-shadow var(--motion-state); }

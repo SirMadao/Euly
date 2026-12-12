@@ -79,7 +79,7 @@ export function Chronos() {
   const open = (id: string) => { setSelected(id); setEditing(null); };
 
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night chronos-view flex flex-col gap-[var(--space-xl)]">
       <div className="panel rounded-panel border border-surface-raised bg-surface p-[var(--space-lg)] xl:p-[var(--space-xl)] euly-lead flex flex-col gap-[var(--space-md)] min-w-0 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
           <a href="#/mission">Back to Mission Control</a>
@@ -89,7 +89,7 @@ export function Chronos() {
             <Button onClick={() => setAnchor(shiftDate(days[0]!, 7))}>Next week</Button>
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
+        <div className="period-heading flex flex-wrap items-center justify-between gap-[var(--space-md)]">
           <h2 className="flex items-center gap-[var(--space-sm)]"><CalendarDays aria-hidden className="icon text-accent" />{dateLabel(days[0]!, false)} to {dateLabel(days[6]!)} · Europe/London</h2>
           <div className="flex flex-wrap items-center gap-[var(--space-sm)]">
             <div role="group" aria-label="Chronos view" className="flex gap-[var(--space-xs)]">
@@ -314,7 +314,7 @@ function WeekItems({ view, days, events, blocks, known, selected, onOpen, acts }
   const empty = (d: string) => <p className="m-0 text-text-muted text-[length:var(--size-caption)]">{known ? 'No calendar commitments' : 'Availability unknown'}{blocks.some((b) => londonDateOf(b.startAt) === d) ? '' : ' · no plans'}</p>;
   if (view === 'week') {
     return (
-      <div className="grid gap-[var(--space-sm)] sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7" aria-label="Week">
+      <div className="week-board grid gap-[var(--space-sm)] sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7" aria-label="Week">
         {days.map((d) => { const it = itemsFor(d); return (
           <section key={d} aria-label={weekdayLabel(d)} className="euly-tile min-w-0 flex flex-col gap-[var(--space-md)] rounded-control bg-surface-raised p-[var(--space-sm)]">
             <h3 className="text-accent text-[length:var(--size-caption)]">{weekdayLabel(d)}</h3>

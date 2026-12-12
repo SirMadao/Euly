@@ -1,3 +1,4 @@
+import { nightSky } from '../ui/NightSky';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ITEM_TYPES, STATUSES, STATUS_TEXT, SUBJECT_TABS, TYPE_LABEL, UNITS_FOR, formatTimestamp, matches, newId, parseTimestamp,
@@ -37,7 +38,7 @@ export function Athena() {
   if (item) return <ItemDetail item={item} links={links.data.filter((l) => l.itemId === item.id)} onBack={() => setOpen(null)} />;
 
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night athena-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
         <nav aria-label="Athena views" className="seg">
           {VIEWS.map((v) => (
@@ -79,7 +80,16 @@ function Library({ items, links, filters, setFilters, onOpen }: { items: Item[];
       </select>
     </fieldset>
   );
-  if (items.length === 0) return <Panel icon={<BookOpen aria-hidden className="icon text-accent" />} className="euly-hero euly-lead items-center text-center min-h-[20rem] justify-center [&_header]:max-w-[48ch] [&_header>div]:flex-col" title="Your library is empty" description="Use Quick add to save a book, article, paper, video, podcast, course, website or quotation." />;
+  if (items.length === 0) return <Panel icon={<BookOpen aria-hidden className="icon text-accent" />} className="scene onboarding library-intro min-h-[20rem] justify-center" title="Your library is empty" description="Use Quick add to save a book, article, paper, video, podcast, course, website or quotation.">{nightSky}
+      <svg aria-hidden="true" className="illustration book" viewBox="0 0 400 300" fill="none">
+        <defs><linearGradient id="page-light" x2="0" y2="1"><stop stopColor="#f9f1ff"/><stop offset="1" stopColor="#9baafc"/></linearGradient></defs>
+        <path fill="#222057" stroke="#acabff" strokeWidth="3" d="M21 159 167 169 200 185 233 169 379 159 391 238 214 260 200 269 186 260 9 238Z"/>
+        <path fill="url(#page-light)" d="M200 188Q111 141 31 146L19 226Q98 215 200 252Q302 215 381 226L369 146Q289 141 200 188"/>
+        <path fill="#5155bf" d="M200 188Q122 138 53 144L33 212Q116 208 200 251Q284 208 367 212L347 144Q278 138 200 188"/>
+        <path fill="url(#page-light)" d="M200 188Q141 129 77 123L49 198Q126 200 200 251Q274 200 351 198L323 123Q259 129 200 188"/>
+        <path d="M200 248V188M94 144Q141 154 179 186M86 158Q137 170 179 201M81 173Q136 185 179 215M306 144Q259 154 221 186M314 158Q263 170 221 201M319 173Q264 185 221 215" stroke="#6f75c5" strokeWidth="3"/>
+        <path fill="#fff4cb" d="M200 44 208 82 234 91 208 99 200 137 192 99 166 91 192 82ZM145 69l4 14 11 4-11 4-4 14-4-14-11-4 11-4ZM259 10l5 20 16 6-16 5-5 20-5-20-16-5 16-6ZM244 105l3 10 10 4-10 3-3 10-3-10-10-3 10-4Z"/>
+      </svg></Panel>;
   return (
     <div className="grid gap-[var(--space-xl)] lg:grid-cols-[18rem_minmax(0,1fr)]">
       <Panel icon={<ListFilter aria-hidden className="icon text-accent" />} className="self-start" title="Filter library">
@@ -91,7 +101,7 @@ function Library({ items, links, filters, setFilters, onOpen }: { items: Item[];
       </Panel>
       <Panel title={`${rows.length} matching item${rows.length === 1 ? '' : 's'}`}>
         {rows.length === 0 ? <p className="m-0 text-text-muted">Nothing matches these filters.</p> : (
-          <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-md)]">{rows.map((i) => <li key={i.id} className="euly-tile rounded-control bg-surface-raised p-[var(--space-md)]"><ItemRow item={i} onOpen={onOpen} /></li>)}</ul>
+          <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-md)]">{rows.map((i) => <li key={i.id} className="book-entry euly-tile rounded-control bg-surface-raised p-[var(--space-md)]"><ItemRow item={i} onOpen={onOpen} /></li>)}</ul>
         )}
       </Panel>
     </div>

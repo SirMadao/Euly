@@ -1,3 +1,4 @@
+import { nightSky } from '../ui/NightSky';
 // Rhythm (design/screens/rhythm.md): sleep, wake and routines in one daily view. Each record says
 // how Euly knows it: Dan's entry or check-in, or settled credited Sanctuary time. Rest and blank
 // days are never failures; there is no streak or success rate.
@@ -42,7 +43,7 @@ export function Rhythm() {
     return <ManageRoutines startNew={managing === 'new'} plans={plans.data} activities={acts.data} day={day} onDone={(m) => { setManaging(false); if (m) setMsg(m); requestAnimationFrame(() => manageButton.current?.focus()); }} />;
   }
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night rhythm-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
         <a href="#/cockpit">Back to Cockpit</a>
         <div className="flex flex-wrap gap-[var(--space-xs)]" role="group" aria-label="Day">
@@ -59,7 +60,8 @@ export function Rhythm() {
       <div className="grid gap-[var(--space-xl)] lg:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
         <div className="flex flex-col gap-[var(--space-xl)]">
           {plans.data.length === 0 ? (
-            <Panel icon={<Sunrise aria-hidden className="icon text-accent" />} className="euly-hero min-h-[16rem]" title="What belongs in your morning?">
+            <Panel icon={<Sunrise aria-hidden className="icon text-accent" />} className="scene onboarding morning-intro min-h-[16rem]" title="What belongs in your morning?">
+              {nightSky}
               <p className="m-0">Make a routine of a few steps. Each step is either something you mark as done, or time on a Sanctuary activity.</p>
               <div className="flex flex-wrap gap-[var(--space-sm)]"><Button variant="primary" onClick={() => setManaging('new')}>Create routine</Button><a href="#sleep" className="self-center">Record sleep or wake</a></div>
             </Panel>
@@ -234,7 +236,7 @@ function RecentDays({ today, plans, rest, onOpen }: { today: string; plans: Rout
   const facts = useLive(() => rhythmFacts(Date.now()), [today]);
   const days = Array.from({ length: 7 }, (_, i) => shift(today, -i - 1)).filter((d) => d >= from);
   return (
-    <Panel icon={<History aria-hidden className="icon text-accent" />} title="Recent days">
+    <Panel icon={<History aria-hidden className="icon text-accent" />} className="routine-log" title="Recent days">
       {!checks.data || !sleep.data || !facts.data ? <p className="m-0 text-text-muted">Loading…</p> : (
         <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-xs)]">
           {days.map((d) => {

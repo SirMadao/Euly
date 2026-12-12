@@ -1,3 +1,4 @@
+import { nightSky } from '../ui/NightSky';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   SUBJECT_TABS, STATUS_LABEL, planReview, type ReviewPlan, FOCUS_WINDOW_DAYS, ageLine, checkReasons, countdown, coverage, daysBetween, daysSince, focusSpans, focusTotals, hasMapping,
@@ -109,7 +110,7 @@ export function Academy() {
   const scopeLabel = scopeExam ? `${scopeExam.paper} / ${scopeExam.code} · ${longDate(scopeExam.date)}` : 'All papers';
 
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night academy-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center gap-[var(--space-md)] justify-between">
         <p role="status" className="m-0 text-text-muted">
           {sync.busy ? 'Reading your Sheet…' : fetchedAt ? `Sheet data as at ${when(fetchedAt)} · Age calculated for ${longDate(today)}` : 'Not synced yet'}
@@ -412,7 +413,18 @@ function ConnectTracker() {
   const [link, setLink] = useState('');
   const [err, setErr] = useState<string | null>(null);
   return (
-    <Panel icon={<Sheet aria-hidden className="icon text-accent" />} className="euly-view euly-lead euly-hero min-h-[24rem] [&_form]:text-left [&_form]:w-full [&_form]:max-w-[34rem] [&_p]:max-w-[65ch]" title="Connect your tracker" description="Euly reads your topic-tracker Sheet with read-only access. It keeps a copy on this PC so Academy works offline.">
+    <Panel icon={<Sheet aria-hidden className="icon text-accent" />} className="euly-view euly-night scene onboarding tracker-intro min-h-[24rem] [&_form]:text-left [&_form]:w-full [&_form]:max-w-[34rem] [&_p]:max-w-[65ch]" title="Connect your tracker" description="Euly reads your topic-tracker Sheet with read-only access. It keeps a copy on this PC so Academy works offline.">
+      {nightSky}
+      <svg aria-hidden="true" className="illustration temple" viewBox="0 0 400 300" fill="none">
+        <path d="M0 300V275L51 268 98 220 176 209 263 220 324 255 400 266V300Z" fill="#080f24"/>
+        <path d="M86 107 200 41 314 107Z" fill="#1a315c" stroke="#cdf7ff" strokeWidth="3"/>
+        <path d="M104 100 200 47 296 100Z" fill="#0a1935"/>
+        <g fill="#0a132d" stroke="#80c9ee" strokeWidth="1.6">
+          <path d="M106 115H122V216H106ZM141 115H157V216H141ZM176 115H192V216H176ZM208 115H224V216H208ZM243 115H259V216H243ZM278 115H294V216H278Z"/>
+          <path d="M91 107H309V119H91ZM95 214H305V224H95ZM82 224H318V234H82ZM69 234H331V244H69Z"/>
+        </g>
+        <path d="M200 57 204 71 218 76 204 81 200 95 196 81 182 76 196 71Z" fill="#abecff"/>
+      </svg>
       <form className="flex flex-col gap-[var(--space-md)]" onSubmit={async (e) => {
         e.preventDefault();
         const id = spreadsheetIdFrom(link);
