@@ -104,3 +104,15 @@ dialog::backdrop { background: rgb(0 0 0 / 0.4); }
   .obs-table td::before { content: attr(data-label); color: var(--text-muted); }
   .obs-table td:empty { display: none; }
 }
+/* v3 segmented control: native radios kept (keyboard, forms, tests); the label carries the state. */
+.seg { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; border: var(--layout-stroke) solid var(--border); border-radius: var(--radius-control); overflow: hidden; }
+.seg > label { position: relative; display: flex; align-items: center; gap: var(--space-xs); min-height: var(--layout-target); padding: 0 var(--space-lg); cursor: pointer; color: var(--text-muted); transition: background-color var(--motion-state); }
+.seg > label:hover { color: var(--text); background: var(--surface-raised); }
+.seg > label:has(input:checked) { background: var(--accent); color: var(--on-accent); }
+.seg > label:has(input:focus-visible) { outline: var(--layout-ring) solid var(--focus); outline-offset: calc(-1 * var(--layout-ring)); }
+.seg > label:has(input:disabled) { cursor: not-allowed; opacity: 0.6; }
+.seg > label > input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.seg .seg-count { opacity: 0.8; }
+.seg > button { min-height: var(--layout-target); padding: 0 var(--space-lg); border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font: inherit; }
+.seg > button:hover { color: var(--text); background: var(--surface-raised); }
+.seg > button[aria-current] { background: var(--accent); color: var(--on-accent); }
