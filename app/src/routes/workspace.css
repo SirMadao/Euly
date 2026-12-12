@@ -604,3 +604,123 @@
 @media (prefers-reduced-motion: no-preference) {
   .quest-row { transition: box-shadow 160ms ease; }
 }
+
+/* Dark cockpit instruments. Keep Minimal, Light and forced colours native. */
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-night:where(.hud)) {
+    --canvas: #04070d;
+    --surface: #090f1c;
+    --surface-raised: #14273b;
+    --ink: #050a12;
+    --slate: #09111e;
+    --accent: #51dbff;
+    --on-accent: #031621;
+    --glacier: #67e9ff;
+    --amber: #ffbf56;
+    --success: #56eda9;
+    --text: #eaf4ff;
+    --text-muted: #9db4ce;
+    --glass-line: #24425c;
+    --glass-inset: #050b15;
+    --hud-label: 600 var(--size-label)/1.5 var(--font-clock);
+    --hud-glow: 0 0 16px color-mix(in srgb, currentColor 26%, transparent);
+    --radius-panel: 3px;
+    --radius-control: 3px;
+    background: radial-gradient(ellipse at 54% 15%, #0a1321, transparent 75%), var(--canvas) fixed;
+    aside { background: #060b13; border-right: 1px solid var(--glass-line); }
+    aside nav button, main > div > header nav ol {
+      font: var(--hud-label); text-transform: uppercase; letter-spacing: .14em; color: var(--text-muted);
+    }
+    aside nav a { border-radius: 2px; }
+    aside nav a[aria-current] { background: #0a2130; color: var(--accent); }
+    aside > p:first-child { letter-spacing: .28em; text-shadow: 0 0 10px #65cdff66; }
+    main h1 { font: 600 clamp(1.4rem, 3vw, 2rem)/1.35 var(--font-clock); letter-spacing: .09em; text-transform: uppercase; }
+    main > div > header { padding-bottom: 12px; border-bottom: 1px solid var(--glass-line); }
+    main > div > header::after { display: none; }
+    main :is(.euly-view, .euly-view .grid) { gap: 16px; }
+    main .panel, main .hud-tile {
+      --corner: linear-gradient(var(--accent),var(--accent));
+      position: relative;
+      min-width: 0;
+      background:
+        repeating-linear-gradient(0deg, #52ceff03 0 1px, transparent 1px 4px),
+        var(--surface) !important;
+      border: 1px solid var(--glass-line) !important;
+      border-radius: 3px !important;
+      box-shadow: none !important;
+      backdrop-filter: none;
+      padding: clamp(14px, 1.5vw, 22px);
+      gap: 12px;
+    }
+    main :is(.panel,.hud-tile)::after {
+      content: "";
+      position: absolute;
+      inset: -1px;
+      background: var(--corner) left top/12px 1px, var(--corner) left top/1px 12px,
+        var(--corner) right bottom/12px 1px, var(--corner) right bottom/1px 12px;
+      background-repeat: no-repeat;
+      pointer-events: none;
+    }
+    main .panel:focus-within { border-color: #478eaa !important; }
+    main .panel.live { border-color: var(--success) !important; }
+    main .scene .night-sky, main .scene::before { display: none !important; }
+    main .panel > header > div > .icon,
+    main .panel > header > div:has(h2)::after,
+    main .today-panels .panel > header > div:has(> h2:first-child)::before { display: none; }
+    main .euly-view .panel > header h2, main .hud-label, main .panel .uppercase {
+      font: var(--hud-label) !important;
+      letter-spacing: .17em;
+      text-transform: uppercase;
+      color: var(--amber);
+      overflow-wrap: anywhere;
+    }
+    main .panel > header h2::before, main .hud-label::before {
+      content: ""; display: inline-block; width: .48em; height: .48em;
+      vertical-align: .12em; margin-right: .85em; background: currentColor;
+    }
+    main .panel > header > p { line-height: 1.55; }
+    main .euly-view :is(button, .btn-link, .seg, .seg > label, input:not([type=radio],[type=checkbox]),select,textarea,.euly-tile,.obs-tab,.quote-mode,.restore-control) {
+      border-radius: 3px !important;
+    }
+    main .euly-view :is(button.border-border,.btn-link:not(.bg-accent),.quote-mode,.restore-control) {
+      background: #0b1624 !important; border-color: #50748b; box-shadow: none;
+    }
+    main .euly-view :is(button.border-border,.btn-link):hover { border-color: var(--accent); }
+    main .euly-view :is(button,a).bg-accent { background: var(--accent); box-shadow: none; }
+    main :is(.clock, [role=timer]) { font-variant-numeric: tabular-nums; }
+    main [role=timer] { color: var(--accent); text-shadow: var(--hud-glow); }
+    main .euly-view :is(.tile,.quote-card,.goal-card li,.day-cell,.quest-row,.theme-sample) { border-radius: 3px; }
+    main .panel.onboarding { min-height: 0; padding: clamp(20px, 4vw, 48px); }
+    main .panel.onboarding > header h2 { font-size: var(--size-section) !important; }
+  }
+}
+@keyframes hud-reveal {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes hud-sweep {
+  from { opacity: 0; transform: scale(.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] main {
+    .hud-radar {
+      background: radial-gradient(#28415c80 1px, transparent 1px) center/14px 14px, radial-gradient(circle,#092538,transparent 68%);
+      overflow: visible;
+    }
+    .hud-radar :is(line, polygon:not(:last-of-type)) { stroke: #65869b; stroke-dasharray: 1 2; }
+    .hud-radar polygon:last-of-type {
+      stroke: var(--accent);
+      fill: #36dcff21;
+      filter: drop-shadow(0 0 3px #34dcff88);
+    }
+    .hud-radar circle { fill: var(--amber); filter: drop-shadow(0 0 1px #ffc163); }
+    .hud-radar text { font-family: var(--font-clock); }
+    .hud-meter { height: 9px; mask-image: repeating-linear-gradient(90deg,black 0 8px, transparent 8px 10px); }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hud-radar polygon:last-of-type { transform-origin: center; animation: hud-sweep .55s ease-out; }
+  .hud-meter > span { animation: hud-reveal .5s ease-out; }
+}

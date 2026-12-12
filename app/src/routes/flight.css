@@ -1,0 +1,44 @@
+.flight-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+.focus-stats { display: flex; flex-direction: column; }
+.focus-totals { display: flex; flex-wrap: wrap; gap: var(--space-md); margin-block: auto; }
+.focus-totals > div { flex: 1 1 7rem; }
+.today-panels { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-night) main .cockpit-view {
+    .time-view { min-height: 0; overflow: clip; }
+    .time-orbit { width: 60%; top: 50%; transform: translateY(-50%); opacity: .24; }
+    .time-view .clock { color: var(--accent); text-shadow: var(--hud-glow); font-size: clamp(2.5rem, 4vw, 4rem); }
+    .time-view p:not(.clock), .focus-label, .transmission figcaption {
+      font: 400 var(--size-label)/1.6 var(--font-clock); color: var(--text-muted); letter-spacing: .08em; text-transform: uppercase;
+    }
+    .flight-stats a:not(.level-meter) { font-size: var(--size-caption); }
+    .flight-stats .level-meter { grid-template-columns: 4.5rem 1fr; }
+    .level-dial, .level-dial > span, .level-meter .clock { color: var(--amber); text-shadow: var(--hud-glow); }
+    .level-meter .xp-bar > span { background: var(--amber); }
+    .focus-totals .clock { color: var(--success); font-size: clamp(1.4rem, 2vw, 2rem); letter-spacing: -.06em; text-shadow: var(--hud-glow); }
+    .focus-totals > div:last-child .clock { color: var(--accent); }
+    .current-session h2 { font: 600 var(--size-section)/1.4 var(--font-clock); }
+    .current-session .tile { width: 3rem; height: 3rem; }
+    .hud-timeline header > div { flex-wrap: wrap; }
+    .hud-timeline h2 { flex-basis: 11rem; }
+    .tl-lane {
+      background: repeating-linear-gradient(90deg,#13324a 0 1px,transparent 1px 20%),radial-gradient(#25435a 1px,transparent 1px) 0 0/10px 10px,#050b13;
+      border-radius: 1px;
+    }
+    .tl-block { border-radius: 2px; box-shadow: inset 0 1px #fff6; }
+    .tl-lane[title="Focus"] .tl-block { top: 27%; bottom: 27%; filter: drop-shadow(0 0 4px #51dbff55); }
+    .tl-now, .tl-now::before { background: var(--amber); box-shadow: 0 0 9px #ffa93188; }
+    .transmission blockquote { font: italic 500 1rem/1.65 var(--font-clock); }
+    .transmission figcaption { color: var(--amber); }
+    .next-actions .panel { background: transparent !important; border: 0 !important; padding: 0; margin-top: 10px; }
+    .next-actions .panel::after, .next-actions h2:not(.hud-label)::before { display: none; }
+    .next-actions .panel h2 { color: var(--text-muted); letter-spacing: .06em; }
+    .next-actions ol li { padding: 7px 0; border-bottom-style: dashed; }
+    .next-actions ol li::marker { color: var(--accent); }
+    .day-cell { border: 1px solid var(--glass-line); background: var(--ink) !important; }
+    .day-cell[aria-current] { border-color: var(--accent); }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cockpit-view :is(.tl-block, .xp-bar > span) { animation: hud-reveal .5s ease-out; }
+}
