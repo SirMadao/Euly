@@ -115,7 +115,7 @@ function PeriodBar({ p, now, terms }: { p: ReturnType<typeof usePeriod>; now: nu
   const period = p.period;
   return (
     <Panel className="lg:grid! lg:grid-cols-[auto_1fr] lg:items-center [&>p]:col-span-full [&>form]:col-span-full">
-      <div className="flex flex-wrap items-center gap-[var(--space-sm)]" role="radiogroup" aria-label="Reporting period">
+      <div className="seg [&>label]:border-0! [&>label]:px-3!" role="radiogroup" aria-label="Reporting period">
         {(['day', 'week', 'term'] as const).map((k) => radio('obs-period', k, p.kind, (v) => p.setKind(v as PeriodKind), k === 'day' ? 'Day' : k === 'week' ? 'Week' : 'Term'))}
       </div>
       {p.kind === 'term' && terms.length > 1 && (
@@ -134,7 +134,7 @@ function PeriodBar({ p, now, terms }: { p: ReturnType<typeof usePeriod>; now: nu
         </div>
       ) : <p className="m-0">No term dates yet. Add a term to see it as one period.</p>}
       <p className="m-0 text-text-muted text-[length:var(--size-caption)]">
-        Learning days begin at 04:00 · Europe/London{period && isCurrent(period, now) ? ` · So far, as of ${time(now)}` : ''}
+        Learning days begin at 04:00{Intl.DateTimeFormat().resolvedOptions().timeZone !== 'Europe/London' && ' · Europe/London'}{period && isCurrent(period, now) ? ` · So far, as of ${time(now)}` : ''}
       </p>
       {p.kind === 'term' && (adding ? <TermForm terms={terms} onDone={() => setAdding(false)} /> : (
         <div className="flex flex-wrap gap-[var(--space-sm)]">
@@ -177,7 +177,8 @@ function TimePanel({ period, now, facts, activities, studios }: { period: Period
   const rowsFor = (b: Bucket) => Object.entries(b.byActivity).sort(([, x], [, y]) => y.study + y.practice - x.study - x.practice);
   const dayRows = period.kind === 'day' ? rowsFor(buckets[0]!) : [];
   return (
-    <Panel icon={<Timer aria-hidden className="icon text-accent" />} className="euly-lead" title="Time recorded" description="Sanctuary · credited focus time, breaks excluded, each minute counted once">
+    <Panel icon={<Timer aria-hidden className="icon text-accent" />} className="euly-lead" title="Time recorded" description="Sanctuary · credited focus time">
+      <p className="sr-only">Breaks excluded, each minute counted once.</p>
       <div className="recorded-metrics flex flex-wrap gap-[var(--space-xl,2rem)]">
         <Metric label="Study" value={duration(tot.study)} />
         <Metric label="Practice" value={duration(tot.practice)} />
@@ -574,7 +575,7 @@ export function WeeklyReview() {
           <Button onClick={() => shift(1)} disabled={soFar || week.start >= lastWeek.start}>Next week</Button>
           <Button aria-pressed={soFar} variant={soFar ? 'primary' : 'secondary'} onClick={() => setSoFar(!soFar)}>This week so far</Button>
         </div>
-        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Monday 04:00 to Monday 04:00, Europe/London · {soFar ? `records up to ${time(now)} today` : `records as of ${asOf(now)}`}</p>
+        <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Monday 04:00 to Monday 04:00{Intl.DateTimeFormat().resolvedOptions().timeZone !== 'Europe/London' && ', Europe/London'} · {soFar ? `records up to ${time(now)} today` : `records as of ${asOf(now)}`}</p>
       </Panel>
       <Panel title="What was recorded">
         {lines.length === 0 ? <p className="m-0">No records available for this week yet.</p> : (
