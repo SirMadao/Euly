@@ -5,7 +5,7 @@ test('main menu: six v3 groups, collapsible, parent highlight, Ctrl+K search', a
   const nav = page.getByRole('navigation', { name: 'Main' }).first();
   const groups: Record<string, string[]> = {
     Command: ['Cockpit', 'Chronos', 'Mission Control', 'Sanctuary'],
-    Knowledge: ['Academy', 'Athena'],
+    Knowledge: ['Cortex', 'Academy', 'Athena'],
     Development: ['Ascension', 'Forge', 'Bushido'],
     Lifestyle: ['Athlete', 'Rhythm'],
     Progression: ['Odyssey'],

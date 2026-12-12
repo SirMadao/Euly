@@ -630,6 +630,25 @@ CREATE TABLE athlete_recovery (
 );
 CREATE INDEX athlete_recovery_on ON athlete_recovery (on_date);
 `
+  },
+  {
+    // Cortex: a vault of linked notes, separate from Forge studios. A note made from an Inbox capture
+    // remembers it (from_capture) and the capture is marked triaged.
+    version: 19,
+    sql: `
+CREATE TABLE cortex_note (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  aliases TEXT NOT NULL DEFAULT '[]',
+  from_capture TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  retired INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX cortex_note_title ON cortex_note (lower(title)) WHERE retired = 0;
+`
   }
 ];
 
