@@ -1,3 +1,5 @@
+import { dialMarks } from '../ui/DialMarks';
+import { nightSky } from '../ui/NightSky';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   allocate, focusInBlock, focusSpans, focusTotals, learningDayStart, newId, nextLearningDayStart, pause, reconcile, resume,
@@ -180,7 +182,7 @@ export function Sanctuary() {
   const colourOf = (id: string) => list.find((a) => a.id === id)?.colour ?? 'blue';
 
   return (
-    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night sanctuary-view flex flex-col gap-[var(--space-xl)]">
       {(error || actionError) && <Alert>{error ?? actionError}</Alert>}
       <PendingReviews />
       {completed && (
@@ -188,13 +190,14 @@ export function Sanctuary() {
           {completed} <Button variant="link" onClick={clearCompleted}>Dismiss</Button>
         </Alert>
       )}
-      <div className="grid gap-[var(--space-xl)] xl:grid-cols-3 items-start">
-        <section aria-label={current ? current.name : 'Focus timer'} className={`panel euly-lead rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-col gap-[var(--space-lg)] xl:col-span-2 ${running ? 'live' : ''}`}>
+      <div className="focus-layout grid gap-[var(--space-xl)] items-start">
+        <section aria-label={current ? current.name : 'Focus timer'} className={`scene focus-stage panel euly-lead rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-col gap-[var(--space-lg)] ${running ? 'live' : ''}`}>
+          {nightSky}
           <header className="flex items-center gap-[var(--space-lg)] pb-[var(--space-lg)] border-b border-surface-raised">
             <span aria-hidden className="tile" style={{ ['--tile' as string]: current ? `var(--subject-${current.colour})` : 'var(--surface-raised)', color: current ? undefined : 'var(--text-muted)' }}>{current ? current.name.slice(0, 1).toUpperCase() : <Timer className="icon" />}</span>
             <div className="flex flex-col min-w-0">
               <h2 className="text-[length:var(--size-page)] leading-tight">{current ? current.name : 'Focus timer'}</h2>
-              <p className="m-0 text-text-muted flex items-center gap-[var(--space-sm)]">{running && state.kind === 'focusing' && <span aria-hidden className="dot-live" />}{running ? `${MODES.find((m) => m.id === session!.mode)!.label} · ${r.phase}` : selected ? 'Ready to start' : 'Choose a subject on the right'}</p>
+              <p className="m-0 text-text-muted flex items-center gap-[var(--space-sm)]">{running && state.kind === 'focusing' && <span aria-hidden className="dot-live" />}{running ? `${MODES.find((m) => m.id === session!.mode)!.label} · ${r.phase}` : selected ? 'Ready to start' : 'Choose a subject'}</p>
             </div>
           </header>
           <fieldset disabled={running} className="flex flex-wrap items-end justify-center gap-[var(--space-lg)] border-0 p-0 m-0">
@@ -219,10 +222,11 @@ export function Sanctuary() {
             )}
           </fieldset>
 
-          <div className="flex justify-center py-[var(--space-lg)]">
-            <div className="ring-clock max-w-full rounded-full bg-[radial-gradient(circle,color-mix(in_srgb,var(--ring-colour)_9%,var(--surface)),var(--surface)_70%)]" style={{ ['--ring-colour' as string]: current ? `var(--subject-${current.colour})` : 'var(--accent)' }}>
+          <div className="dial-wrap flex justify-center py-[var(--space-lg)]">
+            <div className="ring-clock max-w-full rounded-full" style={{ ['--ring-colour' as string]: current ? `var(--subject-${current.colour})` : 'var(--accent)' }}>
+              {dialMarks}
               <RingArc fraction={ring?.fraction ?? null} dashed={ring?.dashed ?? false} idle={!running} />
-              <div className="flex flex-col items-center gap-[var(--space-xs)] text-center">
+              <div className="dial-face flex flex-col items-center gap-[var(--space-xs)] text-center">
                 <p className="m-0 text-text-muted">{running ? r.phase : selected ? 'Ready' : 'Choose a subject'}</p>
                 <div className="clock glow-text text-[length:var(--size-clock-compact)] sm:text-[3.5rem] tracking-tight leading-none font-[number:var(--weight-semibold)] tabular-nums" role="timer" aria-label={`${r.phase} clock`}>
                   {clock(running ? r.clock : 0)}
