@@ -484,10 +484,11 @@ function useObservatoryData(now: number) {
   return { ready, error, facts: facts.data!, activities: acts.data!, studios: studios.data!, history: hist.data!, items: items.data!, reading: reading.data!, terms: terms.data ?? [], topics, fetched };
 }
 
-function Tabs({ current }: { current: 'overview' | 'review' }) {
+export function Tabs({ current }: { current: 'overview' | 'charts' | 'review' }) {
   return (
     <nav aria-label="Observatory" className="flex gap-[var(--space-sm)]">
       <a href="#/observatory" aria-current={current === 'overview' ? 'page' : undefined} className={`obs-tab ${current === 'overview' ? 'obs-tab-on' : ''}`}>Overview</a>
+      <a href="#/observatory-charts" aria-current={current === 'charts' ? 'page' : undefined} className={`obs-tab ${current === 'charts' ? 'obs-tab-on' : ''}`}>Charts</a>
       <a href="#/weekly-review" aria-current={current === 'review' ? 'page' : undefined} className={`obs-tab ${current === 'review' ? 'obs-tab-on' : ''}`}>Weekly review</a>
     </nav>
   );
