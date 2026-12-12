@@ -53,7 +53,7 @@ export function Bushido() {
   );
 
   return (
-    <div className="euly-view euly-night bushido-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud bushido-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
         <a href="#/mission">Back to Mission Control</a>
         <div className="flex flex-wrap gap-[var(--space-xs)]">
