@@ -2,6 +2,7 @@
 // dated results, the last drill battery as a radar with its table, personal records, a tactics board,
 // the current programme and dated recovery notes. Functional styling only; ChatGPT owns the visual pass.
 // No XP by design: results are evidence, not rewards.
+import './drill-radar.css';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   KIND_BETTER, KIND_LABEL, KIND_UNIT, RECOVERY_LABEL, STARTER_TESTS, bestOf, clampPos, formatResult, lastBattery, latestOf, londonDate, newId, parseBoard,
@@ -114,7 +115,7 @@ function BatteryPanel({ tests, results, onAxis }: { tests: AthleteTest[]; result
   const [table, setTable] = useState(false);
   const b = lastBattery(tests, results);
   return (
-    <Panel title="Last drill battery" description={b.on ? `Target attainment · ${dateLabel(b.on)}` : 'Score tests measured on the same day'} aside={b.axes.length > 0 ? <ViewToggle table={table} onChange={setTable} label="Drill battery" /> : undefined}>
+    <Panel className="drill-panel" title="Last drill battery" description={b.on ? `Target attainment · ${dateLabel(b.on)}` : 'Score tests measured on the same day'} aside={b.axes.length > 0 ? <ViewToggle table={table} onChange={setTable} label="Drill battery" /> : undefined}>
       {b.axes.length === 0 ? <p className="m-0 text-text-muted">No drill scores yet. Log a score test (for example Passing out of 10) to see the battery.</p>
         : table ? (
           <Table caption={`Drill battery on ${dateLabel(b.on!)}`} head={['Test', 'Result', 'Protocol', 'Context']}
@@ -144,7 +145,7 @@ function Radar({ axes, onAxis }: { axes: ReturnType<typeof lastBattery>['axes'];
   const at = (i: number, r: number) => { const a = -Math.PI / 2 + (2 * Math.PI * i) / n; return [C + r * Math.cos(a), C + r * Math.sin(a)] as const; };
   const ring = (f: number) => axes.map((_, i) => at(i, R * f).join(',')).join(' ');
   return (
-    <div className="relative">
+    <div className="drill-frame"><div className="drill-radar relative">
       <svg viewBox="0 0 100 100" className="hud-radar w-full max-w-[22rem] mx-auto block" role="img" aria-label={`Radar: ${axes.map((a) => `${a.test.name} ${formatResult(a.test, a.result.value)}`).join(', ')}`}>
         {[1 / 3, 2 / 3, 1].map((f) => <polygon key={f} points={ring(f)} fill="none" stroke="var(--border)" strokeWidth="0.4" />)}
         {axes.map((_, i) => { const [x, y] = at(i, R); return <line key={i} x1={C} y1={C} x2={x} y2={y} stroke="var(--border)" strokeWidth="0.4" />; })}
@@ -161,7 +162,7 @@ function Radar({ axes, onAxis }: { axes: ReturnType<typeof lastBattery>['axes'];
           </button>
         );
       })}
-    </div>
+    </div></div>
   );
 }
 

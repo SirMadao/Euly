@@ -1,0 +1,33 @@
+.athlete-view .drill-panel { min-width: 0; }
+.athlete-view .drill-panel > header > div { flex-wrap: wrap; }
+.athlete-view .drill-panel h2 { flex-basis: 11rem; }
+.athlete-view .drill-radar {
+  width: min(100%, 26rem);
+  margin: auto;
+  container-type: inline-size;
+  padding-block: 12px;
+}
+.athlete-view .drill-radar svg { max-width: none; }
+.athlete-view .drill-radar .radar-axis {
+  width: max-content;
+  max-width: max(6rem, 32%);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+  min-height: 38px;
+  justify-content: center;
+  padding: 2px;
+}
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] main .athlete-view {
+    .drill-radar .hud-radar {
+      background: repeating-radial-gradient(circle, transparent 0 11.1%, #2d536866 11.2% 11.5%),
+        radial-gradient(circle,#073145 0%,transparent 68%);
+    }
+    .drill-radar .radar-axis span { font: 600 clamp(.75rem, 3.65cqi, .9rem)/1.35 var(--font-clock); }
+    .drill-radar .radar-axis { background: #090f1ce8; color: var(--text); }
+    .drill-radar .radar-axis strong { color: var(--accent); text-shadow: var(--hud-glow); }
+    .drill-radar .radar-axis:is(:hover,:focus-visible) strong { color: var(--amber); }
+  }
+}
+.drill-frame { padding: 0 max(10%, 36px); margin-block: auto; }
