@@ -92,6 +92,38 @@ export async function deleteActivity(id: string): Promise<boolean> {
   ], true);
 }
 
+/** What deleting an archived activity would remove: its sessions and their focus time. */
+export async function activityHistory(id: string): Promise<{ sessions: number; focusMs: number; studio: boolean }> {
+  const [s] = await db.select<{ n: number }>('SELECT COUNT(*) AS n FROM session WHERE activity_id = ?', [id]);
+  const [f] = await db.select<{ ms: number | null }>("SELECT SUM(end_at - start_at) AS ms FROM interval WHERE phase = 'focus' AND end_at IS NOT NULL AND (activity_id = ? OR session_id IN (SELECT id FROM session WHERE activity_id = ?))", [id, id]);
+  const [st] = await db.select<{ n: number }>('SELECT COUNT(*) AS n FROM studio WHERE activity_id = ?', [id]);
+  return { sessions: s?.n ?? 0, focusMs: f?.ms ?? 0, studio: (st?.n ?? 0) > 0 };
+}
+
+/**
+ * Permanently delete an ARCHIVED activity with its whole history (Dan, 2026-12-12): sessions,
+ * intervals, pending reviews and Chronos links go; planned Chronos blocks keep their title but lose
+ * the activity. XP is derived, so it is recomputed afterwards. Refused while a Forge studio uses it
+ * or a session for it is still open. One transaction: all or nothing.
+ */
+export async function purgeActivity(id: string): Promise<boolean> {
+  const sess = 'SELECT id FROM session WHERE activity_id = ?';
+  const [open] = await db.select<{ n: number }>('SELECT COUNT(*) AS n FROM session WHERE activity_id = ? AND ended_at IS NULL', [id]);
+  if (open?.n) return false;
+  const ok = await db.tx([
+    { sql: `DELETE FROM chronos_link WHERE session_id IN (${sess})`, bind: [id] },
+    { sql: `DELETE FROM session_review WHERE session_id IN (${sess})`, bind: [id] },
+    { sql: `DELETE FROM interval WHERE activity_id = ? OR session_id IN (${sess})`, bind: [id, id] },
+    { sql: 'DELETE FROM session WHERE activity_id = ?', bind: [id] },
+    { sql: 'UPDATE chronos_block SET activity_id = NULL WHERE activity_id = ?', bind: [id] },
+    // Last, so foreign keys hold; `must` rolls the whole transaction back if it is refused.
+    { sql: `DELETE FROM activity WHERE id = ? AND archived = 1 AND NOT EXISTS (SELECT 1 FROM studio WHERE activity_id = ?)`, bind: [id, id], must: true },
+    outbox('activity', id, {}, true)
+  ]);
+  if (ok) await recomputeXp();
+  return ok;
+}
+
 /** Archive hides an activity from Sanctuary and pickers; its sessions, totals and XP stay. */
 export async function setActivityArchived(id: string, archived: boolean): Promise<void> {
   const now = Date.now();

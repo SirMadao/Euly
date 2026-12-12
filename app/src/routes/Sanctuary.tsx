@@ -3,7 +3,7 @@ import {
   allocate, focusInBlock, focusSpans, focusTotals, learningDayStart, nextLearningDayStart, pause, reconcile, resume,
   sessionFocusMs, start, startNextBlock, stateOf, type Interval, type Mode, type Session
 } from '@euly/shared';
-import { activityUse, addActivity, deleteActivity, setActivityArchived, applySessionOps, finishSession, listActivities, openSession, pendingReviews, sessionsBetween, type Activity, type Kind } from '../db/repo';
+import { activityHistory, activityUse, addActivity, deleteActivity, purgeActivity, setActivityArchived, applySessionOps, finishSession, listActivities, openSession, pendingReviews, sessionsBetween, type Activity, type Kind } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
 import { Pause, Play, Square } from 'lucide-react';
 import { Alert, Button, Field, Instrument, Panel, Swatch, activeCard, inputClass } from '../ui/kit';
@@ -269,6 +269,7 @@ function ManageActivities({ busyId }: { busyId: string | null }) {
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState<({ a: Activity } & Awaited<ReturnType<typeof activityUse>>) | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [purge, setPurge] = useState<({ a: Activity } & Awaited<ReturnType<typeof activityHistory>>) | null>(null);
   if (!open) return <Button variant="link" onClick={() => setOpen(true)}>Manage subjects and activities</Button>;
   const list = all.data ?? [];
   const live = list.filter((a) => !a.archived), archived = list.filter((a) => a.archived);
@@ -308,9 +309,36 @@ function ManageActivities({ busyId }: { busyId: string | null }) {
           <h4 className="m-0 text-text-muted">Archived</h4>
           <ul className="m-0 p-0 list-none flex flex-col">
             {archived.map((a) => (
-              <li key={a.id} className="flex items-center gap-[var(--space-sm)] py-[var(--space-xs)]">
-                <Swatch colour={a.colour} /><span className="flex-1 text-text-muted">{a.name}</span>
-                <Button variant="link" aria-label={`Restore ${a.name}`} onClick={async () => { await setActivityArchived(a.id, false); setMsg(`${a.name} restored.`); }}>Restore</Button>
+              <li key={a.id} className="flex flex-col gap-[var(--space-xs)] py-[var(--space-xs)]">
+                <div className="flex items-center gap-[var(--space-sm)]">
+                  <Swatch colour={a.colour} /><span className="flex-1 text-text-muted">{a.name}</span>
+                  <Button variant="link" aria-label={`Restore ${a.name}`} onClick={async () => { await setActivityArchived(a.id, false); setMsg(`${a.name} restored.`); }}>Restore</Button>
+                  <Button variant="link" aria-label={`Delete ${a.name}`} onClick={async () => { setMsg(null); setPurge({ a, ...(await activityHistory(a.id)) }); }}>Delete</Button>
+                </div>
+                {purge?.a.id === a.id && (
+                  <div role="alertdialog" aria-label={`Delete ${a.name}?`} className="flex flex-col gap-[var(--space-sm)] rounded-control border border-danger p-[var(--space-md)]">
+                    {purge.studio ? (
+                      <p className="m-0">A Forge studio uses {a.name}. Delete that studio first, or keep {a.name} archived.</p>
+                    ) : (
+                      <p className="m-0">
+                        Delete {a.name} for good?{' '}
+                        {purge.sessions > 0
+                          ? <>Its {purge.sessions} {purge.sessions === 1 ? 'session' : 'sessions'} ({duration(purge.focusMs)} of focus) will be removed too, so they drop out of today's totals, Observatory and your XP. This can't be undone, so back up first if you might want them.</>
+                          : <>It has no logged sessions.</>}
+                      </p>
+                    )}
+                    <span className="flex flex-wrap gap-[var(--space-sm)]">
+                      {!purge.studio && (
+                        <Button variant="primary" onClick={async () => {
+                          const ok = await purgeActivity(a.id).catch(() => false);
+                          setPurge(null);
+                          setMsg(ok ? `${a.name} and its history deleted.` : `${a.name} couldn't be deleted (it may be in use). Nothing was changed.`);
+                        }}>Delete {a.name} and its history</Button>
+                      )}
+                      <Button onClick={() => setPurge(null)}>Cancel</Button>
+                    </span>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

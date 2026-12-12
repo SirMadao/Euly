@@ -5,6 +5,8 @@ import { useEffect, useState } from 'react';
 import { agenda, londonDate, londonInstant, londonParts, type CalEvent } from '@euly/shared';
 import { getMeta, setMeta } from '../db/repo';
 import { calendarSignedIn, listCalendars, readEvents, type CalendarInfo } from '../google/calendar';
+import { ICS_ID, ICS_META, ICS_PATTERN, fetchIcs } from '../google/ics';
+import { inputClass } from '../ui/kit';
 import { useLive } from '../ui/hooks';
 import { Alert, Button, Panel } from '../ui/kit';
 import { time } from '../ui/format';
@@ -66,6 +68,43 @@ export async function refreshCalendar(now = Date.now()): Promise<void> {
   await setMeta(CAL_CACHE, JSON.stringify({ day, fetchedAt: Date.now(), events, selection } satisfies Cache));
 }
 
+const ICS_CAL: CalendarInfo = { id: ICS_ID, summary: 'Google Calendar (secret iCal)', colour: null, primary: true };
+
+/** Paste the worker address and Google's secret iCal address once; checked by a real read before saving. */
+function IcsForm({ onDone }: { onDone: () => void }) {
+  const [proxy, setProxy] = useState('');
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const save = async () => {
+    setErr(null);
+    const p = proxy.trim(), u = url.trim();
+    if (!/^https:\/\/[^\s/]+\.workers\.dev\/?$/.test(p)) return setErr('The worker address looks like https://something.your-name.workers.dev');
+    if (!ICS_PATTERN.test(u)) return setErr('Paste the "Secret address in iCal format" from Google Calendar settings. It ends in /basic.ics.');
+    setBusy(true);
+    try {
+      await fetchIcs({ proxy: p, url: u });
+      await setMeta(ICS_META, JSON.stringify({ proxy: p, url: u }));
+      await setMeta(CAL_SELECTED, JSON.stringify([ICS_CAL]));
+      await refreshCalendar();
+      onDone();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex flex-col gap-[var(--space-sm)]">
+      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">No sign-in, read-only. The secret address works like a password: Euly keeps it on this PC only and never shows it again. Setup steps are in the repo under relay/calendar-proxy.js.</p>
+      <label className="flex flex-col gap-[var(--space-xs)]">Calendar proxy (your Cloudflare worker)
+        <input className={inputClass} value={proxy} onChange={(e) => setProxy(e.target.value)} placeholder="https://euly-calendar.your-name.workers.dev" autoComplete="off" spellCheck={false} />
+      </label>
+      <label className="flex flex-col gap-[var(--space-xs)]">Secret address in iCal format
+        <input className={inputClass} type="password" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" autoComplete="off" spellCheck={false} />
+      </label>
+      {err && <Alert>{err}</Alert>}
+      <span className="flex flex-wrap gap-[var(--space-sm)]"><Button variant="primary" disabled={busy} onClick={save}>{busy ? 'Checking…' : 'Use this address'}</Button><Button onClick={onDone}>Cancel</Button></span>
+    </div>
+  );
+}
+
 export function CalendarPanel({ now }: { now: number }) {
   const sel = useLive(() => getMeta(CAL_SELECTED));
   const cache = useLive(async () => { const v = await getMeta(CAL_CACHE); return v ? (JSON.parse(v) as Cache) : null; });
@@ -73,15 +112,18 @@ export function CalendarPanel({ now }: { now: number }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [ics, setIcs] = useState(false);
   const { day, from, to } = dayBounds(now);
   const chosen = sel.data ? (JSON.parse(sel.data) as CalendarInfo[]) : [];
   const c = cache.data && cache.data.selection === selectionKey(chosen) ? cache.data : null;
   const stale = !c || c.day !== day || now - c.fetchedAt > 10 * 60_000;
+  const icsOnly = chosen.length > 0 && chosen.every((x) => x.id === ICS_ID);
+  const canQuiet = icsOnly || calendarSignedIn();
 
   // Quiet refresh: only while Google's sign-in is still valid (no popup without a click).
   useEffect(() => {
-    if (sel.data && stale && calendarSignedIn() && !busy) void refreshCalendar().catch((e: Error) => setErr(e.message));
-  }, [sel.data, stale, busy, Math.floor(now / 60_000)]);
+    if (sel.data && stale && canQuiet && !busy) void refreshCalendar().catch((e: Error) => setErr(e.message));
+  }, [sel.data, stale, busy, canQuiet, Math.floor(now / 60_000)]);
 
   async function run(f: () => Promise<void>) {
     setBusy(true); setErr(null);
@@ -117,11 +159,14 @@ export function CalendarPanel({ now }: { now: number }) {
     );
   }
 
+  if (ics) return <Panel title="Calendar without sign-in"><IcsForm onDone={() => setIcs(false)} /></Panel>;
+
   if (!sel.data) {
     return (
       <Panel title="Calendar" description="See today's events from Google Calendar. Read-only: Euly never adds or changes events.">
         {err && <Alert>{err}</Alert>}
         <Button className="self-start" disabled={busy} onClick={connect}>{busy ? 'Connecting…' : 'Connect Google Calendar'}</Button>
+        <button type="button" className="btn-inline self-start" onClick={() => setIcs(true)}>Or use a secret iCal address (no sign-in)</button>
       </Panel>
     );
   }
@@ -149,8 +194,17 @@ export function CalendarPanel({ now }: { now: number }) {
           ))}
         </ul>
       )}
-      {c && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">As at {time(c.fetchedAt)}{stale && !calendarSignedIn() ? ' · press Refresh to update (Google asks you to sign in about once an hour)' : ''}</p>}
-      <button type="button" className="btn-inline self-start" onClick={connect}>Choose calendars</button>
+      {c && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">As at {time(c.fetchedAt)}{stale && !canQuiet ? ' · press Refresh to update (Google asks you to sign in about once an hour)' : ''}</p>}
+      <span className="flex flex-wrap gap-[var(--space-md)]">
+        {icsOnly ? (
+          <button type="button" className="btn-inline" onClick={() => run(async () => { await setMeta(ICS_META, ''); await setMeta(CAL_SELECTED, ''); await setMeta(CAL_CACHE, ''); })}>Stop using the iCal address</button>
+        ) : (
+          <>
+            <button type="button" className="btn-inline" onClick={connect}>Choose calendars</button>
+            <button type="button" className="btn-inline" onClick={() => setIcs(true)}>Use a secret iCal address (no sign-in)</button>
+          </>
+        )}
+      </span>
     </Panel>
   );
 }
