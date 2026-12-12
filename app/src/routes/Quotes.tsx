@@ -1,3 +1,5 @@
+import { ChevronDown, Folders, Monitor, Star, Trash2 } from 'lucide-react';
+import './quote-cards.css';
 // Athena · Quotes (design/screens/athena-quotes.md): themed collections with emoji, a Quotes Index,
 // Favourites, quote cards, quick add, search, Cockpit selection and an Obsidian quotes import.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -135,9 +137,9 @@ function QuoteCard({ q, collections, items, onOpenItem, onCollection }: { q: Quo
   const linked = q.sourceItemId ? items.find((i) => i.id === q.sourceItemId) : null;
   const mine = collections.filter((c) => q.collections.includes(c.id));
   return (
-    <article className="rounded-panel bg-surface p-[var(--space-lg)] flex flex-col gap-[var(--space-sm)]">
+    <article className="quote-card">
       <h4 className="m-0 font-[number:var(--weight-semibold)]">{who}</h4>
-      <blockquote className="m-0 rounded-control bg-surface-raised p-[var(--space-md)] whitespace-pre-wrap" style={{ borderLeft: '3px solid var(--accent)' }}>{q.text}</blockquote>
+      <blockquote className="m-0 whitespace-pre-wrap">{q.text}</blockquote>
       <p className="m-0 text-text-muted text-[length:var(--size-caption)] flex flex-wrap gap-x-[var(--space-sm)] items-center">
         {q.sourceTitle && <span>{q.sourceTitle}{q.locator ? ` · ${q.locator}` : ''}</span>}
         {!q.sourceTitle && q.locator && <span>{q.locator}</span>}
@@ -150,15 +152,18 @@ function QuoteCard({ q, collections, items, onOpenItem, onCollection }: { q: Quo
           {mine.map((c) => <button key={c.id} type="button" className="btn-inline" onClick={() => onCollection(c.id)}><span aria-hidden>{c.emoji} </span>{c.name}</button>)}
         </p>
       )}
-      <div className="flex flex-wrap gap-[var(--space-sm)] items-center">
-        <Button aria-pressed={q.favourite} aria-label={`${q.favourite ? 'Remove from' : 'Add to'} Favourites, quote by ${who}`} onClick={() => setFavourite(q.id, !q.favourite)}>
-          <span aria-hidden>{q.favourite ? '★' : '☆'}</span> {q.favourite ? 'Favourite' : 'Favourite'}
+      <div className="quote-tools">
+        <Button title="Favourite" aria-pressed={q.favourite} aria-label={`${q.favourite ? 'Remove from' : 'Add to'} Favourites, quote by ${who}`} onClick={() => setFavourite(q.id, !q.favourite)}>
+          <Star aria-hidden className="icon" />
         </Button>
-        <Button aria-expanded={managing} onClick={() => setManaging((v) => !v)}>Collections</Button>
-        <select aria-label={`Cockpit, quote by ${who}`} className={inputClass} value={q.cockpit} onChange={(e) => setQuoteCockpit(q.id, e.target.value as CockpitMode)}>
-          {(Object.keys(COCKPIT_MODE_LABEL) as CockpitMode[]).map((m) => <option key={m} value={m}>{COCKPIT_MODE_LABEL[m]}</option>)}
-        </select>
-        <Button variant="link" aria-label={`${q.kind === 'note' ? 'Remove from Quotes' : 'Delete'}, quote by ${who}`} onClick={() => setRemoving(true)}>{q.kind === 'note' ? 'Remove from Quotes' : 'Delete'}</Button>
+        <Button title="Collections" aria-label="Collections" aria-expanded={managing} onClick={() => setManaging((v) => !v)}><Folders aria-hidden className="icon" /></Button>
+        <label className="quote-mode" title={`Cockpit: ${COCKPIT_MODE_LABEL[q.cockpit]}`}>
+          <Monitor aria-hidden className="icon" /><ChevronDown aria-hidden className="icon-sm" />
+          <select aria-label={`Cockpit, quote by ${who}`} className={inputClass} value={q.cockpit} onChange={(e) => setQuoteCockpit(q.id, e.target.value as CockpitMode)}>
+            {(Object.keys(COCKPIT_MODE_LABEL) as CockpitMode[]).map((m) => <option key={m} value={m}>{COCKPIT_MODE_LABEL[m]}</option>)}
+          </select>
+        </label>
+        <Button title={q.kind === 'note' ? 'Remove from Quotes' : 'Delete'} aria-label={`${q.kind === 'note' ? 'Remove from Quotes' : 'Delete'}, quote by ${who}`} onClick={() => setRemoving(true)}><Trash2 aria-hidden className="icon" /></Button>
       </div>
       {removing && (
         <div role="alertdialog" aria-label={`Delete quote by ${who}`} className="rounded-control border border-border p-[var(--space-sm)] flex flex-col gap-[var(--space-sm)]">
