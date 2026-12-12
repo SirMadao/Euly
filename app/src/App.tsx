@@ -10,6 +10,7 @@ import { Athena } from './routes/Athena';
 import { Odyssey, XpHistory } from './routes/Odyssey';
 import { ReviewSession } from './routes/Review';
 import { Observatory, WeeklyReview } from './routes/Observatory';
+import { ObservatoryCharts } from './routes/ObservatoryCharts';
 import { MissionControl } from './routes/Mission';
 import { Ascension } from './routes/Ascension';
 import { Chronos } from './routes/Chronos';
@@ -36,6 +37,7 @@ const ROUTES: Route[] = [
   { id: 'odyssey', title: 'Odyssey', heading: 'Odyssey', render: () => <Odyssey />, nav: true, icon: MapIcon, group: 'Progression' },
   { id: 'observatory', title: 'Observatory', heading: 'Observatory', render: () => <Observatory />, nav: true, icon: Telescope, group: 'Intelligence' },
   { id: 'review', title: 'Review session', heading: 'Review session', render: () => <ReviewSession />, nav: false, icon: Timer, parent: 'sanctuary' },
+  { id: 'observatory-charts', title: 'Observatory', heading: 'Charts', render: () => <ObservatoryCharts />, nav: false, icon: Telescope, parent: 'observatory' },
   { id: 'weekly-review', title: 'Observatory', heading: 'Weekly review', render: () => <WeeklyReview />, nav: false, icon: Telescope, parent: 'observatory' },
   { id: 'xp', title: 'XP history', heading: 'XP history', render: () => <XpHistory />, nav: false, icon: TrendingUp, parent: 'odyssey' },
   { id: 'inbox', title: 'Inbox', heading: 'Inbox', render: () => <Inbox />, nav: false, icon: InboxIcon },
