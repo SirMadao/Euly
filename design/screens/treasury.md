@@ -6,6 +6,8 @@ Help Dan trace a monthly total back to what he entered, see upcoming subscriptio
 
 ## Layout
 
+Lifestyle / Treasury. Place the selected period and currency beside the totals. A budget row reads “Food · £32 spent of £80 planned”; selecting it filters the same ledger to Food and that period. Present account transfers as paired entries. The brief supplies no Treasury image; use Observatory’s summary-to-source layout.
+
 Wide: period and accounts above income, expenses and net cash flow. Transaction table in the main pane; category budget, savings goal and next subscriptions alongside. Inventory, wishlist, purchase plans and reports use secondary views. Compact: totals, ledger rows, then selected detail.
 
 ## Components
