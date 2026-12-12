@@ -5,7 +5,7 @@ import {
 } from '@euly/shared';
 import { activityHistory, activityUse, addActivity, deleteActivity, purgeActivity, setActivityArchived, applySessionOps, finishSession, listActivities, openSession, pendingReviews, saveCapture, sessionsBetween, type Activity, type Kind } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
-import { History, Hourglass, NotebookPen, Pause, Play, Repeat, Square, Target, Timer } from 'lucide-react';
+import { History, Hourglass, Layers, NotebookPen, Pause, Play, Repeat, Square, Target, Timer } from 'lucide-react';
 import { Alert, Button, Field, Panel, Swatch, inputClass } from '../ui/kit';
 import { clock, duration, time } from '../ui/format';
 import { SUBJECT_COLOURS, type SubjectColour } from '../styles/subjects';
@@ -76,7 +76,7 @@ function RecentSessions({ today, list, now, dayStart, dayEnd }: { today: { sessi
   for (const sp of focusSpans(today.intervals, dayStart, dayEnd, now)) byS.set(sp.sessionId, (byS.get(sp.sessionId) ?? 0) + (sp.end - sp.start));
   const rows = [...today.sessions].sort((a, b) => b.startedAt - a.startedAt).slice(0, 4);
   return (
-    <Panel title="Recent sessions" icon={<History aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}>
+    <Panel title="Recent sessions" className="[&_li]:rounded-control [&_li]:bg-surface-raised [&_li]:p-[var(--space-sm)]" icon={<History aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}>
       {rows.length === 0 ? <p className="m-0 text-text-muted">No sessions yet today.</p> : (
         <ul className="m-0 p-0 list-none flex flex-col">
           {rows.map((s) => {
@@ -180,7 +180,7 @@ export function Sanctuary() {
   const colourOf = (id: string) => list.find((a) => a.id === id)?.colour ?? 'blue';
 
   return (
-    <div className="flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view flex flex-col gap-[var(--space-xl)]">
       {(error || actionError) && <Alert>{error ?? actionError}</Alert>}
       <PendingReviews />
       {completed && (
@@ -189,11 +189,11 @@ export function Sanctuary() {
         </Alert>
       )}
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-3 items-start">
-        <section aria-label={current ? current.name : 'Focus timer'} className={`panel rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-col gap-[var(--space-lg)] xl:col-span-2 ${running ? 'live' : ''}`}>
+        <section aria-label={current ? current.name : 'Focus timer'} className={`panel euly-lead rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-col gap-[var(--space-lg)] xl:col-span-2 ${running ? 'live' : ''}`}>
           <header className="flex items-center gap-[var(--space-lg)] pb-[var(--space-lg)] border-b border-surface-raised">
             <span aria-hidden className="tile" style={{ ['--tile' as string]: current ? `var(--subject-${current.colour})` : 'var(--surface-raised)', color: current ? undefined : 'var(--text-muted)' }}>{current ? current.name.slice(0, 1).toUpperCase() : <Timer className="icon" />}</span>
             <div className="flex flex-col min-w-0">
-              <h2 className="text-[length:var(--size-page)] leading-tight truncate">{current ? current.name : 'Focus timer'}</h2>
+              <h2 className="text-[length:var(--size-page)] leading-tight">{current ? current.name : 'Focus timer'}</h2>
               <p className="m-0 text-text-muted flex items-center gap-[var(--space-sm)]">{running && state.kind === 'focusing' && <span aria-hidden className="dot-live" />}{running ? `${MODES.find((m) => m.id === session!.mode)!.label} · ${r.phase}` : selected ? 'Ready to start' : 'Choose a subject on the right'}</p>
             </div>
           </header>
@@ -219,12 +219,12 @@ export function Sanctuary() {
             )}
           </fieldset>
 
-          <div className="flex justify-center py-[var(--space-md)]">
-            <div className="ring-clock" style={{ ['--ring-colour' as string]: current ? `var(--subject-${current.colour})` : 'var(--accent)' }}>
+          <div className="flex justify-center py-[var(--space-lg)]">
+            <div className="ring-clock max-w-full rounded-full bg-[radial-gradient(circle,color-mix(in_srgb,var(--ring-colour)_9%,var(--surface)),var(--surface)_70%)]" style={{ ['--ring-colour' as string]: current ? `var(--subject-${current.colour})` : 'var(--accent)' }}>
               <RingArc fraction={ring?.fraction ?? null} dashed={ring?.dashed ?? false} idle={!running} />
               <div className="flex flex-col items-center gap-[var(--space-xs)] text-center">
                 <p className="m-0 text-text-muted">{running ? r.phase : selected ? 'Ready' : 'Choose a subject'}</p>
-                <div className="clock glow-text text-[length:var(--size-clock-compact)] sm:text-[3.5rem] leading-none font-[number:var(--weight-semibold)] tabular-nums" role="timer" aria-label={`${r.phase} clock`}>
+                <div className="clock glow-text text-[length:var(--size-clock-compact)] sm:text-[3.5rem] tracking-tight leading-none font-[number:var(--weight-semibold)] tabular-nums" role="timer" aria-label={`${r.phase} clock`}>
                   {clock(running ? r.clock : 0)}
                 </div>
                 {r.sub && running && <p className="m-0 text-text-muted clock">{r.sub}</p>}
@@ -264,7 +264,7 @@ export function Sanctuary() {
           </div>
         </section>
         <div className="flex flex-col gap-[var(--space-xl)]">
-        <Panel title="Today's focus" icon={<Target aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<Button variant="link" aria-expanded={showIntervals} onClick={() => setShowIntervals((v) => !v)}>{showIntervals ? 'Hide intervals' : 'Show intervals'}</Button>}>
+        <Panel title="Today's focus" className="euly-lead" icon={<Target aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<Button variant="link" aria-expanded={showIntervals} onClick={() => setShowIntervals((v) => !v)}>{showIntervals ? 'Hide intervals' : 'Show intervals'}</Button>}>
           <p className="m-0 text-[length:var(--size-page)] clock leading-none">{duration(totals.total)}</p>
           <div className="relative w-full rounded-control bg-canvas" style={{ height: 'var(--layout-strip)' }} aria-hidden>
             {allocate(spans).map((s, i) => (
@@ -296,7 +296,7 @@ export function Sanctuary() {
         </Panel>
           <RecentSessions today={today.data} list={list} now={now} dayStart={dayStart} dayEnd={dayEnd} />
           <DistractionPad />
-          <Panel title="Subjects and activities">
+          <Panel icon={<Layers aria-hidden className="icon text-accent" />} title="Subjects and activities">
             {list.length === 0 && <p className="text-text-muted m-0">No subjects or activities yet. Add one below.</p>}
             <div role="radiogroup" aria-label="Subject or activity" className="flex flex-col gap-[var(--space-xs)]">
               {list.map((a) => (
