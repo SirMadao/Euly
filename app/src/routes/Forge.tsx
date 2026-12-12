@@ -29,7 +29,7 @@ export function Forge() {
   const list = studios.data;
   const studio = list.find((s) => s.id === studioId) ?? list[0] ?? null;
   return (
-    <div className="euly-view euly-night forge-view flex flex-col gap-[var(--space-xl)]">
+    <div className="euly-view euly-night hud forge-view flex flex-col gap-[var(--space-xl)]">
       <nav aria-label="Studios" className="panel rounded-panel border border-surface-raised bg-surface p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap gap-[var(--space-sm)]">
         {list.map((s) => {
           const cur = !creating && s.id === studio?.id;
