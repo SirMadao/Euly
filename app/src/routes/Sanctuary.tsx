@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  allocate, focusInBlock, focusSpans, focusTotals, learningDayStart, nextLearningDayStart, pause, reconcile, resume,
+  allocate, focusInBlock, focusSpans, focusTotals, learningDayStart, newId, nextLearningDayStart, pause, reconcile, resume,
   sessionFocusMs, start, startNextBlock, stateOf, type Interval, type Mode, type Session
 } from '@euly/shared';
-import { activityHistory, activityUse, addActivity, deleteActivity, purgeActivity, setActivityArchived, applySessionOps, finishSession, listActivities, openSession, pendingReviews, sessionsBetween, type Activity, type Kind } from '../db/repo';
+import { activityHistory, activityUse, addActivity, deleteActivity, purgeActivity, setActivityArchived, applySessionOps, finishSession, listActivities, openSession, pendingReviews, saveCapture, sessionsBetween, type Activity, type Kind } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
-import { Pause, Play, Square } from 'lucide-react';
-import { Alert, Button, Field, Instrument, Panel, Swatch, activeCard, inputClass } from '../ui/kit';
+import { History, Hourglass, NotebookPen, Pause, Play, Repeat, Square, Target, Timer } from 'lucide-react';
+import { Alert, Button, Field, Panel, Swatch, inputClass } from '../ui/kit';
 import { clock, duration, time } from '../ui/format';
 import { SUBJECT_COLOURS, type SubjectColour } from '../styles/subjects';
 
@@ -47,11 +47,69 @@ export function readout(state: ReturnType<typeof stateOf>, session: Session | nu
   }
 }
 
-const MODES: Array<{ id: Mode; label: string }> = [
-  { id: 'stopwatch', label: 'Stopwatch' },
-  { id: 'timer', label: 'Timer' },
-  { id: 'pomodoro', label: 'Pomodoro' }
+const MODES: Array<{ id: Mode; label: string; icon: typeof Timer }> = [
+  { id: 'stopwatch', label: 'Stopwatch', icon: Timer },
+  { id: 'timer', label: 'Timer', icon: Hourglass },
+  { id: 'pomodoro', label: 'Pomodoro', icon: Repeat }
 ];
+
+/** Ring around the clock: remaining share of a timed block, a near-full arc for a stopwatch, dashed on breaks. Decorative. */
+function RingArc({ fraction, dashed, idle }: { fraction: number | null; dashed: boolean; idle: boolean }) {
+  const r = 46, c = 2 * Math.PI * r;
+  const shown = idle ? 0 : fraction === null ? 0.92 : Math.max(0, Math.min(1, fraction));
+  return (
+    <svg aria-hidden viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r={r} fill="none" stroke="var(--surface-raised)" strokeWidth={3} />
+      {!idle && !dashed && <circle className="ring-halo" cx="50" cy="50" r={r} fill="none" stroke="var(--ring-colour)" strokeOpacity={0.16} strokeWidth={9} strokeLinecap="round" strokeDasharray={`${shown * c} ${c}`} transform="rotate(-90 50 50)" />}
+      {!idle && (
+        <circle className="ring-arc" cx="50" cy="50" r={r} fill="none" stroke={dashed ? 'var(--text-muted)' : 'var(--ring-colour)'} strokeWidth={dashed ? 2 : 3.5} strokeLinecap="round"
+          strokeDasharray={dashed ? '2 3' : `${shown * c} ${c}`} transform="rotate(-90 50 50)" />
+      )}
+    </svg>
+  );
+}
+
+/** Today's sessions, newest first, with the focus each one earned. */
+function RecentSessions({ today, list, now, dayStart, dayEnd }: { today: { sessions: Array<{ id: string; activityId: string; startedAt: number }>; intervals: Parameters<typeof focusSpans>[0] } | undefined; list: Activity[]; now: number; dayStart: number; dayEnd: number }) {
+  if (!today) return null;
+  const byS = new Map<string, number>();
+  for (const sp of focusSpans(today.intervals, dayStart, dayEnd, now)) byS.set(sp.sessionId, (byS.get(sp.sessionId) ?? 0) + (sp.end - sp.start));
+  const rows = [...today.sessions].sort((a, b) => b.startedAt - a.startedAt).slice(0, 4);
+  return (
+    <Panel title="Recent sessions" icon={<History aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}>
+      {rows.length === 0 ? <p className="m-0 text-text-muted">No sessions yet today.</p> : (
+        <ul className="m-0 p-0 list-none flex flex-col">
+          {rows.map((s) => {
+            const a = list.find((x) => x.id === s.activityId);
+            return (
+              <li key={s.id} className="flex items-center gap-[var(--space-md)] py-[var(--space-sm)] border-t border-surface-raised first:border-t-0">
+                <span aria-hidden className="tile tile-sm" style={{ ['--tile' as string]: a ? `var(--subject-${a.colour})` : 'var(--surface-raised)' }}>{(a?.name ?? '?').slice(0, 1).toUpperCase()}</span>
+                <span className="flex-1">{a?.name ?? 'Archived subject'}<span className="block text-text-muted text-[length:var(--size-caption)]">{time(s.startedAt)}</span></span>
+                <span className="clock">{duration(byS.get(s.id) ?? 0)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+/** Jot a stray thought without leaving the session; it goes to the Inbox. */
+function DistractionPad() {
+  const [text, setText] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <Panel title="Distraction pad" icon={<NotebookPen aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}>
+      <label className="sr-only" htmlFor="distraction">Distraction pad</label>
+      <textarea id="distraction" rows={3} className="rounded-control border border-border bg-canvas text-text p-[var(--space-md)]" value={text} onChange={(e) => { setText(e.target.value); setMsg(null); }} placeholder="Jot it down and get back to work…" />
+      <span className="flex items-center gap-[var(--space-md)]">
+        <Button variant="primary" disabled={!text.trim()} onClick={async () => { try { await saveCapture(newId(), text.trim()); setText(''); setMsg('Saved to Inbox.'); } catch (e) { setMsg(`Not saved: ${(e as Error).message}`); } }}>Save to Inbox</Button>
+        {msg && <span role="status" className="text-text-muted">{msg}</span>}
+      </span>
+    </Panel>
+  );
+}
 
 export function Sanctuary() {
   const now = useNow(1000);
@@ -131,14 +189,21 @@ export function Sanctuary() {
         </Alert>
       )}
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-3 items-start">
-        <Panel title={current ? current.name : 'Focus timer'} className="xl:col-span-2" style={{ ...(running ? { borderColor: 'var(--accent)' } : {}), ...(state.kind === 'focusing' && current ? activeCard(current.colour) : {}) }}>
+        <section aria-label={current ? current.name : 'Focus timer'} className={`panel rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-col gap-[var(--space-lg)] xl:col-span-2 ${running ? 'live' : ''}`}>
+          <header className="flex items-center gap-[var(--space-lg)] pb-[var(--space-lg)] border-b border-surface-raised">
+            <span aria-hidden className="tile" style={{ ['--tile' as string]: current ? `var(--subject-${current.colour})` : 'var(--surface-raised)', color: current ? undefined : 'var(--text-muted)' }}>{current ? current.name.slice(0, 1).toUpperCase() : <Timer className="icon" />}</span>
+            <div className="flex flex-col min-w-0">
+              <h2 className="text-[length:var(--size-page)] leading-tight truncate">{current ? current.name : 'Focus timer'}</h2>
+              <p className="m-0 text-text-muted flex items-center gap-[var(--space-sm)]">{running && state.kind === 'focusing' && <span aria-hidden className="dot-live" />}{running ? `${MODES.find((m) => m.id === session!.mode)!.label} · ${r.phase}` : selected ? 'Ready to start' : 'Choose a subject on the right'}</p>
+            </div>
+          </header>
           <fieldset disabled={running} className="flex flex-wrap items-end justify-center gap-[var(--space-lg)] border-0 p-0 m-0">
             <legend className="sr-only">Mode</legend>
-            <div className="flex rounded-control border border-border overflow-hidden">
+            <div className="seg seg-icons">
               {MODES.map((m) => (
-                <label key={m.id} className="flex items-center gap-[var(--space-xs)] min-h-[var(--layout-target)] px-[var(--space-lg)] cursor-pointer text-text-muted has-[:checked]:bg-accent has-[:checked]:text-on-accent has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[var(--focus)]">
-                  <input type="radio" name="mode" className="sr-only" checked={(running ? session!.mode : mode) === m.id} onChange={() => setMode(m.id)} />
-                  {m.label}
+                <label key={m.id}>
+                  <input type="radio" name="mode" checked={(running ? session!.mode : mode) === m.id} onChange={() => setMode(m.id)} />
+                  <m.icon aria-hidden className="icon icon-sm" />{m.label}
                 </label>
               ))}
             </div>
@@ -154,31 +219,34 @@ export function Sanctuary() {
             )}
           </fieldset>
 
-          <div className="flex flex-wrap items-center justify-center gap-[var(--space-xl)] py-[var(--space-xl)]">
-            {current && ring && <Instrument colour={current.colour} fraction={ring.fraction} dashed={ring.dashed} />}
-            <div className="flex flex-col items-center gap-[var(--space-sm)]">
-              <p className="m-0 text-text-muted">{running ? r.phase : selected ? 'Ready' : 'Choose a subject'}</p>
-              <div className="clock text-[length:var(--size-clock-compact)] sm:text-[length:var(--size-clock)] leading-none tabular-nums" role="timer" aria-label={`${r.phase} clock`}>
-                {clock(running ? r.clock : 0)}
+          <div className="flex justify-center py-[var(--space-md)]">
+            <div className="ring-clock" style={{ ['--ring-colour' as string]: current ? `var(--subject-${current.colour})` : 'var(--accent)' }}>
+              <RingArc fraction={ring?.fraction ?? null} dashed={ring?.dashed ?? false} idle={!running} />
+              <div className="flex flex-col items-center gap-[var(--space-xs)] text-center">
+                <p className="m-0 text-text-muted">{running ? r.phase : selected ? 'Ready' : 'Choose a subject'}</p>
+                <div className="clock glow-text text-[length:var(--size-clock-compact)] sm:text-[3.5rem] leading-none font-[number:var(--weight-semibold)] tabular-nums" role="timer" aria-label={`${r.phase} clock`}>
+                  {clock(running ? r.clock : 0)}
+                </div>
+                {r.sub && running && <p className="m-0 text-text-muted clock">{r.sub}</p>}
               </div>
-              {r.sub && running && <p className="m-0 text-text-muted clock">{r.sub}</p>}
             </div>
           </div>
 
           <div className="flex flex-wrap justify-center gap-[var(--space-sm)]">
             {!running && (
-              <Button variant="primary" icon={<Play aria-hidden className="icon icon-sm" />} disabled={!canStart} onClick={() => act(() => start(selected!, list.find((a) => a.id === selected)!.kind, mode, Date.now(), Number(focusMin), Number(breakMin)))}>
+              <Button variant="primary" className="btn-glow min-w-[10rem] text-[length:var(--size-section)]" icon={<Play aria-hidden className="icon" />} disabled={!canStart} onClick={() => act(() => start(selected!, list.find((a) => a.id === selected)!.kind, mode, Date.now(), Number(focusMin), Number(breakMin)))}>
                 Start
               </Button>
             )}
-            {state.kind === 'focusing' && <Button variant="primary" icon={<Pause aria-hidden className="icon icon-sm" />} onClick={() => act(() => pause(session!, intervals, Date.now()))}>Pause</Button>}
-            {state.kind === 'paused' && <Button variant="primary" icon={<Play aria-hidden className="icon icon-sm" />} onClick={() => act(() => resume(session!, intervals, Date.now()))}>Resume</Button>}
+            {state.kind === 'focusing' && <Button variant="primary" className="btn-glow min-w-[10rem] text-[length:var(--size-section)]" icon={<Pause aria-hidden className="icon" />} onClick={() => act(() => pause(session!, intervals, Date.now()))}>Pause</Button>}
+            {state.kind === 'paused' && <Button variant="primary" className="btn-glow min-w-[10rem] text-[length:var(--size-section)]" icon={<Play aria-hidden className="icon" />} onClick={() => act(() => resume(session!, intervals, Date.now()))}>Resume</Button>}
             {(state.kind === 'scheduledBreak' || state.kind === 'waiting') && (
               <Button variant="primary" onClick={() => act(() => startNextBlock(session!, intervals, Date.now()))}>Start next block</Button>
             )}
             {running && (
               <Button
-                icon={<Square aria-hidden className="icon icon-sm" />}
+                className="min-w-[8rem] text-[length:var(--size-section)]"
+                icon={<Square aria-hidden className="icon" />}
                 onClick={async () => {
                   setActionError(null);
                   try {
@@ -194,9 +262,9 @@ export function Sanctuary() {
               </Button>
             )}
           </div>
-        </Panel>
+        </section>
         <div className="flex flex-col gap-[var(--space-xl)]">
-        <Panel title="Today's focus" actions={<Button variant="link" aria-expanded={showIntervals} onClick={() => setShowIntervals((v) => !v)}>{showIntervals ? 'Hide intervals' : 'Show intervals'}</Button>}>
+        <Panel title="Today's focus" icon={<Target aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<Button variant="link" aria-expanded={showIntervals} onClick={() => setShowIntervals((v) => !v)}>{showIntervals ? 'Hide intervals' : 'Show intervals'}</Button>}>
           <p className="m-0 text-[length:var(--size-page)] clock leading-none">{duration(totals.total)}</p>
           <div className="relative w-full rounded-control bg-canvas" style={{ height: 'var(--layout-strip)' }} aria-hidden>
             {allocate(spans).map((s, i) => (
@@ -226,6 +294,8 @@ export function Sanctuary() {
             </ol>
           )}
         </Panel>
+          <RecentSessions today={today.data} list={list} now={now} dayStart={dayStart} dayEnd={dayEnd} />
+          <DistractionPad />
           <Panel title="Subjects and activities">
             {list.length === 0 && <p className="text-text-muted m-0">No subjects or activities yet. Add one below.</p>}
             <div role="radiogroup" aria-label="Subject or activity" className="flex flex-col gap-[var(--space-xs)]">

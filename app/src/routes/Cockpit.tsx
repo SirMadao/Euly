@@ -1,9 +1,10 @@
 import { MissionSummary } from './Mission';
 import { useEffect, useMemo, useState } from 'react';
-import { focusSpans, focusTotals, learningDayStart, nextLearningDayStart, newId } from '@euly/shared';
+import { agenda, allocate, focusSpans, focusTotals, learningDayStart, nextLearningDayStart, newId, type FocusSpan } from '@euly/shared';
+import { BarChart3, CalendarDays, ChevronRight, Inbox, Layers, Lightbulb, Timer } from 'lucide-react';
 import { listActivities, openSession, provisionalXp, recomputeXp, saveCapture, sessionsBetween, xpStatus } from '../db/repo';
 import { useLive, useNow } from '../ui/hooks';
-import { Button, LevelMeter, Panel, Swatch, activeCard } from '../ui/kit';
+import { Button, Panel } from '../ui/kit';
 import { clock, duration } from '../ui/format';
 import { PendingReviews, readout, useSession } from './Sanctuary';
 import { useTracker } from './Academy';
@@ -12,7 +13,7 @@ import { gameOn, listExams, listStudios, studioEvidence } from '../db/repo';
 import { displayAuthor, eligibleQuotes, londonParts, pickDaily, practiceSuggestions } from '@euly/shared';
 import { getDailyPick, getMeta, listAllQuotes, listQuoteCollections, setDailyPick } from '../db/repo';
 import { FAVOURITES_COCKPIT } from './Quotes';
-import { CalendarPanel } from './CalendarPanel';
+import { CalendarPanel, cachedToday } from './CalendarPanel';
 
 export function Cockpit() {
   const now = useNow(1000);
@@ -41,59 +42,68 @@ export function Cockpit() {
   const dateLabel = new Date(dayStart).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 
   const nowLabel = new Date(now).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
-  const longDate = new Date(now).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long' });
+  const colourOf = (id: string) => activities.data?.find((a) => a.id === id)?.colour ?? 'blue';
+  const spans = useMemo(() => (today.data ? allocate(focusSpans(today.data.intervals, dayStart, dayEnd, now)) : []), [today.data, dayStart, dayEnd, Math.floor(now / 30_000)]);
 
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
       <PendingReviews />
-      {/* Hero: the time of day beside the live session, which alone gets the active light. */}
-      <div className="grid gap-[var(--space-xl)] xl:grid-cols-[minmax(14rem,auto)_1fr]">
+      {/* Hero row: clock beside the learning-day timeline (planned calendar above, credited focus below). */}
+      <div className="grid gap-[var(--space-xl)] xl:grid-cols-[minmax(15rem,auto)_1fr]">
         <Panel className="justify-center">
-          <p className="m-0 clock text-[length:var(--size-clock)] leading-none" aria-label={`Time ${nowLabel}`}>{nowLabel}</p>
-          <p className="m-0 text-text-muted">
-            {longDate}
-            {londonParts(now).h < 4 && <><br />Still {dateLabel}'s learning day · resets at 04:00</>}
-          </p>
+          <p className="m-0 clock glow-text text-[length:var(--size-clock)] leading-none font-[number:var(--weight-semibold)]" aria-label={`Time ${nowLabel}`}>{nowLabel}</p>
+          {londonParts(now).h < 4 && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Still {dateLabel}'s learning day · resets at 04:00</p>}
         </Panel>
-        <section
-          aria-label={running ? 'Current session' : 'No active session'}
-          className="panel rounded-panel bg-surface border p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap items-center gap-[var(--space-xl)]"
-          style={{ borderColor: running ? 'var(--accent)' : 'var(--surface-raised)', ...(state.kind === 'focusing' && current ? activeCard(current.colour) : {}) }}
-        >
-          <div className="flex-1 min-w-[12rem] flex flex-col gap-[var(--space-xs)]">
-            <p className="m-0 text-text-muted text-[length:var(--size-caption)] uppercase tracking-wide">{running ? 'Current session' : 'No active session'}</p>
-            <h2 className="flex items-center gap-[var(--space-sm)]">{running ? <>{current && <Swatch colour={current.colour} />}{current?.name ?? 'Session'}</> : 'Ready when you are'}</h2>
-            {running ? (
-              <p className="m-0 text-text-muted">{session!.mode[0]!.toUpperCase() + session!.mode.slice(1)} · {r.phase}</p>
-            ) : (
-              <p className="m-0 text-text-muted">Pick an activity in Sanctuary to start the clock.</p>
-            )}
-          </div>
-          {running && (
-            <div className="flex flex-col gap-[var(--space-xs)]">
-              <div className="clock text-[length:var(--size-clock-compact)] leading-none" role="timer" aria-label={`${r.phase} clock`}>{clock(r.clock)}</div>
-              {r.sub && <p className="m-0 text-text-muted clock">{r.sub}</p>}
-              {game.data !== false && <Provisional key={session!.id} minute={minute} paused={state.kind !== 'focusing'} />}
-            </div>
-          )}
-          <a href="#/sanctuary" className="btn-link bg-accent text-on-accent border-accent">{running ? 'Open Sanctuary' : 'Choose an activity'}</a>
-        </section>
+        <Timeline now={now} spans={spans} colourOf={colourOf} />
       </div>
+
+      {/* The live session: the only element with the active light. */}
+      <section aria-label={running ? 'Current session' : 'No active session'} className={`panel rounded-panel bg-surface border border-surface-raised p-[var(--space-lg)] xl:p-[var(--space-xl)] flex flex-wrap items-center gap-[var(--space-xl)] ${running ? 'live' : ''}`}>
+        <div className="flex items-center gap-[var(--space-lg)] flex-1 min-w-[16rem]">
+          <span aria-hidden className="tile" style={{ ['--tile' as string]: current ? `var(--subject-${current.colour})` : 'var(--surface-raised)', color: current ? undefined : 'var(--text-muted)' }}>{current ? current.name.slice(0, 1).toUpperCase() : <Timer className="icon" />}</span>
+          <div className="flex flex-col gap-[var(--space-xs)] min-w-0">
+            <p className="m-0 text-text-muted text-[length:var(--size-caption)] uppercase tracking-[0.08em]">{running ? 'Current session' : 'No active session'}</p>
+            <h2 className="m-0 text-[length:var(--size-page)] leading-tight truncate">{running ? current?.name ?? 'Session' : 'Ready when you are'}</h2>
+            <p className="m-0 text-text-muted flex items-center gap-[var(--space-sm)]">
+              {running && state.kind === 'focusing' && <span aria-hidden className="dot-live" />}
+              {running ? `${session!.mode[0]!.toUpperCase() + session!.mode.slice(1)} · ${r.phase}` : 'Pick a subject in Sanctuary to start the clock.'}
+            </p>
+          </div>
+        </div>
+        {running && (
+          <div className="flex flex-col gap-[var(--space-xs)] xl:border-l xl:border-surface-raised xl:pl-[var(--space-xl)]">
+            <p className="m-0 text-text-muted flex items-center gap-[var(--space-xs)]"><Timer aria-hidden className="icon icon-sm" />{session!.mode[0]!.toUpperCase() + session!.mode.slice(1)}</p>
+            <div className="clock glow-text text-[length:var(--size-clock-compact)] leading-none font-[number:var(--weight-semibold)]" role="timer" aria-label={`${r.phase} clock`}>{clock(r.clock)}</div>
+            {r.sub && <p className="m-0 text-text-muted clock">{r.sub}</p>}
+            {game.data !== false && <Provisional key={session!.id} minute={minute} paused={state.kind !== 'focusing'} />}
+          </div>
+        )}
+        <a href="#/sanctuary" className="btn-link btn-glow bg-accent border-accent gap-[var(--space-sm)]" style={{ color: 'var(--on-accent)' }}><Timer aria-hidden className="icon icon-sm" />{running ? 'Open Sanctuary' : 'Choose an activity'}</a>
+      </section>
+
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-3">
         <MissionSummary now={now} />
         <CalendarPanel now={now} />
-        <Panel title="Today's totals" actions={<span className="flex flex-wrap gap-[var(--space-md)]"><a href="#/rhythm" className="text-accent">Open Rhythm</a><a href="#/observatory" className="text-accent">View Observatory</a></span>}>
-          <div className="flex gap-[var(--space-xl)]">
-            <div><p className="m-0 text-text-muted">Study</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.study) : '…'}</p></div>
-            <div><p className="m-0 text-text-muted">Practice</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.practice) : '…'}</p></div>
-          </div>
-          {game.data === false ? null : xp.data ? (
-            <a href="#/odyssey" className="no-underline text-text" aria-label={`Open Odyssey. Level ${xp.data.level}, ${xp.data.intoLevel} of ${xp.data.needed} XP`}><LevelMeter level={xp.data.level} into={xp.data.intoLevel} needed={xp.data.needed} /></a>
-          ) : (
-            <p className="m-0 text-text-muted">Level unavailable</p>
+        <Panel
+          title={game.data === false || !xp.data ? "Today's totals" : `Level ${xp.data.level}`}
+          icon={<Layers aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}
+          aside={game.data !== false && xp.data ? <span className="badge" style={{ color: 'var(--success)', border: '1px solid color-mix(in srgb, var(--success) 45%, transparent)' }}>Settled</span> : undefined}
+          actions={<span className="flex flex-wrap gap-[var(--space-md)]"><a href="#/odyssey" className="text-accent">Open Odyssey</a><a href="#/observatory" className="text-accent">View Observatory</a></span>}
+        >
+          {game.data !== false && xp.data && xp.data.needed > 0 && (
+            <a href="#/odyssey" className="no-underline text-text flex flex-col gap-[var(--space-sm)]" aria-label={`Open Odyssey. Level ${xp.data.level}, ${xp.data.intoLevel} of ${xp.data.needed} XP`}>
+              <p className="m-0 clock text-[length:var(--size-section)]">{xp.data.intoLevel} <span className="text-text-muted">/ {xp.data.needed} XP</span></p>
+              <div className="xp-bar" aria-hidden><span style={{ width: `${Math.min(100, (xp.data.intoLevel / xp.data.needed) * 100)}%` }} /></div>
+            </a>
           )}
+          <div className="flex gap-[var(--space-xl)]">
+            <div><p className="m-0 text-text-muted text-[length:var(--size-caption)]">Study today</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.study) : '…'}</p></div>
+            <div><p className="m-0 text-text-muted text-[length:var(--size-caption)]">Practice today</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.practice) : '…'}</p></div>
+          </div>
+          <a href="#/rhythm" className="text-accent text-[length:var(--size-caption)]">Open Rhythm</a>
         </Panel>
       </div>
+      <WeekStrip now={now} dayStart={dayStart} />
       <div className="grid gap-[var(--space-xl)] xl:grid-cols-2">
         <AcademyPriorities now={now} />
         <ForgeSuggestions />
@@ -101,6 +111,79 @@ export function Cockpit() {
       <DailyQuote dayStart={dayStart} />
       <QuickCapture />
     </div>
+  );
+}
+
+const hm = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' });
+
+/** Five hours around now: today's calendar (planned) above credited focus (actual), with a now marker. */
+function Timeline({ now, spans, colourOf }: { now: number; spans: FocusSpan[]; colourOf: (id: string) => string }) {
+  const minute = Math.floor(now / 60_000);
+  const events = useLive(() => cachedToday(now), [minute]);
+  const hour = 3600_000;
+  const from = Math.floor((now - hour) / hour) * hour;
+  const to = from + 5 * hour;
+  const pct = (t: number) => `${((Math.min(Math.max(t, from), to) - from) / (to - from)) * 100}%`;
+  const width = (a: number, b: number) => `max(3px, calc(${((Math.min(b, to) - Math.max(a, from)) / (to - from)) * 100}% - 3px))`;
+  const timed = (events.data ?? []).filter((e) => !e.allDay && e.end > from && e.start < to);
+  const rows = events.data ? agenda(events.data, from - 24 * hour, to + 24 * hour, now) : [];
+  const next = rows.find((e) => e.state === 'next');
+  const inMin = next ? Math.max(0, Math.round((next.start - now) / 60_000)) : 0;
+  const focus = spans.filter((s) => s.end > from && s.start < to);
+  const summary = `Learning day timeline, ${hm(from)} to ${hm(to)}. ${timed.length} calendar ${timed.length === 1 ? 'event' : 'events'} and ${focus.length} focus ${focus.length === 1 ? 'block' : 'blocks'} in view.`;
+  return (
+    <Panel title="Learning day" icon={<CalendarDays aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}
+      aside={next ? <a href="#/chronos" className="no-underline text-text text-[length:var(--size-caption)] flex items-center gap-[var(--space-xs)]"><b>Next</b> · {next.title} {hm(next.start)} · in {inMin >= 60 ? `${Math.floor(inMin / 60)} h ${String(inMin % 60).padStart(2, '0')} min` : `${inMin} min`}<ChevronRight aria-hidden className="icon icon-sm" /></a> : undefined}>
+      <div className="tl flex flex-col gap-[var(--space-xs)]" role="img" aria-label={summary}>
+        <div className="tl-lane" title="Calendar">
+          {timed.map((e) => (
+            <span key={`${e.calendarId}:${e.id}`} className="tl-block" style={{ left: pct(e.start), width: width(e.start, e.end), background: e.colour ?? 'var(--subject-teal)', opacity: e.end <= now ? 0.6 : 1 }}>{e.title}</span>
+          ))}
+          {!timed.length && <span className="absolute inset-0 flex items-center px-[var(--space-sm)] text-text-muted text-[length:var(--size-caption)]">{events.data ? 'Nothing planned in this window' : 'Calendar not read today'}</span>}
+        </div>
+        <div className="tl-lane" title="Focus">
+          {focus.map((s, i) => (
+            <span key={i} className="tl-block" style={{ left: pct(s.start), width: width(s.start, s.end), background: `var(--subject-${colourOf(s.activityId)})` }} />
+          ))}
+          {!focus.length && <span className="absolute inset-0 flex items-center px-[var(--space-sm)] text-text-muted text-[length:var(--size-caption)]">No focus in this window</span>}
+        </div>
+        <span aria-hidden className="tl-now" style={{ left: pct(now) }} />
+      </div>
+      <div aria-hidden className="relative h-5 text-text-muted text-[length:var(--size-caption)] clock">
+        {[0, 1, 2, 3, 4, 5].map((h) => <span key={h} className="absolute -translate-x-1/2 first:translate-x-0 last:-translate-x-full" style={{ left: `${h * 20}%` }}>{hm(from + h * hour)}</span>)}
+      </div>
+      <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Top lane: calendar. Bottom lane: focus Euly credited.</p>
+    </Panel>
+  );
+}
+
+/** Monday to Sunday: credited focus per learning day, today highlighted. */
+function WeekStrip({ now, dayStart }: { now: number; dayStart: number }) {
+  const weekday = (new Date(`${londonDate(dayStart + 12 * 3600_000)}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const starts: number[] = [dayStart];
+  for (let i = 0; i < weekday; i++) starts.unshift(learningDayStart(starts[0]! - 1));
+  while (starts.length < 7) starts.push(nextLearningDayStart(starts[starts.length - 1]!));
+  const end = nextLearningDayStart(starts[6]!);
+  const week = useLive(() => sessionsBetween(starts[0]!, end), [starts[0], Math.floor(now / 60_000)]);
+  const per = starts.map((s, i) => {
+    if (!week.data || s > now) return null;
+    return focusTotals(focusSpans(week.data.intervals, s, i < 6 ? starts[i + 1]! : end, now)).total;
+  });
+  return (
+    <Panel title="This week" icon={<BarChart3 aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<a href="#/observatory" className="text-accent">Open Observatory</a>}>
+      <ol className="m-0 p-0 list-none grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-[var(--space-sm)]">
+        {starts.map((s, i) => {
+          const d = new Date(s + 12 * 3600_000);
+          return (
+            <li key={s} className="day-cell flex flex-col" aria-current={s === dayStart ? 'date' : undefined}>
+              <span className="font-[number:var(--weight-semibold)]">{d.toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short' })}</span>
+              <span className="text-text-muted text-[length:var(--size-caption)]">{d.toLocaleDateString('en-GB', { timeZone: 'Europe/London', day: 'numeric', month: 'short' })}</span>
+              <span className={`text-[length:var(--size-caption)] clock ${per[i] ? '' : 'text-text-muted'}`}>{per[i] === null ? (s > now ? '—' : '…') : per[i] ? duration(per[i]!) : 'No entries'}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </Panel>
   );
 }
 
@@ -124,10 +207,10 @@ function QuickCapture() {
   const [status, setStatus] = useState<{ tone: 'success' | 'danger'; msg: string } | null>(null);
   const [saving, setSaving] = useState(false);
   return (
-    <Panel title="Quick capture" actions={<a href="#/inbox" className="text-accent">Open Inbox</a>}>
+    <Panel title="Quick capture" icon={<Lightbulb aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<a href="#/inbox" className="text-accent">Open Inbox</a>}>
+      <div className="flex flex-wrap items-center gap-[var(--space-md)]">
       <label className="sr-only" htmlFor="capture">Quick capture</label>
-      <textarea id="capture" rows={3} className="rounded-control border border-border bg-canvas text-text p-[var(--space-md)]" value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a note…" />
-      <div className="flex items-center gap-[var(--space-md)]">
+      <textarea id="capture" rows={1} className="flex-1 min-w-[14rem] resize-y rounded-control border border-border bg-canvas text-text px-[var(--space-md)] py-[10px] min-h-[var(--layout-target)]" value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a note, task or idea…" />
         <Button
           variant="primary"
           disabled={!text.trim() || saving}
@@ -148,10 +231,10 @@ function QuickCapture() {
             }
           }}
         >
-          Save
+          <Inbox aria-hidden className="icon icon-sm" />Save to Inbox
         </Button>
-        {status && <span role="status" style={{ color: `var(--${status.tone})` }}>{status.msg}</span>}
       </div>
+      {status && <span role="status" style={{ color: `var(--${status.tone})` }}>{status.msg}</span>}
     </Panel>
   );
 }

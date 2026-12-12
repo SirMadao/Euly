@@ -55,6 +55,6 @@ test('Mission Control: a goal with a measured milestone, and a daily top three w
   await expect(page.getByText('0 of 1 milestone met')).toBeVisible();
   await expect(items.nth(1)).toContainText('Read a chapter');
   await page.goto('#/cockpit');
-  await expect(page.getByRole('heading', { name: "Today's top three" }).locator('..').locator('..')).toContainText('Read a chapter');
+  await expect(page.getByRole('region', { name: "Today's top three" })).toContainText('Read a chapter');
   expect(errs).toEqual([]);
 });
