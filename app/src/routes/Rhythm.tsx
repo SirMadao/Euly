@@ -45,7 +45,7 @@ export function Rhythm() {
   return (
     <div className="euly-view euly-night hud rhythm-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
-        <a href="#/cockpit">Back to Cockpit</a>
+        <a href="#/cockpit" className="btn-link self-start gap-2"><span aria-hidden="true">←</span>Back to Cockpit</a>
         <div className="flex flex-wrap gap-[var(--space-xs)]" role="group" aria-label="Day">
           <Button onClick={() => setDay(shift(day, -1))}>Previous day</Button>
           <Button disabled={day === today} onClick={() => setDay(today)}>Today</Button>
