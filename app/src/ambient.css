@@ -2,7 +2,7 @@
 .hud-pause { display: none; }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-view.hud) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
     .hud-pause {
       display: inline-flex;
       align-items: center;
@@ -37,7 +37,7 @@
         animation: hud-trace 6s linear infinite;
       }
       aside nav a[aria-current]::after { animation: hud-beacon 3.6s ease-in-out infinite; }
-      main > div > .euly-view { animation: hud-enter .32s cubic-bezier(.18,.7,.3,1); }
+      main .route-content { animation: hud-enter .32s cubic-bezier(.18,.7,.3,1); }
 
       :is(button.border, .btn-link, aside nav a, button[aria-keyshortcuts]) {
         transition: box-shadow .2s, border-color .2s, color .16s, background-color .2s, translate .18s;
@@ -81,7 +81,7 @@
     50% { box-shadow: 0 0 0 4px #42dcff22, 0 0 16px var(--accent); }
   }
   @keyframes hud-enter {
-    from { translate: 0 8px; opacity: .8; }
-    to { translate: none; opacity: 1; }
+    from { translate: 0 8px; }
+    to { translate: none; }
   }
 }
