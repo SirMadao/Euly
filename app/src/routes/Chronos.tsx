@@ -83,7 +83,7 @@ export function Chronos() {
     <div className="euly-view euly-night hud chronos-view flex flex-col gap-[var(--space-xl)]">
       <div className="panel rounded-panel border border-surface-raised bg-surface p-[var(--space-lg)] xl:p-[var(--space-xl)] euly-lead flex flex-col gap-[var(--space-md)] min-w-0 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
-          <a href="#/mission">Back to Mission Control</a>
+          <a href="#/mission" className="btn-link self-start gap-2"><span aria-hidden="true">←</span>Back to Mission Control</a>
           <div className="flex flex-wrap gap-[var(--space-xs)]" role="group" aria-label="Week">
             <Button onClick={() => setAnchor(shiftDate(days[0]!, -7))}>Previous week</Button>
             <Button onClick={() => setAnchor(learningDayKey(Date.now()))}>This week</Button>
@@ -151,7 +151,7 @@ function Suggestions({ now, onPlan, avail }: { now: number; onPlan: (p: Prefill)
           <Button type="submit">Save availability</Button>
         </form>
       )}
-      {parsed.length === 0 && <p className="m-0 text-text-muted">No tracker read yet. <a href="#/academy">Open Academy</a></p>}
+      {parsed.length === 0 && <p className="m-0 text-text-muted">No tracker read yet. <a className="btn-link" href="#/academy">Open Academy</a></p>}
       {nextPaper === null && today < EXAM_WINDOW.first && <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Outside the exam window (12 May to 21 June 2027): ordinary revision suggestions.</p>}
       <ul className="m-0 p-0 list-none flex flex-col gap-[var(--space-md)]">
         {groups.flatMap((g) => g.next.map((r) => {
