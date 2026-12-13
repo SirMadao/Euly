@@ -1,0 +1,10 @@
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .athena-view {
+    nav.seg { padding: 4px; background: #060e19; border: 1px solid #30506a; }
+    nav.seg button[aria-current] { color: var(--accent); background: #0e3043; box-shadow: inset 0 -2px var(--accent); }
+    .book-entry { background: linear-gradient(105deg,#0d2538,#08101d); border-left: 3px solid var(--accent); padding: 16px; }
+    .book-entry:focus-within { border-color: var(--amber); }
+    blockquote { line-height: 1.7; max-width: 68ch; }
+    .panel:has(input[type=search]) { align-self: start; }
+  }
+}
