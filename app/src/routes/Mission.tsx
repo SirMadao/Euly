@@ -569,7 +569,7 @@ export function MissionSummary({ now }: { now: number }) {
   const all = useLive(() => listPriorities(today), [today]);
   const list = todays(all.data ?? [], today);
   return (
-    <Panel title="Today's top three" actions={<a href="#/mission" className="text-accent">Open Mission Control</a>}>
+    <Panel title="Today's top three" actions={<a href="#/mission" className="btn-link self-start">Open Mission Control</a>}>
       {!all.data ? <p className="m-0 text-text-muted">Loading…</p> : list.length === 0 ? <p className="m-0 text-text-muted">None chosen. Rest is a valid plan.</p> : (
         <ol className="m-0 pl-[var(--space-lg)]">{list.map((p) => <li key={p.id} style={p.status === 'done' ? { textDecoration: 'line-through', color: 'var(--text-muted)' } : undefined}>{p.title}</li>)}</ol>
       )}

@@ -117,3 +117,19 @@
     36%, 100% { scale: 3.2; opacity: 0; }
   }
 }
+
+.cockpit-view .transmission figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.cockpit-view .btn-link:not(.bg-accent) {
+  padding-inline: var(--space-md);
+  font-size: var(--size-caption);
+  text-transform: none;
+  letter-spacing: normal;
+}
+:root[data-style="cockpit"][data-theme="dark"] body main .cockpit-view .panel a.level-meter:hover {
+  text-decoration: none;
+}
