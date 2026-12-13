@@ -42,3 +42,58 @@
 @media (prefers-reduced-motion: no-preference) {
   .cockpit-view :is(.tl-block, .xp-bar > span) { animation: hud-reveal .5s ease-out; }
 }
+
+/* Bring the clock and level readouts online once, without moving their values. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] .cockpit-view {
+    .time-orbit { opacity: .56; }
+    .time-orbit::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: conic-gradient(transparent 65%, #44dcff44 92%, var(--accent) 99%, transparent);
+      mask: radial-gradient(transparent 48%, black 49% 57%, transparent 58%);
+      pointer-events: none;
+      animation: flight-scan 1.2s cubic-bezier(.18,.64,.23,1) both;
+    }
+    .flight-stats .dial-marks circle[stroke-dasharray] {
+      transform-origin: 0 0;
+      animation: flight-ring 1.15s cubic-bezier(.16,.75,.25,1);
+    }
+    .flight-stats .dial-marks circle:nth-child(even) { --entry-angle: 180deg; }
+    .flight-stats > *, .hud-timeline, .current-session { animation: flight-arrive .42s ease-out backwards; }
+    .flight-stats > :nth-child(2) { animation-delay: 55ms; }
+    .flight-stats > :nth-child(3) { animation-delay: 110ms; }
+    .hud-timeline { animation-delay: 145ms; }
+    .current-session { animation-delay: 180ms; }
+    .tl-now::after {
+      content: "";
+      position: absolute;
+      top: -5px;
+      left: -4px;
+      width: 10px;
+      height: 10px;
+      border: 1px solid var(--amber);
+      border-radius: 50%;
+      pointer-events: none;
+      animation: flight-ping .7s .42s ease-out both;
+    }
+    .level-meter .level-dial, .current-session :is(a,button) { transition: filter .2s; }
+    .level-meter:is(:hover,:focus-visible) .level-dial,
+    .current-session :is(a,button):is(:hover,:focus-visible) { filter: drop-shadow(0 0 6px #40dfff66); }
+    .level-meter:is(:hover,:focus-visible) .dial-marks { rotate: 45deg; }
+    .level-meter .dial-marks { transition: rotate .45s ease-out; }
+  }
+  @keyframes flight-arrive { from { translate: 0 6px; opacity: .64; } }
+  @keyframes flight-ring { from { rotate: var(--entry-angle, -180deg); } }
+  @keyframes flight-scan {
+    from { rotate: -190deg; opacity: 0; }
+    35% { opacity: 1; }
+    to { rotate: 105deg; opacity: 0; }
+  }
+  @keyframes flight-ping {
+    from { scale: 1; opacity: 1; }
+    to { scale: 3.5; opacity: 0; }
+  }
+}
