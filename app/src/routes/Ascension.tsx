@@ -47,7 +47,7 @@ export function Ascension() {
   return (
     <div className="euly-view euly-night hud ascension-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
-        <a href="#/odyssey">Back to Odyssey</a>
+        <a href="#/odyssey" className="btn-link self-start gap-2"><span aria-hidden="true">←</span>Back to Odyssey</a>
         <div role="group" aria-label="Ascension view" className="flex flex-wrap gap-[var(--space-xs)]">
           {([['profile', 'Attributes'], ['mappings', 'Mappings'], ['attributes', 'Manage attributes']] as const).map(([k, t]) => (
             <Button key={k} aria-pressed={view === k} variant={view === k ? 'primary' : 'secondary'} onClick={() => setView(k)}>{t}</Button>
