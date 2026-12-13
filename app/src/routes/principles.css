@@ -1,0 +1,9 @@
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .bushido-view {
+    .journal-intro { background: radial-gradient(ellipse at 90% 35%,#40261966,transparent 70%),#091320 !important; border-inline-start: 3px solid var(--amber) !important; }
+    .journal-intro > header h2 { line-height: 1.7 !important; max-width: 48ch; }
+    .journal-intro .gate { filter: drop-shadow(0 0 16px #ffbd4e32); }
+    .panel blockquote { border-inline-start: 2px solid var(--amber); padding-left: 16px; line-height: 1.7; }
+    @media (max-width: 600px) { > div:first-child > div { width: 100%; } > div:first-child button { flex: 1 1 10rem; } }
+  }
+}

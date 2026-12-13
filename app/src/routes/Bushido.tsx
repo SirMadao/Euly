@@ -1,3 +1,4 @@
+import './principles.css';
 import { nightSky } from '../ui/NightSky';
 // Bushido (design/screens/bushido.md): principles, commitments and reflections in Dan's words.
 // Dan decides what an experience meant. Nothing here earns XP, completes a quest, builds a streak
