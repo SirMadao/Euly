@@ -1,0 +1,12 @@
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .mission-view {
+    > p:first-child a { background: #0a1b2b; border: 1px solid #50748b; padding: 6px 14px; text-decoration: none; border-radius: 3px; }
+    > p:first-child a:hover { border-color: var(--accent); }
+    .goal-card .euly-tile { border-left: 3px solid var(--accent); background: linear-gradient(100deg,#102c40,#071423); padding: 16px; }
+    .goal-card .euly-tile:focus-within { border-color: var(--amber); }
+    ol > li::marker { font-family: var(--font-clock); color: var(--amber); }
+    @media (min-width: 1280px) {
+      > div > .grid:has(> .goal-card) { align-items: start; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); }
+    }
+  }
+}

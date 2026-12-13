@@ -1,3 +1,4 @@
+import './goals.css';
 import { nightSky } from '../ui/NightSky';
 // Mission Control (design/screens/mission-control.md): goals with measured milestones, this
 // week's intentions and today's top three. Entered from Cockpit; a goal has a stable address
