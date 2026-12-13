@@ -97,3 +97,23 @@
     to { scale: 3.5; opacity: 0; }
   }
 }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.hud-pause input:not(:checked)) main .cockpit-view {
+    .time-orbit .dial-marks { animation: clock-orbit 54s linear infinite; }
+    .time-orbit::after {
+      animation: flight-scan 1.2s cubic-bezier(.18,.64,.23,1), clock-sweep 9s 1.2s linear infinite;
+    }
+    .level-dial .dial-marks { animation: clock-orbit 42s linear infinite reverse; }
+    .tl-now::after { animation: clock-signal 4s .42s ease-out infinite both; }
+  }
+  @keyframes clock-orbit { to { transform: rotate(1turn); } }
+  @keyframes clock-sweep {
+    from { rotate: 105deg; opacity: .8; }
+    to { rotate: 465deg; opacity: .8; }
+  }
+  @keyframes clock-signal {
+    0% { scale: 1; opacity: .92; }
+    36%, 100% { scale: 3.2; opacity: 0; }
+  }
+}
