@@ -105,22 +105,23 @@
       animation: flight-scan 1.2s cubic-bezier(.18,.64,.23,1), clock-sweep 9s 1.2s linear infinite;
     }
     .level-dial .dial-marks { animation: clock-orbit 42s linear infinite reverse; }
-    .level-meter .xp-bar > span {
-      position: relative;
-      overflow: hidden;
-    }
-    .level-meter .xp-bar > span::after {
+    .tl-now::after { animation: clock-signal 4s .42s ease-out infinite both; }
+  }
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.hud-pause input:not(:checked)) main
+    :is(.cockpit-view .level-meter .xp-bar > span, .odyssey-view .xp-instrument [role="img"] > div) {
+    position: relative;
+    overflow: hidden;
+    &::after {
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(105deg, transparent 27%, #daffff66 44%, #fff 50%, transparent 58%);
-      animation: xp-sweep 3.8s ease-in-out infinite;
+      background: repeating-linear-gradient(115deg, transparent 0 12px, #d6ffff44 16px, #efffffaa 20px, transparent 24px) 0 0 / 24px 100%;
+      animation: xp-flow 1.2s linear infinite;
+      pointer-events: none;
     }
-    .tl-now::after { animation: clock-signal 4s .42s ease-out infinite both; }
   }
-  @keyframes xp-sweep {
-    from { transform: translateX(-65%); }
-    65%, 100% { transform: translateX(65%); }
+  @keyframes xp-flow {
+    to { background-position-x: 24px; }
   }
   @keyframes clock-orbit { to { transform: rotate(1turn); } }
   @keyframes clock-sweep {
