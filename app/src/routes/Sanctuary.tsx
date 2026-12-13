@@ -1,3 +1,4 @@
+import './focus-dial.css';
 import { dialMarks } from '../ui/DialMarks';
 import { nightSky } from '../ui/NightSky';
 import { useEffect, useMemo, useRef, useState } from 'react';
