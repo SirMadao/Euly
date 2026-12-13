@@ -1,0 +1,87 @@
+/* The checkbox lives in the shared header, so navigating keeps its state. */
+.hud-pause { display: none; }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-view.hud) {
+    .hud-pause {
+      display: inline-flex;
+      align-items: center;
+      gap: .6rem;
+      min-height: 44px;
+      font: var(--hud-label);
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      cursor: pointer;
+    }
+    .hud-pause input { accent-color: var(--accent); width: 16px; height: 16px; }
+    .hud-pause:is(:hover, :focus-within, :has(:checked)) { color: var(--accent); }
+    @media (max-width: 639px) {
+      .hud-pause { flex-basis: 100%; justify-content: end; }
+    }
+
+    &:has(.hud-pause input:checked) main .hud {
+      &, & *, & *::before, & *::after { animation: none !important; }
+    }
+    &:has(.hud-pause input:not(:checked)) {
+      main > div > header { position: relative; }
+      main > div > header::after {
+        content: "";
+        display: block;
+        position: absolute;
+        inset: auto 0 -1px;
+        height: 2px;
+        pointer-events: none;
+        background: linear-gradient(90deg, transparent, #1caacb99 56%, #9ffaff 95%, transparent) 0 0 / 22% 100% no-repeat;
+        filter: drop-shadow(0 0 4px #40dfff);
+        animation: hud-trace 6s linear infinite;
+      }
+      aside nav a[aria-current]::after { animation: hud-beacon 3.6s ease-in-out infinite; }
+      main > div > .euly-view { animation: hud-enter .32s cubic-bezier(.18,.7,.3,1); }
+
+      :is(button.border, .btn-link, aside nav a, button[aria-keyshortcuts]) {
+        transition: box-shadow .2s, border-color .2s, color .16s, background-color .2s, translate .18s;
+      }
+      :is(button.border:enabled, .btn-link, aside nav a, button[aria-keyshortcuts]):is(:hover, :focus-visible) {
+        border-color: var(--accent);
+        box-shadow: inset 0 -2px 0 var(--accent), inset 0 0 16px #57e8ff20, 0 0 14px #16d6ff36;
+      }
+      :is(button.bg-accent:enabled, .btn-link.bg-accent):is(:hover, :focus-visible) {
+        box-shadow: inset 0 1px 0 #fff9, 0 0 18px #42e6ff70;
+      }
+      main :is(button.border:enabled, .btn-link) { position: relative; }
+      main :is(button.border:enabled, .btn-link):is(:hover, :focus-visible)::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        background: linear-gradient(110deg,transparent 25%,#bcfaff45 50%,transparent 75%) 0 0 / 55% 100% no-repeat;
+        animation: hud-glint .48s ease-out both;
+      }
+      @media (hover: hover) {
+        :is(button.border:enabled, .btn-link):hover { translate: 0 -2px; }
+        aside nav a:hover { translate: 3px 0; }
+      }
+      :is(button.border:enabled, .btn-link, aside nav a):active {
+        translate: 0 1px;
+        transition-duration: .06s;
+      }
+    }
+  }
+  @keyframes hud-glint {
+    from { background-position-x: -125%; }
+    to { background-position-x: 225%; }
+  }
+  @keyframes hud-trace {
+    from { background-position-x: -29%; }
+    to { background-position-x: 129%; }
+  }
+  @keyframes hud-beacon {
+    50% { box-shadow: 0 0 0 4px #42dcff22, 0 0 16px var(--accent); }
+  }
+  @keyframes hud-enter {
+    from { translate: 0 8px; opacity: .8; }
+    to { translate: none; opacity: 1; }
+  }
+}

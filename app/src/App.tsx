@@ -1,3 +1,4 @@
+import './ambient.css';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BackupDue } from './ui/BackupDue';
 import { Cockpit } from './routes/Cockpit';
@@ -253,6 +254,7 @@ export function App({ offline, update }: { offline: boolean; update: (() => void
             <button type="button" onClick={openSearch} aria-label="Search (Ctrl+K)" className="xl:hidden min-h-[var(--layout-target)] min-w-[var(--layout-target)] px-[var(--space-md)] rounded-control border border-border bg-transparent text-text">
               <SearchIcon aria-hidden className="icon" />
             </button>
+            <label className="hud-pause"><input type="checkbox" /> Pause motion</label>
           </header>
           {offline && <p role="status" className="m-0 rounded-control border border-warning text-warning p-[var(--space-sm)]">Offline. Everything is saved on this PC.</p>}
           {update && <button type="button" onClick={update} className="self-start rounded-control border border-accent text-accent bg-transparent px-[var(--space-md)] min-h-[var(--layout-target)]">A new version of Euly is ready. Reload to update.</button>}
