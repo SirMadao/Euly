@@ -55,7 +55,7 @@ export function Bushido() {
   return (
     <div className="euly-view euly-night hud bushido-view flex flex-col gap-[var(--space-xl)]">
       <div className="flex flex-wrap items-center justify-between gap-[var(--space-md)]">
-        <a href="#/mission">Back to Mission Control</a>
+        <a href="#/mission" className="btn-link self-start gap-2"><span aria-hidden="true">←</span>Back to Mission Control</a>
         <div className="flex flex-wrap gap-[var(--space-xs)]">
           <Button id="bushido-new-commitment" variant="primary" onClick={() => open({ kind: 'new-commitment', principleId: null }, 'bushido-new-commitment')}>New commitment</Button>
           <Button id="bushido-write" onClick={() => open({ kind: 'new-reflection', commitmentId: null, principleId: null }, 'bushido-write')}>Write reflection</Button>
