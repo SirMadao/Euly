@@ -33,3 +33,14 @@
   .appearance-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
   .appearance-card header { grid-column: 1 / -1; }
 }
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .settings-view {
+    .appearance-card fieldset { border-left: 2px solid #2c647e; padding-inline-start: 14px; }
+    .appearance-card legend { font: var(--hud-label); letter-spacing: .08em; text-transform: uppercase; }
+    .appearance-card label:has(input:checked) { color: var(--accent); }
+    .settings-stack > .panel { border-top: 2px solid var(--hue) !important; }
+    .settings-stack > .panel > header { padding-bottom: 10px; border-bottom: 1px solid var(--glass-line); }
+    .settings-stack details summary { line-height: 1.6; }
+  }
+}
