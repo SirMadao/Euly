@@ -157,3 +157,16 @@
   }
   @keyframes orbit-focus { from { scale: .88; opacity: .36; } }
 }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.hud-pause input:not(:checked)) .observatory-charts {
+    .obs-donut::after {
+      animation: orbit-read 1.05s ease-out, study-orbit 10s 1.05s linear infinite;
+    }
+    .obs-donut:is(:hover,:focus-within)::after { animation-play-state: running, paused; }
+  }
+  @keyframes study-orbit {
+    from { rotate: 270deg; opacity: .84; }
+    to { rotate: 630deg; opacity: .84; }
+  }
+}
