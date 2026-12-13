@@ -31,3 +31,47 @@
   }
 }
 .drill-frame { padding: 0 max(10%, 36px); margin-block: auto; }
+
+/* One acquisition sweep, followed by a steady, readable instrument. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] main .athlete-view {
+    .drill-radar::before {
+      content: "";
+      position: absolute;
+      inset: 12px 0;
+      pointer-events: none;
+      border-radius: 50%;
+      background: conic-gradient(transparent 0 74%, #43eaff12 81%, #43eaff55 99.5%, #9dfaff 99.6%, transparent);
+      mask: radial-gradient(black 0 48%, transparent 63%);
+      animation: drill-scan 1.05s linear both;
+    }
+    .drill-radar .hud-radar polygon:last-of-type {
+      animation: drill-lock .72s .08s cubic-bezier(.16,.8,.25,1) backwards;
+    }
+    .drill-radar .hud-radar circle {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: drill-point .4s .49s ease-out backwards;
+    }
+    .radar-axis { transition: box-shadow .18s, background-color .18s; }
+    .drill-radar .radar-axis:is(:hover,:focus-visible) {
+      background-color: #102637;
+      box-shadow: inset 0 -1px var(--amber), 0 0 14px #4adfff30;
+    }
+    .drill-radar:focus-within .hud-radar polygon:last-of-type { filter: drop-shadow(0 0 5px #36dcffb0); }
+  }
+  @keyframes drill-scan {
+    from { rotate: 0deg; opacity: 0; }
+    12%, 78% { opacity: 1; }
+    to { rotate: 360deg; opacity: 0; }
+  }
+  @keyframes drill-lock {
+    from { scale: .4; opacity: .2; }
+    to { scale: 1; opacity: 1; }
+  }
+  @keyframes drill-point {
+    from { scale: 0; }
+    60% { scale: 1.6; }
+    to { scale: 1; }
+  }
+}
