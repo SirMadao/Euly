@@ -1,0 +1,9 @@
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .forge-view {
+    .studio-wizard ol[aria-label="Steps"] { gap: 6px; border-bottom: 1px solid var(--glass-line); padding-bottom: 12px; }
+    .studio-wizard li[aria-current=step] { box-shadow: inset 0 -2px var(--accent); background: #0b3144; }
+    .studio-tiles label { background: #07111d; border-radius: 4px; }
+    .studio-tiles label:has(input:checked) { background: linear-gradient(120deg,#113348,#0b1929); border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+    .studio-tiles label:hover .studio-mark { color: var(--accent); filter: drop-shadow(0 0 6px #67e9eb55); }
+  }
+}
