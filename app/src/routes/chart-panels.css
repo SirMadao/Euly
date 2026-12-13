@@ -170,3 +170,14 @@
     to { rotate: 630deg; opacity: .84; }
   }
 }
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .observatory-charts {
+    .obs-track { background: repeating-linear-gradient(90deg,#24506a66 0 1px,transparent 1px 16.6667%),#071727 !important; }
+    .obs-lane:has(.obs-bar) { background: #0c2133; border-radius: 3px; }
+    .obs-lane:not(:has(.obs-bar)) .obs-track { opacity: .55; }
+    .obs-readout { padding: 6px 10px; border-left: 2px solid var(--accent); background: #071521; }
+    .obs-heat-cell:focus-visible { outline: 2px solid var(--amber); outline-offset: 1px; }
+    .obs-donut { filter: drop-shadow(0 0 12px #43eaff26); }
+  }
+}
