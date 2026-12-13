@@ -16,3 +16,80 @@
 @media (prefers-reduced-motion: no-preference) {
   .obs-bars .obs-bar { animation: hud-reveal .55s ease-out; }
 }
+
+/* Observatory destinations are links. Keep them distinct from chart controls. */
+.obs-destinations {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.25fr;
+  gap: 8px;
+  width: min(100%, 40rem);
+  container-type: inline-size;
+}
+main .obs-destinations a.obs-tab {
+  position: relative;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 54px;
+  border-radius: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: 600 var(--size-caption)/1.4 var(--font-clock);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  text-decoration: none;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+main .obs-destinations .obs-tab > svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--accent);
+}
+main .obs-destinations a.obs-tab:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  background: var(--surface-raised);
+}
+main .obs-destinations a.obs-tab[aria-current] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  box-shadow: inset 0 -3px var(--accent);
+}
+main .obs-destinations a.obs-tab[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: 6px 6px auto auto;
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+}
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] main .obs-destinations a.obs-tab[aria-current] {
+    background: linear-gradient(115deg, #10364a, #0b1e30);
+    box-shadow: inset 0 -3px var(--accent), 0 0 14px #35caff1c;
+    &::after { background: var(--amber); box-shadow: 0 0 8px #ffbf5670; }
+  }
+}
+@container (max-width: 33rem) {
+  main .obs-destinations a.obs-tab {
+    flex-direction: column;
+    justify-content: start;
+    padding: 10px 3px;
+    gap: 6px;
+    font-size: var(--size-label);
+    letter-spacing: .025em;
+  }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  body:not(:has(.hud-pause input:checked)) main .obs-destinations .obs-tab {
+    transition: border-color .18s, background-color .18s;
+    & > svg { transition: translate .18s; }
+    &:is(:hover, :focus-visible) > svg { translate: 0 -2px; }
+  }
+}
+@media (forced-colors: active) {
+  main .obs-destinations a.obs-tab[aria-current] { border: 3px double Highlight; }
+}

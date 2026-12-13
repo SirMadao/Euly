@@ -1,7 +1,7 @@
 import './telemetry.css';
 // Observatory (design/screens/observatory.md): where time went, what changed, and the records
 // behind each figure. Every chart has an equivalent table built from the same panel dataset.
-import { BookOpen, GraduationCap, Hammer, Layers, Timer } from 'lucide-react';
+import { CalendarCheck2, ChartNoAxesCombined, LayoutDashboard, BookOpen, GraduationCap, Hammer, Layers, Timer } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   SUBJECT_TABS, coverage, coverageSeries, dateLabel, finishedIn, firstReviews, isCurrent, lastReviewedByDate,
@@ -488,10 +488,10 @@ function useObservatoryData(now: number) {
 
 export function Tabs({ current }: { current: 'overview' | 'charts' | 'review' }) {
   return (
-    <nav aria-label="Observatory" className="flex gap-[var(--space-sm)]">
-      <a href="#/observatory" aria-current={current === 'overview' ? 'page' : undefined} className={`obs-tab ${current === 'overview' ? 'obs-tab-on' : ''}`}>Overview</a>
-      <a href="#/observatory-charts" aria-current={current === 'charts' ? 'page' : undefined} className={`obs-tab ${current === 'charts' ? 'obs-tab-on' : ''}`}>Charts</a>
-      <a href="#/weekly-review" aria-current={current === 'review' ? 'page' : undefined} className={`obs-tab ${current === 'review' ? 'obs-tab-on' : ''}`}>Weekly review</a>
+    <nav aria-label="Observatory" className="obs-destinations">
+      <a href="#/observatory" aria-current={current === 'overview' ? 'page' : undefined} className={`obs-tab ${current === 'overview' ? 'obs-tab-on' : ''}`}><LayoutDashboard aria-hidden="true" /><span>Overview</span></a>
+      <a href="#/observatory-charts" aria-current={current === 'charts' ? 'page' : undefined} className={`obs-tab ${current === 'charts' ? 'obs-tab-on' : ''}`}><ChartNoAxesCombined aria-hidden="true" /><span>Charts</span></a>
+      <a href="#/weekly-review" aria-current={current === 'review' ? 'page' : undefined} className={`obs-tab ${current === 'review' ? 'obs-tab-on' : ''}`}><CalendarCheck2 aria-hidden="true" /><span>Weekly review</span></a>
     </nav>
   );
 }
