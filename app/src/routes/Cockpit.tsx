@@ -64,7 +64,7 @@ export function Cockpit() {
         <Panel className="hud-level"
           title={game.data === false || !xp.data ? "Today's totals" : `Level ${xp.data.level}`}
           icon={<Layers aria-hidden className="icon" style={{ color: 'var(--accent)' }} />}
-          actions={<span className="flex flex-wrap gap-[var(--space-md)]"><a href="#/odyssey" className="text-accent">Open Odyssey</a><a href="#/observatory" className="text-accent">View Observatory</a></span>}
+          actions={<span className="flex flex-wrap gap-[var(--space-sm)]"><a href="#/odyssey" className="btn-link self-start">Open Odyssey</a><a href="#/observatory" className="btn-link self-start">View Observatory</a></span>}
         >
           {game.data !== false && xp.data && xp.data.needed > 0 && (
             <a href="#/odyssey" className="level-meter no-underline text-text flex flex-col gap-[var(--space-sm)]" aria-label={`Open Odyssey. Level ${xp.data.level}, ${xp.data.intoLevel} of ${xp.data.needed} XP`}>
@@ -86,7 +86,7 @@ export function Cockpit() {
             <div><p className="focus-label m-0 text-text-muted text-[length:var(--size-caption)]">Study today</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.study) : '…'}</p></div>
             <div><p className="focus-label m-0 text-text-muted text-[length:var(--size-caption)]">Practice today</p><p className="m-0 clock text-[length:var(--size-section)]">{totals ? duration(totals.practice) : '…'}</p></div>
           </div>
-          <a href="#/rhythm" className="text-accent text-[length:var(--size-caption)]">Open Rhythm</a>
+          <a href="#/rhythm" className="btn-link self-start">Open Rhythm</a>
         </section>
       </div>
       <Timeline now={now} spans={spans} colourOf={colourOf} />
@@ -186,7 +186,7 @@ function WeekStrip({ now, dayStart }: { now: number; dayStart: number }) {
     return focusTotals(focusSpans(week.data.intervals, s, i < 6 ? starts[i + 1]! : end, now)).total;
   });
   return (
-    <Panel title="This week" className="[&_.day-cell]:bg-surface-raised" icon={<BarChart3 aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<a href="#/observatory" className="text-accent">Open Observatory</a>}>
+    <Panel title="This week" className="[&_.day-cell]:bg-surface-raised" icon={<BarChart3 aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<a href="#/observatory" className="btn-link self-start">Open Observatory</a>}>
       <ol className="m-0 p-0 list-none grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-[var(--space-sm)]">
         {starts.map((s, i) => {
           const d = new Date(s + 12 * 3600_000);
@@ -223,7 +223,7 @@ function QuickCapture() {
   const [status, setStatus] = useState<{ tone: 'success' | 'danger'; msg: string } | null>(null);
   const [saving, setSaving] = useState(false);
   return (
-    <Panel title="Quick capture" icon={<Lightbulb aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<a href="#/cortex?view=inbox" className="text-accent">Open Inbox</a>}>
+    <Panel title="Quick capture" icon={<Lightbulb aria-hidden className="icon" style={{ color: 'var(--accent)' }} />} actions={<a href="#/cortex?view=inbox" className="btn-link self-start">Open Inbox</a>}>
       <div className="flex flex-wrap items-center gap-[var(--space-md)]">
       <label className="sr-only" htmlFor="capture">Quick capture</label>
       <textarea id="capture" rows={1} className="flex-1 min-w-[14rem] resize-y rounded-control border border-border bg-canvas text-text px-[var(--space-md)] py-[10px] min-h-[var(--layout-target)]" value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a note, task or idea…" />
@@ -266,7 +266,7 @@ function AcademyPriorities({ now }: { now: number }) {
   const fetchedAt = Math.max(0, ...parsed.map((p) => p.fetchedAt));
   const title = (s: string) => SUBJECT_TABS.find((t) => t.key === s)?.title ?? s;
   return (
-    <Panel icon={<GraduationCap aria-hidden className="icon text-accent" />} title="Academy revision priorities · All papers" description={fetchedAt ? `From your tracker · last synced ${new Date(fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined} actions={<a href="#/academy" className="text-accent">Open Academy</a>}>
+    <Panel icon={<GraduationCap aria-hidden className="icon text-accent" />} title="Academy revision priorities · All papers" description={fetchedAt ? `From your tracker · last synced ${new Date(fetchedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : undefined} actions={<a href="#/academy" className="btn-link self-start">Open Academy</a>}>
       {exam && <p className="m-0"><span className="clock">{countdown(exam.date, today)}</span> <span className="text-text-muted">to {title(exam.subject)} {exam.paper}</span></p>}
       {!loaded ? <p className="m-0 text-text-muted">Loading…</p> : !sheetId ? <p className="m-0 text-text-muted">Connect your tracker in Academy.</p> : next.length === 0 ? <p className="m-0 text-text-muted">No revision priorities.</p> : (
         <ol className="m-0 pl-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">
@@ -289,7 +289,7 @@ async function forgeSuggestions() {
 function ForgeSuggestions() {
   const s = useLive(forgeSuggestions);
   return (
-    <Panel icon={<Hammer aria-hidden className="icon text-accent" />} title="Forge practice suggestions" actions={<a href="#/forge" className="text-accent">Open Forge</a>}>
+    <Panel icon={<Hammer aria-hidden className="icon text-accent" />} title="Forge practice suggestions" actions={<a href="#/forge" className="btn-link self-start">Open Forge</a>}>
       {!s.data ? <p className="m-0 text-text-muted">Loading…</p> : s.data.studios === 0 ? <p className="m-0 text-text-muted">Create a studio in Forge.</p> : s.data.items.length === 0 ? <p className="m-0 text-text-muted">No practice suggestions.</p> : (
         <ol className="m-0 pl-[var(--space-lg)]">{s.data.items.map((i) => <li key={i.studio + i.skill}>{i.skill} <span className="text-text-muted text-[length:var(--size-caption)]">· {i.studio} · Ready to demonstrate</span></li>)}</ol>
       )}
@@ -314,7 +314,7 @@ function DailyQuote({ dayStart }: { dayStart: number }) {
     <figure className="hud-tile transmission m-0 rounded-panel bg-surface p-[var(--space-lg)] flex flex-col gap-[var(--space-xs)]">
       <h2 className="hud-label">Transmission</h2>
       <blockquote className="m-0 whitespace-pre-wrap">“{q.text}”</blockquote>
-      <figcaption className="text-text-muted text-[length:var(--size-caption)]">{[displayAuthor(q.author), q.sourceTitle, q.locator].filter(Boolean).join(' · ')} · <a href={`#/athena?item=${q.itemId}`}>Open in Athena</a></figcaption>
+      <figcaption className="text-text-muted text-[length:var(--size-caption)]">{[displayAuthor(q.author), q.sourceTitle, q.locator].filter(Boolean).join(' · ')} <a className="btn-link" href={`#/athena?item=${q.itemId}`}>Open in Athena</a></figcaption>
     </figure>
   );
 }
