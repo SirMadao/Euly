@@ -19,3 +19,14 @@
   .attribute-ranks tbody tr { margin-bottom: var(--space-md); border: 1px solid var(--glass-line, var(--border)); border-radius: 12px; }
   :root body .ascension-view .attribute-ranks .obs-table tbody tr :is(th, td) { padding: var(--space-sm); text-align: right; }
 }
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .ascension-view .attribute-ranks {
+    .obs-table { font-variant-numeric: tabular-nums; }
+    .obs-table tbody th { border-inline-start: 2px solid #36869e; padding-inline-start: 12px; }
+    .obs-table tbody td:nth-child(2) { font: 600 1.125rem var(--font-clock); text-shadow: 0 0 12px #51dbff45; }
+    .obs-table tbody tr:is(:hover,:focus-within) th { border-color: var(--amber); }
+    .radar-scope { background: radial-gradient(circle,#0a344799,transparent 68%); }
+    @media (max-width: 600px) { .obs-table tbody th { overflow-wrap: anywhere; } }
+  }
+}
