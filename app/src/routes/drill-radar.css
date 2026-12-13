@@ -81,10 +81,21 @@
     .drill-radar::before {
       animation: drill-scan 1.05s linear, drill-orbit 7s 1.05s linear infinite;
     }
-    .drill-radar:is(:hover,:focus-within)::before { animation-play-state: running, paused; }
   }
   @keyframes drill-orbit {
     from { rotate: 0deg; opacity: .56; }
     to { rotate: 360deg; opacity: .56; }
+  }
+}
+
+@media (forced-colors:none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
+    main .athlete-view .drill-panel {
+      background: radial-gradient(ellipse at 45% 44%, #0c465b44, transparent 72%), linear-gradient(#3cbbff08 1px, transparent 1px) 0 0/26px 26px, linear-gradient(90deg, #3cbbff08 1px, transparent 1px) 0 0/26px 26px, #07121f !important;
+      border-color: #2b5972 !important;
+    }
+    main .drill-panel .drill-radar {
+      filter: drop-shadow(0 0 8px #23caff25);
+    }
   }
 }
