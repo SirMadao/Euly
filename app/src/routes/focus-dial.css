@@ -1,0 +1,40 @@
+@media (forced-colors:none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
+    main .sanctuary-view .focus-stage {
+      background: radial-gradient(ellipse at 45% 44%, #0c465b44, transparent 72%), linear-gradient(#3cbbff08 1px, transparent 1px) 0 0/26px 26px, linear-gradient(90deg, #3cbbff08 1px, transparent 1px) 0 0/26px 26px, #07121f !important;
+      border-color: #2b5972 !important;
+    }
+    main .focus-stage .ring-clock::after {
+      content: "";
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      background: repeating-conic-gradient(from 8deg, #68eaff 0 18deg, #218db4 18deg 26deg, transparent 26deg 30deg);
+      filter: drop-shadow(0 0 4px #3deaff);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      &:has(.hud-pause input:not(:checked)) main .focus-stage .ring-clock::after {
+        animation: focus-spin 60s reverse linear infinite;
+      }
+    }
+    main .focus-stage .ring-clock::after {
+      inset: -7%;
+      mask: radial-gradient(closest-side, transparent 91%, black 92% 93%, transparent 94% 97%, black 98% 99%, transparent);
+    }
+    main .focus-stage .ring-clock {
+      background: radial-gradient(circle, #030812 40%, #0b2737 72%, #12526a);
+      box-shadow: 0 0 65px #0ecbff28, inset 0 0 35px #1468884a;
+    }
+    @media(max-width:480px) {
+      main .focus-stage .dial-wrap {
+        padding-inline: 10%;
+      }
+    }
+  }
+}
+
+@keyframes focus-spin {
+  to {
+    rotate: 1turn;
+  }
+}
