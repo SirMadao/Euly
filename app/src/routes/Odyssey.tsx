@@ -247,7 +247,7 @@ export function XpHistory() {
   const actName = (id: string | undefined) => data.activities.find((a: Activity) => a.id === id)?.name ?? 'Unassigned';
   return (
     <div className="flex flex-col gap-[var(--space-lg)]">
-      <a href="#/odyssey" className="self-start">Back to Odyssey</a>
+      <a href="#/odyssey" className="btn-link self-start gap-2"><span aria-hidden="true">←</span>Back to Odyssey</a>
       <Panel>
         <div className="flex flex-wrap items-end gap-[var(--space-sm)]">
           <Button onClick={() => shift(-1)}>Previous day</Button>
