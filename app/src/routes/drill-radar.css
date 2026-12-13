@@ -75,3 +75,16 @@
     to { scale: 1; }
   }
 }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.hud-pause input:not(:checked)) .athlete-view {
+    .drill-radar::before {
+      animation: drill-scan 1.05s linear, drill-orbit 7s 1.05s linear infinite;
+    }
+    .drill-radar:is(:hover,:focus-within)::before { animation-play-state: running, paused; }
+  }
+  @keyframes drill-orbit {
+    from { rotate: 0deg; opacity: .56; }
+    to { rotate: 360deg; opacity: .56; }
+  }
+}
