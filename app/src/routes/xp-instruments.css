@@ -14,3 +14,87 @@
 @media (prefers-reduced-motion: no-preference) {
   .xp-instrument [role="img"] > div, .quest-progress { animation: hud-reveal .55s ease-out; }
 }
+
+@media (forced-colors:none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
+    main .odyssey-view .profile-card {
+      background: radial-gradient(ellipse at 45% 44%, #0c465b44, transparent 72%), linear-gradient(#3cbbff08 1px, transparent 1px) 0 0/26px 26px, linear-gradient(90deg, #3cbbff08 1px, transparent 1px) 0 0/26px 26px, #07121f !important;
+      border-color: #2b5972 !important;
+    }
+    main .level-seal::after {
+      content: "";
+      position: absolute;
+      border-radius: 50%;
+      pointer-events: none;
+      filter: drop-shadow(0 0 4px #3deaff);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      &:has(.hud-pause input:not(:checked)) main .level-seal::after {
+        animation: crest-spin 36s linear infinite;
+      }
+    }
+    main .level-seal::after {
+      inset: -5%;
+      background: repeating-conic-gradient(#ffbe52 0 19deg, #ffbe523b 19deg 35deg, transparent 35deg 45deg);
+      mask: radial-gradient(closest-side, transparent 94%, black 95% 98%, transparent);
+    }
+    main .level-seal {
+      background: radial-gradient(circle, #ffa83226, transparent 69%);
+    }
+    main {
+      .odyssey-view > div:first-child a {
+        border: 1px solid #467590;
+        text-decoration: none;
+        background: #0b2030;
+      }
+      .odyssey-view > div:first-child a:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      .profile-card > .sr-only {
+        width: 1px;
+      }
+      @media(min-width:960px) {
+        .odyssey-view .profile-card {
+          display: grid;
+          grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr);
+          align-items: center;
+          gap: 12px 32px;
+        }
+        .profile-card > header {
+          grid-column: 1/-1;
+        }
+        .profile-card > .level-hero {
+          grid-row: 2/5;
+          grid-column: 1;
+          width: 100%;
+        }
+        .profile-card > .euly-tile {
+          width: 100%;
+          max-width: none;
+          padding: 16px;
+          border-left: 2px solid var(--success);
+        }
+        .profile-card > p.text-text-muted {
+          font-family: var(--font-clock);
+          color: var(--amber);
+        }
+      }
+      @media(max-width:480px) {
+        .profile-card .level-hero {
+          gap: 12px;
+        }
+        .profile-card .level-info {
+          min-width: 0;
+          overflow-wrap: anywhere;
+        }
+      }
+    }
+  }
+}
+
+@keyframes crest-spin {
+  to {
+    rotate: 1turn;
+  }
+}
