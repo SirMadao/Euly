@@ -607,7 +607,7 @@
 
 /* Dark cockpit instruments. Keep Minimal, Light and forced colours native. */
 @media (forced-colors: none) {
-  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-night:where(.hud)) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
     --canvas: #04070d;
     --surface: #090f1c;
     --surface-raised: #14273b;
