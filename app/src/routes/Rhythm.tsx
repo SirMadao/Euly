@@ -1,3 +1,4 @@
+import './routine-day.css';
 import { nightSky } from '../ui/NightSky';
 // Rhythm (design/screens/rhythm.md): sleep, wake and routines in one daily view. Each record says
 // how Euly knows it: Dan's entry or check-in, or settled credited Sanctuary time. Rest and blank

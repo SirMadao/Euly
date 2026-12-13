@@ -1,0 +1,9 @@
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .rhythm-view {
+    .euly-lead { border-inline-start: 3px solid var(--accent) !important; }
+    .morning-intro { background: radial-gradient(ellipse at 85% 100%,#ffac3826,transparent 68%),#081320 !important; }
+    .morning-intro > header h2 { line-height: 1.6 !important; }
+    .panel p.clock { font-variant-numeric: tabular-nums; color: var(--glacier); }
+    @media (max-width: 600px) { .euly-lead button { width: 100%; } }
+  }
+}
