@@ -105,7 +105,22 @@
       animation: flight-scan 1.2s cubic-bezier(.18,.64,.23,1), clock-sweep 9s 1.2s linear infinite;
     }
     .level-dial .dial-marks { animation: clock-orbit 42s linear infinite reverse; }
+    .level-meter .xp-bar > span {
+      position: relative;
+      overflow: hidden;
+    }
+    .level-meter .xp-bar > span::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(105deg, transparent 27%, #daffff66 44%, #fff 50%, transparent 58%);
+      animation: xp-sweep 3.8s ease-in-out infinite;
+    }
     .tl-now::after { animation: clock-signal 4s .42s ease-out infinite both; }
+  }
+  @keyframes xp-sweep {
+    from { transform: translateX(-65%); }
+    65%, 100% { transform: translateX(65%); }
   }
   @keyframes clock-orbit { to { transform: rotate(1turn); } }
   @keyframes clock-sweep {
