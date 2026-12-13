@@ -93,3 +93,13 @@ main .obs-destinations a.obs-tab[aria-current]::after {
 @media (forced-colors: active) {
   main .obs-destinations a.obs-tab[aria-current] { border: 3px double Highlight; }
 }
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .observatory-view:not(.observatory-charts) {
+    .euly-lead { border-top: 2px solid var(--accent) !important; }
+    .obs-bar-row { padding-block: 5px; border-bottom: 1px dashed var(--glass-line); font-variant-numeric: tabular-nums; }
+    .obs-bars { background: repeating-linear-gradient(90deg,#24506a55 0 1px,transparent 1px 10%),#040d18; }
+    .obs-study { box-shadow: 0 0 10px #51dbff35; }
+    .obs-pair > .panel > header { padding-bottom: 10px; border-bottom: 1px solid var(--glass-line); }
+  }
+}
