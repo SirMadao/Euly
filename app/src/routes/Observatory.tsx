@@ -1,3 +1,4 @@
+import './week-summary.css';
 import './telemetry.css';
 // Observatory (design/screens/observatory.md): where time went, what changed, and the records
 // behind each figure. Every chart has an equivalent table built from the same panel dataset.
