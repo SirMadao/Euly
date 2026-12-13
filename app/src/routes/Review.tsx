@@ -37,7 +37,7 @@ function PendingList() {
   const pending = useLive(pendingReviews);
   const acts = useLive(() => listActivities(true));
   if (!pending.data) return <p className="text-text-muted">Loading…</p>;
-  if (!pending.data.length) return <Panel title="All sessions reviewed"><a href="#/xp">Open XP history</a></Panel>;
+  if (!pending.data.length) return <Panel title="All sessions reviewed" className="self-start w-full max-w-[36rem]"><a className="btn-link self-start" href="#/xp">Open XP history</a></Panel>;
   return (
     <Panel title="Sessions awaiting review">
       <ul className="m-0 pl-[var(--space-lg)]">
@@ -142,7 +142,7 @@ function ReviewOne({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-[var(--space-xl)]">
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}
-      <Panel title="Review session" actions={<a href="#/sanctuary">Back to timer</a>}>
+      <Panel title="Review session" actions={<a className="btn-link" href="#/sanctuary">Back to timer</a>}>
         {header}
         <p className="m-0">Review requested: {r.reasons.map((x) => REASON_TEXT[x]).join(', and ')}.</p>
         {unresolved && (
