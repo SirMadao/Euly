@@ -20,3 +20,15 @@
     }
   }
 }
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .cortex-view {
+    .cortex-vault .panel { border-top: 2px solid var(--accent) !important; }
+    .cortex-vault button[aria-pressed=true] { box-shadow: inset 3px 0 #fff9, 0 0 16px #4dceff25; }
+    .cortex-vault input[type=search] { background: #030a13; border-color: #567b94; }
+    .cortex-vault ul[aria-label=Notes] > li { border-bottom: 1px solid var(--glass-line); }
+    @media (max-width: 1023px) {
+      .cortex-vault .panel > div:has(> button[aria-pressed]) { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); }
+    }
+  }
+}
