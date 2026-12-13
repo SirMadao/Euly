@@ -220,7 +220,7 @@ export function App({ offline, update }: { offline: boolean; update: (() => void
   );
 
   return (
-    <div className="min-h-full flex">
+    <div className="euly-shell min-h-full flex">
       <a href="#main" className="skip-link">Skip to main content</a>
       <aside className="hidden xl:flex flex-col gap-[var(--space-lg)] p-[var(--space-lg)] border-r border-surface-raised bg-surface sticky top-0 h-screen overflow-y-auto" style={{ width: 'var(--layout-rail)' }}>
         {wordmark}
@@ -259,7 +259,9 @@ export function App({ offline, update }: { offline: boolean; update: (() => void
           {offline && <p role="status" className="m-0 rounded-control border border-warning text-warning p-[var(--space-sm)]">Offline. Everything is saved on this PC.</p>}
           {update && <button type="button" onClick={update} className="self-start rounded-control border border-accent text-accent bg-transparent px-[var(--space-md)] min-h-[var(--layout-target)]">A new version of Euly is ready. Reload to update.</button>}
           <BackupDue />
-          {route.render()}
+          <div key={route.id} className="route-content min-w-0 flex flex-col">
+            {route.render()}
+          </div>
         </div>
       </main>
     </div>
