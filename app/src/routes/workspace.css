@@ -1,6 +1,10 @@
 /* Shared v3 presentation. Routes opt in as their layouts are updated. */
 @media (forced-colors: none) {
-  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-view) {
+  :root[data-style="cockpit"][data-theme="dark"]:has(.euly-shell) {
+    scrollbar-gutter: stable;
+    background-color: #04070d;
+  }
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
     --glass-line: color-mix(in srgb, var(--accent) 21%, transparent);
     --glass-inset: color-mix(in srgb, var(--canvas) 72%, transparent);
     --glass-ink: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -132,7 +136,7 @@
 .crest { width: min(25%, 6rem); color: var(--accent); }
 
 @media (forced-colors: none) {
-  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-night) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
     --ink: #090e1e;
     --slate: #10192d;
     --glass-line: #99caff30;
@@ -289,7 +293,7 @@
 
 
 @media (forced-colors: none) {
-  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-night) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
     .odyssey-view .profile-card { gap: var(--space-sm); }
     .profile-card::before {
       background: linear-gradient(0deg,#0c1429 12%,#0c1429fa 44%,transparent 90%),linear-gradient(95deg,#0a1230ed 10%,#101939a6 52%,transparent);
@@ -385,7 +389,7 @@
 .illustration, .quest-gem, .studio-mark { display: none; }
 
 @media (forced-colors: none) {
-  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-night) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
     .illustration {
       display: block;
       position: absolute;
@@ -454,7 +458,7 @@
 .quest-progress { width: 100%; height: 6px; }
 .radar-scope { width: min(100%, 28rem); }
 @media (forced-colors: none) {
-  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-night) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
     --accent: #77ddff;
     --glacier: #65f5e4;
     --glass-line: #77dfff45;
@@ -626,7 +630,7 @@
     --hud-glow: 0 0 16px color-mix(in srgb, currentColor 26%, transparent);
     --radius-panel: 3px;
     --radius-control: 3px;
-    background: radial-gradient(ellipse at 54% 15%, #0a1321, transparent 75%), var(--canvas) fixed;
+    background: radial-gradient(ellipse at 54% 15%, #0a1321, transparent 75%) fixed, var(--canvas);
     aside { background: #060b13; border-right: 1px solid var(--glass-line); }
     aside nav button, main > div > header nav ol {
       font: var(--hud-label); text-transform: uppercase; letter-spacing: .14em; color: var(--text-muted);
@@ -723,4 +727,31 @@
 @media (prefers-reduced-motion: no-preference) {
   .hud-radar polygon:last-of-type { transform-origin: center; animation: hud-sweep .55s ease-out; }
   .hud-meter > span { animation: hud-reveal .5s ease-out; }
+}
+
+/* Keep the transition on the route wrapper through loading and ready states. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell):has(.hud-pause input:not(:checked)) main .route-content {
+    position: relative;
+    animation: hud-arrive 160ms cubic-bezier(.2,.8,.2,1);
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: -8px 0 auto;
+      height: 2px;
+      pointer-events: none;
+      background: linear-gradient(90deg, transparent, var(--accent) 80%, #efffff, transparent) 0 0 / 32% 100% no-repeat;
+      filter: drop-shadow(0 0 4px var(--accent));
+      animation: hud-arrival-scan 210ms ease-out both;
+    }
+  }
+  @keyframes hud-arrive {
+    from { translate: 0 3px; }
+    to { translate: none; }
+  }
+  @keyframes hud-arrival-scan {
+    from { background-position-x: -50%; }
+    to { background-position-x: 150%; }
+  }
 }
