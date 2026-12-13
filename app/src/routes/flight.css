@@ -149,3 +149,67 @@
 :root[data-style="cockpit"][data-theme="dark"] body main .cockpit-view .panel a.level-meter:hover {
   text-decoration: none;
 }
+
+@media (forced-colors:none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) {
+    main .cockpit-view :is(.time-view, .hud-timeline) {
+      background: radial-gradient(ellipse at 45% 44%, #0c465b44, transparent 72%), linear-gradient(#3cbbff08 1px, transparent 1px) 0 0/26px 26px, linear-gradient(90deg, #3cbbff08 1px, transparent 1px) 0 0/26px 26px, #07121f !important;
+      border-color: #2b5972 !important;
+    }
+    main .euly-view .time-view .time-orbit {
+      right: 2%;
+      width: 40%;
+      top: 50%;
+      opacity: .85;
+      aspect-ratio: 1;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background: radial-gradient(circle, #bcffff 0 2%, #53deff 3%, #097daaa6 6%, transparent 23%, #11668666 26%, transparent 28%, transparent 44%, #4ec9e74f 45%, transparent 46%);
+      box-shadow: 0 0 45px #1bcbff16;
+    }
+    .time-view .clock {
+      position: relative;
+      z-index: 1;
+    }
+    main .time-view .time-orbit::before {
+      content: "";
+      position: absolute;
+      inset: 14%;
+      border-radius: 50%;
+      pointer-events: none;
+      background: repeating-conic-gradient(from 8deg, #68eaff 0 18deg, #218db4 18deg 26deg, transparent 26deg 30deg);
+      mask: radial-gradient(closest-side, transparent 78%, black 79% 89%, transparent 90% 96%, black 97% 99%, transparent);
+      filter: drop-shadow(0 0 4px #3deaff);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      &:has(.hud-pause input:not(:checked)) main .time-view .time-orbit::before {
+        animation: reactor-spin 36s linear infinite;
+      }
+    }
+    @media(max-width:600px) {
+      main .euly-view .time-view .time-orbit {
+        width: 38%;
+        right: 1%;
+        opacity: .65;
+      }
+    }
+    @media(max-width:480px) {
+      main {
+        .euly-view .time-view .time-orbit {
+          width: 30%;
+          right: 3%;
+        }
+        .euly-view .time-view p:not(.clock) {
+          max-width: 65%;
+        }
+      }
+    }
+  }
+}
+
+@keyframes reactor-spin {
+  to {
+    rotate: 1turn;
+  }
+}
