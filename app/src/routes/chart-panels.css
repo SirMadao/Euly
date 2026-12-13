@@ -121,3 +121,39 @@
     .obs-heat { width: 100%; min-width: max-content; }
   }
 }
+
+/* The rotating light sits outside the plotted arcs and never changes their angles. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] main .observatory-charts {
+    .obs-donut::after {
+      content: "";
+      position: absolute;
+      inset: -7px;
+      pointer-events: none;
+      border-radius: 50%;
+      background: conic-gradient(transparent 55%, var(--accent) 97%, white 99%, transparent);
+      mask: radial-gradient(transparent 67%, black 68% 70%, transparent 71%);
+      animation: orbit-read 1.05s ease-out both;
+    }
+    .obs-donut svg { animation: orbit-focus .6s ease-out; }
+    .obs-donut + ul > li.flex-col > span:last-child > span {
+      animation: hud-reveal .72s .12s cubic-bezier(.2,.75,.25,1) backwards;
+      transition: width .35s ease-out;
+    }
+    .obs-donut circle[role=listitem] { transition: stroke-width .18s, filter .18s; }
+    .obs-donut circle[role=listitem]:is(:hover,:focus-visible) {
+      stroke-width: 11;
+      filter: drop-shadow(0 0 2px #b8f9ff99);
+    }
+    .obs-track .obs-bar, .obs-lines circle, .obs-heat-cell { transition: filter .16s ease; }
+    :is(.obs-track .obs-bar, .obs-lines circle, .obs-heat-cell):is(:hover,:focus-visible) {
+      filter: brightness(1.25) drop-shadow(0 0 4px #42d9ff88);
+    }
+  }
+  @keyframes orbit-read {
+    from { rotate: -90deg; opacity: 0; }
+    20%, 70% { opacity: 1; }
+    to { rotate: 270deg; opacity: 0; }
+  }
+  @keyframes orbit-focus { from { scale: .88; opacity: .36; } }
+}
