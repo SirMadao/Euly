@@ -116,7 +116,25 @@ function BatteryPanel({ tests, results, onAxis }: { tests: AthleteTest[]; result
   const b = lastBattery(tests, results);
   return (
     <Panel className="drill-panel" title="Last drill battery" description={b.on ? `Target attainment · ${dateLabel(b.on)}` : 'Score tests measured on the same day'} aside={b.axes.length > 0 ? <ViewToggle table={table} onChange={setTable} label="Drill battery" /> : undefined}>
-      {b.axes.length === 0 ? <p className="m-0 text-text-muted">No drill scores yet. Log a score test (for example Passing out of 10) to see the battery.</p>
+      {b.axes.length === 0 ? (
+        <>
+          <div className="drill-frame" aria-hidden="true">
+            <div className="drill-radar relative">
+              <svg viewBox="-50 -50 100 100" className="block w-full text-accent" fill="none" stroke="currentColor" strokeWidth=".5">
+                <circle r="47" strokeDasharray=".5 1.6" />
+                <g opacity=".55">
+                  <path d="M0 0V-42M0 0L33 -26M0 0L41 9M0 0L18 38M0 0L-18 38M0 0L-41 9M0 0L-33 -26" strokeDasharray="1 1" />
+                  <path d="M0 -42L33 -26 41 9 18 38 -18 38 -41 9 -33 -26Z" />
+                  <path d="M0 -31.5L24.75 -19.5 30.75 6.75 13.5 28.5 -13.5 28.5 -30.75 6.75 -24.75 -19.5Z" />
+                  <path d="M0 -21L16.5 -13 20.5 4.5 9 19 -9 19 -20.5 4.5 -16.5 -13Z" />
+                  <path d="M0 -10.5L8.25 -6.5 10.25 2.25 4.5 9.5 -4.5 9.5 -10.25 2.25 -8.25 -6.5Z" />
+                </g>
+              </svg>
+            </div>
+          </div>
+          <p className="m-0 text-text-muted text-center"><strong className="block text-text">No drill scores yet.</strong>Log three different score tests on the same day to see your radar. Timed sprints don’t count.</p>
+        </>
+      )
         : table ? (
           <Table caption={`Drill battery on ${dateLabel(b.on!)}`} head={['Test', 'Result', 'Protocol', 'Context']}
             rows={b.axes.map((a) => [a.test.name, formatResult(a.test, a.result.value), a.test.protocol || '—', a.result.context || '—'])} />
@@ -353,7 +371,7 @@ function LogResult({ tests, today, onDone, onStart, empty }: { tests: AthleteTes
     <Panel title="Log a drill" description="Start with tests you repeat. Suggested: a ten-attempt drill and a timed 10 m sprint.">
       <div className="flex flex-wrap gap-[var(--space-sm)]">
         <Button variant="primary" onClick={async () => { for (const s of STARTER_TESTS) await saveTest(s); onStart(); }}>Add suggested tests</Button>
-        <a href="#athlete-tests" className="self-center">Or define your own test</a>
+        <a href="#athlete-tests" className="btn-link self-center">Or define your own test</a>
       </div>
       <p className="m-0 text-text-muted text-[length:var(--size-caption)]">Suggested: {STARTER_TESTS.map((s) => s.name).join(', ')}. They start with no results.</p>
     </Panel>
