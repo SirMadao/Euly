@@ -1,3 +1,4 @@
+import './xp-history.css';
 import './xp-instruments.css';
 import { dialMarks } from '../ui/DialMarks';
 import { nightSky } from '../ui/NightSky';
