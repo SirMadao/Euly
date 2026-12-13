@@ -30,3 +30,18 @@
 @media (max-width: 639px) {
   .calendar-cells section:has(.day-empty) { flex-direction: row; align-items: center; justify-content: space-between; }
 }
+
+@media (forced-colors: none) {
+  :root[data-style="cockpit"][data-theme="dark"] body:has(.euly-shell) main .chronos-view {
+    .calendar-cells .euly-tile { gap: 10px; padding: 12px; }
+    .calendar-cells h3 { font: var(--hud-label); letter-spacing: .06em; border-bottom: 1px solid var(--glass-line); padding-bottom: 8px; }
+    .calendar-cells .euly-tile:has(.day-empty) { background: #060e18; box-shadow: none; }
+    .calendar-cells .euly-tile:has(.day-empty) h3 { color: var(--text-muted); }
+    .calendar-cells .euly-tile:has(ul) { background: linear-gradient(180deg,#103049,#081522); box-shadow: inset 0 2px var(--accent); }
+    .calendar-cells .euly-tile:focus-within { border-color: var(--accent); }
+    @media (max-width: 639px) {
+      .calendar-cells .euly-tile:has(.day-empty) { flex-direction: row; justify-content: space-between; min-height: 0; }
+      .calendar-cells .euly-tile:has(.day-empty) h3 { border: 0; padding: 0; }
+    }
+  }
+}
